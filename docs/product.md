@@ -28,7 +28,7 @@ Xiaomi Redmi 4X (santoni) and Google Pixel 4a (sunfish). See the
 ## Current product state
 
 The application is a Go graphical player with a filesystem music library,
-MP3 playback, playback controls, volume and equalizer settings, and persistent
+MP3 and FLAC playback, and persistent volume, equalizer, repeat and shuffle
 settings. Its desktop window supports keyboard and pointer input. Nura uses an
 X11 or XWayland graphical session with ALSA audio.
 
