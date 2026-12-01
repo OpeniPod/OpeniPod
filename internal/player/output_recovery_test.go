@@ -178,6 +178,14 @@ func TestSeekWhileFinalBatchIsPending(t *testing.T) {
 	if !batch.finished {
 		t.Fatal("track did not reach its final batch")
 	}
+	for _, delta := range []time.Duration{0, time.Second} {
+		if err := p.Seek(ctx, delta); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.nextOutputBatch(buffer); len(got.samples) != 0 {
+			t.Fatalf("seek by %v restarted playback at EOF", delta)
+		}
+	}
 	if err := p.Seek(ctx, -time.Second); err != nil {
 		t.Fatal(err)
 	}
