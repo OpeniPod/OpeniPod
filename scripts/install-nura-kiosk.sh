@@ -18,9 +18,14 @@ config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
 autostart_dir="$config_home/autostart"
 
 mkdir -p "$bin_dir" "$autostart_dir" "$HOME/Music"
-cp "$player_binary" "$bin_dir/openipod"
-cp "$script_dir/nura-kiosk-launch.sh" "$bin_dir/openipod-kiosk"
-chmod 755 "$bin_dir/openipod" "$bin_dir/openipod-kiosk"
+
+staging_dir=$(mktemp -d "$bin_dir/.openipod.XXXXXX")
+trap 'rm -rf -- "$staging_dir"' EXIT
+cp "$player_binary" "$staging_dir/openipod"
+cp "$script_dir/nura-kiosk-launch.sh" "$staging_dir/openipod-kiosk"
+chmod 755 "$staging_dir/openipod" "$staging_dir/openipod-kiosk"
+mv -fT "$staging_dir/openipod" "$bin_dir/openipod"
+mv -fT "$staging_dir/openipod-kiosk" "$bin_dir/openipod-kiosk"
 
 cat > "$autostart_dir/openipod-kiosk.desktop" <<EOF
 [Desktop Entry]
