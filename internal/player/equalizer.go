@@ -8,8 +8,8 @@ import (
 )
 
 // equalizer wraps a stream with one fixed RBJ biquad profile. The streamer is
-// read only by Beep's speaker goroutine; callers changing the preset must hold
-// speaker.Lock.
+// read by the audio output worker. Callers changing the preset during
+// playback must hold the player's audio mutex.
 type equalizer struct {
 	source    beep.Streamer
 	preset    app.EqualizerPreset
@@ -35,7 +35,7 @@ func newEqualizer(source beep.Streamer, preset app.EqualizerPreset) *equalizer {
 
 // setPreset replaces the filter profile and clears its delay state. Reapplying
 // the current preset is a no-op so a repeated setting doesn't reset playback.
-// The caller must pass a valid preset and hold speaker.Lock while streaming.
+// The caller must pass a valid preset and hold the audio mutex while streaming.
 func (eq *equalizer) setPreset(preset app.EqualizerPreset) {
 	if preset == eq.preset || !preset.Valid() {
 		return

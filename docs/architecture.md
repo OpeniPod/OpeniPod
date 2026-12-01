@@ -130,10 +130,12 @@ can exit. The window and display font resources are released only after
 `App.Run` has stopped its input worker and closed the player. Window close
 sends `QuitRequested`, allowing App to flush pending settings before exit.
 
-Beep's `speaker.Close` stops audio playback, but its Oto dependency documents
-that the underlying driver context cannot be closed. The application creates
-no separate audio process; the operating system reclaims the driver context
-when the application process exits.
+The player opens the default ALSA playback device through its output adapter.
+If opening fails, it emits a playback error and retries on the next track
+selection. The library and settings stay available. One player-owned worker
+writes samples and closes the device. The player's audio mutex protects the
+mixer and the active effects while that worker reads them. ALSA writes happen
+outside the mutex so that the worker can stop without blocking controls.
 
 The App loop also handles a settings-save timer. Settings writes run
 synchronously in that loop; storage starts no worker goroutine. After settings

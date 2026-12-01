@@ -10,7 +10,6 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/music"
 	"github.com/gopxl/beep"
-	"github.com/gopxl/beep/speaker"
 )
 
 func TestPlayerSetEqualizerPreservesPlayback(t *testing.T) {
@@ -82,9 +81,9 @@ func TestPlayerSetEqualizerSynchronizesWithStreaming(t *testing.T) {
 		defer worker.Done()
 		samples := make([][2]float64, 64)
 		for i := 0; i < 300; i++ {
-			speaker.Lock()
+			p.audioMu.Lock()
 			p.equalizer.Stream(samples)
-			speaker.Unlock()
+			p.audioMu.Unlock()
 		}
 	}()
 	for i := 0; i < 100; i++ {
