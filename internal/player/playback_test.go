@@ -9,7 +9,6 @@ import (
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/library"
-	"github.com/gopxl/beep/speaker"
 )
 
 func TestLibraryTrackPlaybackControls(t *testing.T) {
@@ -57,8 +56,8 @@ func TestLibraryTrackPlaybackControls(t *testing.T) {
 			}
 			pull := func() {
 				t.Helper()
-				speaker.Lock()
-				defer speaker.Unlock()
+				p.audioMu.Lock()
+				defer p.audioMu.Unlock()
 				if n, ok := p.volume.Stream(make([][2]float64, 128)); !ok || n != 128 || p.streamer.Err() != nil {
 					t.Fatalf("stream = %d, %v, err = %v", n, ok, p.streamer.Err())
 				}
@@ -107,9 +106,9 @@ func TestLibraryTrackPlaybackControls(t *testing.T) {
 			if err := p.Seek(ctx, time.Hour); err != nil || p.streamer.Position() != p.streamer.Len()-1 {
 				t.Fatalf("seek to end: position=%d length=%d err=%v", p.streamer.Position(), p.streamer.Len(), err)
 			}
-			speaker.Lock()
+			p.audioMu.Lock()
 			n, _ := p.streamer.Stream(make([][2]float64, 1))
-			speaker.Unlock()
+			p.audioMu.Unlock()
 			if n != 1 || p.streamer.Err() != nil {
 				t.Fatalf("last sample: n=%d err=%v", n, p.streamer.Err())
 			}

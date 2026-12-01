@@ -111,11 +111,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 
 func launchDesktop(ctx context.Context, opts options, logger *slog.Logger) error {
 	return desktop.Run(opts.scale, func(window *desktop.Window) error {
-		audio, err := player.NewPlayer()
-		if err != nil {
-			return fmt.Errorf("create audio player: %w", err)
-		}
-		return runApplication(ctx, opts, audio, window, window, logger)
+		return runApplication(ctx, opts, player.NewPlayer(), window, window, logger)
 	})
 }
 

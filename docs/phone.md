@@ -91,8 +91,9 @@ source in ARM64 Nura for the phones.
 
 The window needs X11 or XWayland. If it fails to open, check that the
 graphical session provides X11 access and sets `DISPLAY`. The player
-opens an ALSA playback device on startup. If it reports an audio error,
-check that Nura has a working audio route and that ALSA can open it.
+tries to open the default ALSA playback device on startup. If the output is
+unavailable, OpeniPod displays an error and keeps the library open. Restore
+the audio route and select a track again in the same window.
 On a PulseAudio or PipeWire setup, this may require the session's ALSA
 compatibility configuration.
 
