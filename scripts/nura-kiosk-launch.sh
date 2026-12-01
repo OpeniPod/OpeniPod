@@ -6,6 +6,14 @@ music_dir="$HOME/Music"
 window_title="OpeniPod"
 timeout=60
 
+player_windows() {
+	awk -v title="$window_title" '{
+		id = $1
+		sub(/^[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+/, "")
+		if ($0 == title) print id
+	}'
+}
+
 if [ ! -x "$player" ]; then
 	printf 'OpeniPod executable is missing or not executable: %s\n' "$player" >&2
 	exit 1
@@ -21,6 +29,18 @@ if ! command -v wmctrl >/dev/null 2>&1; then
 	exit 1
 fi
 
+# Autostart can run before the window manager has published its client list.
+elapsed=0
+until window_list=$(wmctrl -l 2>/dev/null); do
+	if [ "$elapsed" -ge "$timeout" ]; then
+		printf 'Timed out waiting for the window manager.\n' >&2
+		exit 1
+	fi
+	sleep 1
+	elapsed=$((elapsed + 1))
+done
+existing_windows=$(printf '%s\n' "$window_list" | player_windows)
+
 "$player" --music-dir "$music_dir" --scale 1 &
 player_pid=$!
 
@@ -31,8 +51,10 @@ while [ "$elapsed" -lt "$timeout" ]; do
 		exit $?
 	fi
 
-	if wmctrl -l 2>/dev/null | grep -Fq "$window_title"; then
-		if wmctrl -r "$window_title" -b add,fullscreen; then
+	if window_list=$(wmctrl -l 2>/dev/null); then
+		window_id=$(printf '%s\n' "$window_list" | player_windows |
+			awk -v old="$existing_windows" '!index("\n" old "\n", "\n" $0 "\n") { print; exit }')
+		if [ -n "$window_id" ] && wmctrl -i -r "$window_id" -b add,fullscreen; then
 			wait "$player_pid"
 			exit $?
 		fi
