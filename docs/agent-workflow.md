@@ -1,4 +1,4 @@
-# AI-native development workflow
+# Shared GitHub workflow
 
 Use this workflow for GitHub issues authorized by a maintainer.
 Start with a small change that can be accepted through automated checks
@@ -42,7 +42,8 @@ outside the repository.
 1. Read the issue, linked dependencies, open PRs, and relevant
    [product](product.md) and [architecture](architecture.md) docs.
    Confirm that `origin` is the OpeniPod repository. Fetch the latest
-   default branch and use an isolated checkout for implementation.
+   default branch, start from it in an isolated checkout, and use its
+   reservation helper before making any changes.
 2. Check for an active PR or existing work for the issue, including its
    linked PRs and reported plans. Continue existing work only when the
    current owner has handed it off or the reservation has expired. Use a
@@ -50,7 +51,7 @@ outside the repository.
    the duration of the work.
 3. Reserve the issue before editing with
    `bash scripts/claim-issue.sh claim ISSUE SESSION`. The branch
-   `ai/claims/issue-ISSUE` stores a temporary reservation. Rerun the same
+   `claims/issue-ISSUE` stores a temporary reservation. Rerun the same
    command with the same session ID before it expires if work is still in
    progress. When taking over an expired reservation, inspect any published
    commits on `issue/ISSUE` and preserve them.

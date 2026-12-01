@@ -31,7 +31,7 @@ Why it was needed.
 Commands run and their results; state any checks not run.
 ```
 
-For issues approved for the AI-native workflow, see the
+For issues approved for the shared GitHub workflow, see the
 [agent workflow](docs/agent-workflow.md) for reservation, publication and
 review. For other issues, agents may prepare changes locally and a human
 publishes branches.

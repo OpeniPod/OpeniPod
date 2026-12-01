@@ -90,7 +90,7 @@ else
   cat "$test_root/race-alpha.log" "$test_root/race-bravo.log" >&2
   fail 'concurrent claim did not have exactly one winner'
 fi
-race_lease_ref=refs/heads/ai/claims/issue-3
+race_lease_ref=refs/heads/claims/issue-3
 race_lease_oid=$(remote_ref "$race_lease_ref")
 [[ -n $race_lease_oid ]] || fail 'concurrent claim did not create its lease ref'
 run_claim "$agent_one" claim 3 "$race_owner" >/dev/null
@@ -121,12 +121,12 @@ assert_equal "$published_oid" "$(remote_ref refs/heads/issue/3)" 'work branch af
 
 # Expiry allows a takeover, retains lease history, and rejects the former owner.
 OPENIPOD_LEASE_SECONDS=2 run_claim "$agent_one" claim 4 session-old-owner >/dev/null
-expired_lease=$(remote_ref refs/heads/ai/claims/issue-4)
+expired_lease=$(remote_ref refs/heads/claims/issue-4)
 make_commit "$agent_one" work-4 old-owner.md 'old owner change'
 old_owner_commit=$(git -C "$agent_one" rev-parse HEAD)
 sleep 3
 OPENIPOD_LEASE_SECONDS=60 run_claim "$agent_two" claim 4 session-new-owner >/dev/null
-takeover_lease=$(remote_ref refs/heads/ai/claims/issue-4)
+takeover_lease=$(remote_ref refs/heads/claims/issue-4)
 assert_claim_history_contains "$takeover_lease" "$expired_lease"
 if run_claim "$agent_one" publish 4 session-old-owner "$old_owner_commit" >"$test_root/stale-publish.log" 2>&1; then
   fail 'a former owner published after lease takeover'
