@@ -9,8 +9,7 @@ See [product direction](docs/product.md) for priorities and acceptance.
 
 The current Go app provides a graphical window, a local music library,
 MP3 and FLAC playback, and persistent volume, equalizer, repeat and shuffle
-settings. Use the keyboard
-to develop and test on a laptop or in QEMU.
+settings. Use the keyboard to develop and test on a laptop or in QEMU.
 
 ## Build and run
 

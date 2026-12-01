@@ -15,16 +15,15 @@ import (
 // flacDecoder adapts FLAC frames to the player's stereo sample stream. It owns
 // the frame buffer so seeking can discard old samples and land within a frame.
 type flacDecoder struct {
-	file      io.Closer
-	reader    *flacReader
-	stream    *flac.Stream
-	frame     *frame.Frame
-	offset    int
-	position  int
-	scale     float64
-	err       error
-	dataStart int64
-	points    []flacSeekPoint
+	file     io.Closer
+	reader   *flacReader
+	stream   *flac.Stream
+	frame    *frame.Frame
+	offset   int
+	position int
+	scale    float64
+	err      error
+	points   []flacSeekPoint
 }
 
 func decodeFLAC(file io.ReadSeekCloser) (beep.StreamSeekCloser, beep.Format, error) {
@@ -47,8 +46,9 @@ func decodeFLAC(file io.ReadSeekCloser) (beep.StreamSeekCloser, beep.Format, err
 		return nil, beep.Format{}, err
 	}
 	d := &flacDecoder{
-		file: file, reader: reader, stream: stream, dataStart: start,
-		scale: 1 / float64(uint64(1)<<(info.BitsPerSample-1)),
+		file: file, reader: reader, stream: stream,
+		scale:  1 / float64(uint64(1)<<(info.BitsPerSample-1)),
+		points: []flacSeekPoint{{sample: 0, offset: start}},
 	}
 	if info.NSamples == 0 {
 		if err := d.indexFrames(); err != nil {
@@ -76,6 +76,7 @@ func (d *flacDecoder) Stream(samples [][2]float64) (n int, ok bool) {
 				return n, n > 0
 			}
 			d.frame, d.offset = f, 0
+			d.addSeekPoint(d.position + int(f.BlockSize))
 		}
 		left := float64(d.frame.Subframes[0].Samples[d.offset]) * d.scale
 		right := left
@@ -121,23 +122,18 @@ func (d *flacDecoder) Seek(target int) (err error) {
 	if target < 0 || target > d.Len() {
 		return fmt.Errorf("flac: seek position %d out of range [0, %d]", target, d.Len())
 	}
-	previousOffset, err := d.reader.Seek(0, io.SeekCurrent)
-	if err != nil {
-		return fmt.Errorf("flac: seek: %w", err)
-	}
+	previousOffset := d.reader.Offset()
 	defer func() {
 		if err != nil {
 			_, restoreErr := d.reader.Seek(previousOffset, io.SeekStart)
 			err = errors.Join(err, restoreErr)
 		}
 	}()
-	if d.points == nil {
-		if err := d.indexFrames(); err != nil {
-			return err
-		}
+	if err := d.indexUntil(target); err != nil {
+		return fmt.Errorf("flac: index: %w", err)
 	}
 	// Use counted samples rather than frame numbers: the last fixed-block
-	// frame can be shorter than the others. Include the EOF point for Seek(Len()).
+	// frame can be shorter than the others. The final boundary is at EOF.
 	i := sort.Search(len(d.points), func(i int) bool { return d.points[i].sample > target }) - 1
 	point := d.points[i]
 	if _, err := d.reader.Seek(point.offset, io.SeekStart); err != nil {
@@ -164,41 +160,66 @@ type flacSeekPoint struct {
 	offset int64
 }
 
-// Build once on first seek, as files need not contain a seek table. Decode one
-// frame at a time; retain only offsets, never the whole track's PCM samples.
+// Streams with no sample count in STREAMINFO need a scan to report their length.
 func (d *flacDecoder) indexFrames() error {
-	if _, err := d.reader.Seek(d.dataStart, io.SeekStart); err != nil {
-		return fmt.Errorf("flac: index: %w", err)
-	}
-	var points []flacSeekPoint
-	position := 0
 	for {
-		offset, err := d.reader.Seek(0, io.SeekCurrent)
-		if err != nil {
-			return fmt.Errorf("flac: index: %w", err)
-		}
-		points = append(points, flacSeekPoint{sample: position, offset: offset})
 		f, err := d.parseFrame()
 		if err == io.EOF {
-			break
+			d.stream.Info.NSamples = uint64(d.points[len(d.points)-1].sample)
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("flac: index: %w", err)
 		}
-		position += int(f.BlockSize)
+		d.addSeekPoint(d.points[len(d.points)-1].sample + int(f.BlockSize))
 	}
-	d.points = points
-	if d.stream.Info.NSamples == 0 {
-		d.stream.Info.NSamples = uint64(position)
+}
+
+// The seek points describe a contiguous prefix of parsed frames. Seeking
+// beyond that prefix extends it only until the target is bracketed.
+func (d *flacDecoder) indexUntil(target int) error {
+	last := d.points[len(d.points)-1]
+	if target <= last.sample {
+		return nil
+	}
+	if _, err := d.reader.Seek(last.offset, io.SeekStart); err != nil {
+		return err
+	}
+	position := last.sample
+	for position < target {
+		f, err := d.parseFrame()
+		if err == io.EOF {
+			return io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			return err
+		}
+		position += int(f.BlockSize)
+		d.addSeekPoint(position)
 	}
 	return nil
+}
+
+func (d *flacDecoder) addSeekPoint(sample int) {
+	if sample > d.points[len(d.points)-1].sample {
+		d.points = append(d.points, flacSeekPoint{sample: sample, offset: d.reader.Offset()})
+	}
 }
 
 // Keep byte-wise frame parsing buffered while reporting logical file offsets.
 type flacReader struct {
 	*bufio.Reader
-	source io.ReadSeeker
+	source   io.ReadSeeker
+	position int64
 }
+
+func (r *flacReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.position += int64(n)
+	return n, err
+}
+
+func (r *flacReader) Offset() int64 { return r.position }
 
 func (r *flacReader) Seek(offset int64, whence int) (int64, error) {
 	if whence == io.SeekCurrent {
@@ -207,6 +228,7 @@ func (r *flacReader) Seek(offset int64, whence int) (int64, error) {
 	position, err := r.source.Seek(offset, whence)
 	if err == nil {
 		r.Reader.Reset(r.source)
+		r.position = position
 	}
 	return position, err
 }

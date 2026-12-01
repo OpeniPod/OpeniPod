@@ -95,9 +95,10 @@ lock order. Audio callbacks do not acquire the player mutex.
 The real player selects MP3 or native FLAC decoding from the file signature.
 Both feed the same resampling, equalizer, pause and volume chain. The FLAC
 adapter uses `github.com/mewkiz/flac` to decode frames and owns its sample
-buffer. It indexes actual frame offsets on first seek, then discards the old
-buffer and locates the exact sample within a frame. If STREAMINFO omits the
-sample count, opening the track builds that index to determine its duration.
+buffer. Playback records frame offsets as it goes. Seeking scans only as far
+as the target and locates the exact sample within its frame. If STREAMINFO
+omits the sample count, opening the track scans the frames to determine its
+duration.
 
 Home and track-list movement **clamps** at the first and last item. Next and previous track commands wrap around the loaded library. Volume clamps to 0..100. Back returns to Home. These choices keep the initial navigation small and predictable.
 
