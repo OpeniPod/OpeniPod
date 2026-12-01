@@ -67,16 +67,16 @@ func openPCM() (pcmDevice, error) {
 	return &alsaPCM{handle: handle}, nil
 }
 
-func (p *alsaPCM) Write(ctx context.Context, frames [][2]float64) error {
+func (p *alsaPCM) Write(ctx context.Context, frames [][2]float64) (int, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	if len(frames) == 0 {
-		return nil
+		return 0, nil
 	}
 
 	if p.handle == nil {
-		return fmt.Errorf("write audio: playback device is closed")
+		return 0, fmt.Errorf("write audio: playback device is closed")
 	}
 
 	p.buffer = encodePCM(p.buffer, frames)
@@ -85,7 +85,7 @@ func (p *alsaPCM) Write(ctx context.Context, frames [][2]float64) error {
 	frameOffset := 0
 	for remaining > 0 {
 		if err := ctx.Err(); err != nil {
-			return err
+			return frameOffset, err
 		}
 
 		written := C.snd_pcm_writei(p.handle,
@@ -99,7 +99,7 @@ func (p *alsaPCM) Write(ctx context.Context, frames [][2]float64) error {
 		}
 		if written == 0 || written == -C.EAGAIN {
 			if err := p.waitWritable(ctx); err != nil {
-				return err
+				return frameOffset, err
 			}
 			continue
 		}
@@ -107,10 +107,10 @@ func (p *alsaPCM) Write(ctx context.Context, frames [][2]float64) error {
 			continue
 		}
 		if err := p.recover(C.int(written)); err != nil {
-			return err
+			return frameOffset, err
 		}
 	}
-	return nil
+	return frameOffset, nil
 }
 
 func (p *alsaPCM) waitWritable(ctx context.Context) error {

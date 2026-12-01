@@ -31,10 +31,11 @@ type NavigationState struct {
 }
 
 type PlayerState struct {
-	Track    music.Track
-	HasTrack bool
-	Status   PlaybackStatus
-	Position time.Duration
+	Track       music.Track
+	HasTrack    bool
+	Status      PlaybackStatus
+	Position    time.Duration
+	OutputError string
 }
 
 type LibraryState struct {

@@ -16,14 +16,14 @@ type testPCMDevice struct {
 	closed chan struct{}
 }
 
-func (d *testPCMDevice) Write(ctx context.Context, frames [][2]float64) error {
+func (d *testPCMDevice) Write(ctx context.Context, frames [][2]float64) (int, error) {
 	select {
 	case d.writes <- len(frames):
 	case <-ctx.Done():
-		return ctx.Err()
+		return 0, ctx.Err()
 	}
 	<-ctx.Done()
-	return ctx.Err()
+	return 0, ctx.Err()
 }
 
 func (d *testPCMDevice) Close() error {

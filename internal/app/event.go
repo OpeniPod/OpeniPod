@@ -36,6 +36,8 @@ type PlaybackResumed struct{}
 type PlaybackPositionChanged struct{ Position time.Duration }
 type TrackFinished struct{}
 type PlaybackError struct{ Err error }
+type AudioOutputLost struct{ Err error }
+type AudioOutputRestored struct{}
 
 type LibraryLoaded struct{ Tracks []music.Track }
 type LibraryLoadFailed struct{ Err error }
@@ -59,6 +61,8 @@ func (PlaybackResumed) isEvent()         {}
 func (PlaybackPositionChanged) isEvent() {}
 func (TrackFinished) isEvent()           {}
 func (PlaybackError) isEvent()           {}
+func (AudioOutputLost) isEvent()         {}
+func (AudioOutputRestored) isEvent()     {}
 func (LibraryLoaded) isEvent()           {}
 func (LibraryLoadFailed) isEvent()       {}
 func (SettingsLoaded) isEvent()          {}

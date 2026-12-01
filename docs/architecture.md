@@ -136,6 +136,10 @@ selection. The library and settings stay available. One player-owned worker
 writes samples and closes the device. The player's audio mutex protects the
 mixer and the active effects while that worker reads them. ALSA writes happen
 outside the mutex so that the worker can stop without blocking controls.
+If an active output fails, the worker stops pulling samples while it reopens
+the device. The track and pause state stay in place. The worker retries any
+unaccepted frames before pulling more, unless the user changes tracks or seeks.
+Audio already queued in the disconnected device may be lost.
 
 The App loop also handles a settings-save timer. Settings writes run
 synchronously in that loop; storage starts no worker goroutine. After settings
