@@ -397,7 +397,7 @@ func (p *Player) Seek(ctx context.Context, delta time.Duration) error {
 	p.audioMu.Lock()
 	position := p.streamer.Position()
 	finalBatchPending := p.audioEnd != nil && p.mixer.Len() == 0
-	if position >= p.streamer.Len() && !finalBatchPending {
+	if position >= p.streamer.Len() && (!finalBatchPending || delta >= 0) {
 		p.audioMu.Unlock()
 		return nil
 	}
