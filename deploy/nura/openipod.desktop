@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=OpeniPod
+Comment=Full-screen local music player
+Exec=/usr/bin/openipod-session
+TryExec=/usr/bin/openipod-session

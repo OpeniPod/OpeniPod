@@ -23,6 +23,45 @@ See the [QEMU options](https://docs.nura.eco/pmbootstrap/main/usage.html#pmboots
 for other display and audio configurations. Keep the VM image between runs
 and update the application inside it as you develop.
 
+## Install the OpeniPod session
+
+Build the package from the repository root in Nura with apk-tools 3 and the
+build dependencies below. Use an x86-64 environment for the QEMU image or an
+ARM64 environment for the phones. The version in this example is a local
+build version.
+
+```sh
+sudo apk add go build-base pkgconf alsa-lib-dev fakeroot
+./scripts/build-nura-package.sh 0.1.0-r0 /tmp
+sudo apk add --allow-untrusted "/tmp/openipod-0.1.0-r0-$(apk --print-arch).apk"
+```
+
+Use `--allow-untrusted` for a local package you built yourself. Installation
+registers **OpeniPod** as a Wayland session. Select it from the login screen and
+sign in as usual. The player opens fullscreen and uses `~/Music`. Press `q` on
+a connected keyboard to return to the login screen.
+
+The systemd Plasma Mobile image can start `plasma-mobile.service` directly,
+without a login screen. To use a session menu on that image, install Plasma
+Login Manager and switch the display-manager service from a terminal:
+
+```sh
+sudo apk add plasma-login-manager
+sudo systemctl disable plasma-mobile.service
+sudo systemctl enable --force plasmalogin.service
+sudo reboot
+```
+
+The **Plasma Mobile** entry is still available in the menu. To remove the
+OpeniPod session, sign into your normal session and run `sudo apk del openipod`.
+To restore the Plasma Mobile direct start as well, run:
+
+```sh
+sudo systemctl disable plasmalogin.service
+sudo systemctl enable --force plasma-mobile.service
+sudo reboot
+```
+
 ## Build and launch in Nura
 
 Use these steps in the VM or on a phone. Install the build dependencies as an
