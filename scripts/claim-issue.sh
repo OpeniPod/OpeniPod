@@ -92,7 +92,7 @@ ttl=${OPENIPOD_LEASE_SECONDS:-3600}
 
 remote=$(git remote get-url --push --all origin) || fail 'origin is not configured'
 [[ -n $remote && $remote != *$'\n'* ]] || fail 'origin needs exactly one push URL'
-lease_ref="refs/heads/ai/claims/issue-$issue"
+lease_ref="refs/heads/claims/issue-$issue"
 work_ref="refs/heads/issue/$issue"
 old_lease=$(remote_oid "$lease_ref")
 empty_tree=$(git mktree </dev/null)
