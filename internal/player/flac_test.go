@@ -134,9 +134,15 @@ func TestDecodeFLACStreamInfoAndShortFinalFrame(t *testing.T) {
 				if decoder.Len() != len(want) {
 					t.Fatalf("length = %d, want %d", decoder.Len(), len(want))
 				}
-				for _, target := range []int{111, 33, 96, 0} {
+				for _, target := range []int{111, len(want), 33, 96, 0} {
 					if err := decoder.Seek(target); err != nil {
 						t.Fatalf("Seek(%d): %v", target, err)
+					}
+					if target == len(want) {
+						if n, ok := decoder.Stream(make([][2]float64, 1)); n != 0 || ok {
+							t.Fatalf("stream at end = %d, %v, want (0, false)", n, ok)
+						}
+						continue
 					}
 					got := make([][2]float64, 1)
 					if n, ok := decoder.Stream(got); n != 1 || !ok {
@@ -165,6 +171,27 @@ func TestDecodeFLACCorruptFrameDrainsStream(t *testing.T) {
 	if n, ok := decoder.Stream(make([][2]float64, 1)); n != 0 || ok {
 		t.Fatalf("stream after error = %d, %v", n, ok)
 	}
+}
+
+func TestDecodeFLACSeekDoesNotIndexFramesPastTarget(t *testing.T) {
+	test := flacDecodeCase{channels: 1, bits: 16}
+	want := flacTestSamples(test.channels, test.bits, 96)
+	encoded := encodeTestFLAC(t, test, 48000, want)
+	encoded[len(encoded)-1] ^= 1 // Damage the third frame's CRC.
+	decoder, _, err := decodeFLAC(&readSeekCloser{Reader: bytes.NewReader(encoded)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer decoder.Close()
+
+	if err := decoder.Seek(10); err != nil {
+		t.Fatalf("early Seek() scanned the corrupt later frame: %v", err)
+	}
+	got := make([][2]float64, 1)
+	if n, ok := decoder.Stream(got); n != 1 || !ok {
+		t.Fatalf("Stream() after early seek = (%d, %t), err=%v", n, ok, decoder.Err())
+	}
+	assertFLACSamples(t, got, want[10:11], test.bits)
 }
 
 func TestDecodeFLACFailedSeekPreservesPlayback(t *testing.T) {
