@@ -21,6 +21,14 @@ After delegation, the main agent inspects the relevant code and diff, checks the
 
 Keep worker context small: send the task, constraints, and relevant paths rather than the whole repository. Read `docs/architecture.md` when it exists and a change affects package boundaries, application state ownership, events, or subsystem interfaces. Read other development or testing docs when relevant; small tasks do not require every document.
 
+## Work on a GitHub issue
+
+For an implementation request tied to a GitHub issue, follow the
+[agent workflow](docs/agent-workflow.md) before editing. The same workflow
+applies in the terminal and in IDEs. Read [product direction](docs/product.md)
+and the architecture relevant to the task. The workflow describes how to
+reserve work, coordinate contracts and request independent review.
+
 ## Repository skills
 
 Use the repository-local skill whose workflow matches the task:
@@ -47,7 +55,13 @@ Skills live under `.codex/skills/`. Do not create domain-specific hardware or su
 - Use concise, descriptive subjects. Add a short body when the reason or behavior is not obvious.
 - Before committing, inspect status and diff, run relevant checks, and exclude unrelated files.
 - Clean up noisy local history before merge when safe, or report that squash or rebase is needed. Do not squash useful independent commits solely to reduce their number.
-- AI agents may create local commits but must never push commits, branches, tags, or refs by any tool. A human performs every push.
+- Once a maintainer authorizes this workflow for an issue, the agent may make
+  local commits, publish the issue branch and its reservation using the
+  documented helper, and create, update and queue that PR through GitHub.
+  Follow any stricter authorization in the current client or session.
+- Never push directly to the default branch, publish tags, overwrite
+  published work, alter repository settings, or bypass required checks.
+  For other issues, a human publishes branches.
 - Before finishing PR-sized work, inspect branch history and report any commits that need cleanup.
 
 Prefer wrapping Markdown prose near 80 characters when helpful, but treat this

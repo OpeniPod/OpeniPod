@@ -97,21 +97,23 @@ func TestSettingsSelectionFollowsSelectedItem(t *testing.T) {
 	}{
 		{name: "update library", selected: 0},
 		{name: "equalizer", selected: 1},
+		{name: "volume", selected: app.SettingsVolume},
+		{name: "repeat", selected: app.SettingsRepeat},
+		{name: "shuffle", selected: app.SettingsShuffle},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			img := display.Render(app.AppState{
 				Screen:     app.ScreenSettings,
 				Navigation: app.NavigationState{SettingsIndex: test.selected},
 			})
-			firstWant, secondWant := colorPanel, colorAccent
-			if test.selected == 0 {
-				firstWant, secondWant = colorAccent, colorPanel
-			}
-			if got := img.RGBAAt(margin+1, 70); got != firstWant {
-				t.Errorf("Update Library marker = %v, want %v", got, firstWant)
-			}
-			if got := img.RGBAAt(margin+1, 120); got != secondWant {
-				t.Errorf("Equalizer marker = %v, want %v", got, secondWant)
+			for _, row := range layoutFor(app.AppState{}).settingsRows {
+				want := colorPanel
+				if row.Index == test.selected {
+					want = colorAccent
+				}
+				if got := img.RGBAAt(row.Bounds.Min.X+1, row.Bounds.Min.Y+5); got != want {
+					t.Errorf("row %d selection = %v, want %v", row.Index, got, want)
+				}
 			}
 		})
 	}
@@ -126,7 +128,7 @@ func TestSettingsRendersEqualizerPreset(t *testing.T) {
 			Settings:   app.SettingsState{Equalizer: preset},
 		}
 	}
-	region := image.Rect(margin+11, 132, contentRight, 153)
+	region := layoutFor(app.AppState{}).settingsRows[app.SettingsEqualizer].Bounds
 	off := display.Render(settingsState(app.EqualizerOff))
 	bassBoost := display.Render(settingsState(app.EqualizerBassBoost))
 	vocal := display.Render(settingsState(app.EqualizerVocal))
@@ -135,6 +137,40 @@ func TestSettingsRendersEqualizerPreset(t *testing.T) {
 	}
 	if imagesEqualInRect(bassBoost, vocal, region) {
 		t.Fatal("Equalizer row did not change when preset changed from Bass boost to Vocal")
+	}
+}
+
+func TestSettingsControlsAndModeLabels(t *testing.T) {
+	display := newTestDisplay(t)
+	state := app.AppState{Screen: app.ScreenSettings, Settings: app.DefaultSettings()}
+	before := display.Render(state)
+	for _, index := range []int{app.SettingsVolume, app.SettingsRepeat, app.SettingsShuffle} {
+		found := false
+		for _, control := range Controls(state) {
+			if event, ok := control.Event.(app.ItemActivated); ok && event.Index == index {
+				if control.Bounds.Max.Y > errorTop || control.Bounds.Dy() < 29 {
+					t.Fatalf("setting row overlaps errors or is too small: %+v", control)
+				}
+				state, _ = app.Reduce(state, event)
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("setting %d has no pointer control", index)
+		}
+	}
+	if state.Settings.Volume != 60 || state.Settings.Repeat != app.RepeatAll || !state.Settings.Shuffle {
+		t.Fatalf("pointer settings = %+v", state.Settings)
+	}
+	// Keep selection identical when comparing value pixels, not highlights.
+	state.Navigation.SettingsIndex = 0
+	after := display.Render(state)
+	for _, index := range []int{app.SettingsVolume, app.SettingsRepeat, app.SettingsShuffle} {
+		region := layoutFor(state).settingsRows[index].Bounds
+		if imagesEqualInRect(before, after, region) {
+			t.Fatalf("setting %d label did not change", index)
+		}
 	}
 }
 
@@ -244,6 +280,73 @@ func TestControlsExposeTransportAndVolumeOnEveryScreen(t *testing.T) {
 		} {
 			if !hasControlEvent(controls, event) {
 				t.Errorf("screen %v missing control event %#v", screen, event)
+			}
+		}
+	}
+}
+
+func TestNowPlayingSeekControlsAreAvailableWhilePlayingAndPaused(t *testing.T) {
+	display := newTestDisplay(t)
+	for _, status := range []app.PlaybackStatus{app.StatusPlaying, app.StatusPaused} {
+		state := app.AppState{
+			Screen: app.ScreenNowPlaying,
+			Player: app.PlayerState{
+				Track:    music.Track{Title: "Track", Duration: time.Minute},
+				HasTrack: true,
+				Status:   status,
+			},
+		}
+		controls := Controls(state)
+		layout := layoutFor(state)
+		for _, test := range []struct {
+			event  app.SeekBy
+			bounds image.Rectangle
+		}{
+			{event: app.SeekBy{Delta: -app.SeekStep}, bounds: layout.seekBackward},
+			{event: app.SeekBy{Delta: app.SeekStep}, bounds: layout.seekForward},
+		} {
+			var found *Control
+			for i := range controls {
+				if controls[i].Event == test.event {
+					found = &controls[i]
+					break
+				}
+			}
+			if found == nil {
+				t.Fatalf("status %v missing seek control %#v", status, test.event)
+			}
+			if found.Bounds != test.bounds {
+				t.Errorf("status %v seek control bounds = %v, want %v", status, found.Bounds, test.bounds)
+			}
+			if found.Bounds.Overlaps(layout.previous) ||
+				found.Bounds.Overlaps(layout.playPause) ||
+				found.Bounds.Overlaps(layout.next) {
+				t.Errorf("status %v seek control overlaps transport: %v", status, found.Bounds)
+			}
+		}
+
+		img := display.Render(state)
+		for _, bounds := range []image.Rectangle{layout.seekBackward, layout.seekForward} {
+			if got := img.RGBAAt(bounds.Min.X, bounds.Min.Y); got != colorPanel {
+				t.Errorf("status %v seek button background = %v, want %v", status, got, colorPanel)
+			}
+			if countPixelsInRect(img, bounds, colorPanel) == bounds.Dx()*bounds.Dy() {
+				t.Errorf("status %v seek button has no visible label in %v", status, bounds)
+			}
+		}
+	}
+}
+
+func TestSeekControlsAreOmittedWhenPlaybackCannotSeek(t *testing.T) {
+	for _, state := range []app.AppState{
+		{Screen: app.ScreenHome, Player: app.PlayerState{HasTrack: true, Status: app.StatusPlaying}},
+		{Screen: app.ScreenNowPlaying, Player: app.PlayerState{Status: app.StatusPlaying}},
+		{Screen: app.ScreenNowPlaying, Player: app.PlayerState{HasTrack: true, Status: app.StatusStarting}},
+		{Screen: app.ScreenNowPlaying, Player: app.PlayerState{HasTrack: true, Status: app.StatusStopped}},
+	} {
+		for _, control := range Controls(state) {
+			if _, ok := control.Event.(app.SeekBy); ok {
+				t.Fatalf("screen %v status %v exposed seek control without seekable playback", state.Screen, state.Player.Status)
 			}
 		}
 	}
