@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+mkdir -p "$HOME/Music"
+export OPENIPOD_PLAYER=/usr/bin/openipod
+
+exec dbus-run-session -- kwin_wayland --xwayland \
+	--exit-with-session=/usr/libexec/openipod/kiosk-launch "$@"
