@@ -7,12 +7,30 @@ and an agent in VS Code.
 
 ## One-time setup
 
-Clone OpeniPod, install Git, Bash and GitHub CLI, and authenticate `gh`
-with your own GitHub account. Verify `gh api user --jq .login` and that the
-account has write access to OpeniPod. Git uses the authentication for your
-configured remote, for example your own SSH key with an SSH remote.
-Open the root of the checkout in VS Code. For a Windows checkout, the
-shell commands below can run in a VS Code workspace opened in WSL.
+Clone OpeniPod and install Git, Bash and GitHub CLI. In a terminal at
+the repository root, sign in with your own GitHub account and check access.
+
+```sh
+gh auth login --hostname github.com --web
+gh api user --jq .login
+gh repo view OpeniPod/OpeniPod --json viewerPermission
+```
+
+Contributors need write access. Git uses the authentication configured for
+the remote, for example your SSH key with an SSH remote. Open the root of
+the checkout in VS Code. On Windows, you can run these shell commands in a
+VS Code workspace opened in WSL.
+
+If `gh` returns HTTP 401 after you signed in, try the saved login without
+inheriting environment tokens for this command.
+
+```sh
+env -u GH_TOKEN -u GITHUB_TOKEN gh api user --jq .login
+```
+
+If this returns the expected login, remove the outdated token from the
+shell or launcher environment before starting the agent. Account and
+repository checks do not require displaying a token.
 
 Start work by asking your agent to take a GitHub issue. The agent follows
 the root [AGENTS.md](../AGENTS.md) and reads the relevant repository skill
