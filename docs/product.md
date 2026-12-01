@@ -1,0 +1,72 @@
+# Product context
+
+## Vision
+
+OpeniPod is a simple, iPod-inspired player for local music on phones running
+Nura. It aims to make an older phone useful as a dedicated music player with a
+clear interface and reliable playback.
+
+The player is developed on a laptop and checked in Nura/QEMU before it is
+tested on physical phones. Today, the supported physical test targets are the
+Xiaomi Redmi 4X (santoni) and Google Pixel 4a (sunfish). See the
+[phone guide](phone.md).
+
+## Product principles
+
+- Keep the main experience focused on browsing and listening to local music.
+- Make playback status and the current track easy to understand.
+- Support keyboard input for laptop and QEMU development, and touch controls
+  for phone use.
+- Prefer predictable playback and safe recovery from missing files, audio
+  errors, and interrupted sessions.
+- Keep routine development and functional checks possible in Nura/QEMU.
+- Reserve physical-device checks for behavior that depends on a phone, such as
+  touch delivery, audio routing, screen lock, and suspend.
+- Ask for human feedback on sound quality, visual design, and ease of use.
+  Automated tests cannot fully judge these qualities.
+
+## Current product state
+
+The application is a Go graphical player with a filesystem music library,
+MP3 playback, playback controls, volume and equalizer settings, and persistent
+settings. Its desktop window supports keyboard and pointer input. Nura uses an
+X11 or XWayland graphical session with ALSA audio.
+
+Feature availability can change as Issues are completed and merged. The
+[architecture guide](architecture.md) describes the current implementation.
+The [test guide](testing.md) describes automated checks and the laptop, QEMU,
+and phone test matrix.
+
+## Near-term priorities
+
+Use the linked Issues as the current backlog. Their presence here does not
+mean their changes have already been merged.
+
+- Nura session and install flow: [#39](https://github.com/OpeniPod/OpeniPod/issues/39),
+  [#48](https://github.com/OpeniPod/OpeniPod/issues/48)
+- Playback and library improvements: [#43](https://github.com/OpeniPod/OpeniPod/issues/43),
+  [#44](https://github.com/OpeniPod/OpeniPod/issues/44),
+  [#45](https://github.com/OpeniPod/OpeniPod/issues/45),
+  [#46](https://github.com/OpeniPod/OpeniPod/issues/46),
+  [#47](https://github.com/OpeniPod/OpeniPod/issues/47)
+- Playback settings and display: [#13](https://github.com/OpeniPod/OpeniPod/issues/13),
+  [#49](https://github.com/OpeniPod/OpeniPod/issues/49),
+  [#51](https://github.com/OpeniPod/OpeniPod/issues/51)
+- Customizable player design: [#52](https://github.com/OpeniPod/OpeniPod/issues/52)
+
+Check the linked Issues and pull requests for their live state before planning
+work. Follow dependencies written in the Issues.
+
+## Constraints and acceptance
+
+- Develop and run automated checks on a Linux laptop; use Nura/QEMU for
+  graphical and playback checks that need a Nura session.
+- Do not require a physical phone for changes that can be verified reliably
+  with automated tests or QEMU.
+- When a change affects sound, appearance, touch, or device-specific behavior,
+  provide a short human acceptance procedure and expected result.
+- Test phone-specific behavior on the relevant physical target and record the
+  device and Nura version.
+- Keep decisions about playback and mutable application state in the
+  application core. The UI presents state and sends user actions to the app.
+  See the [architecture guide](architecture.md).

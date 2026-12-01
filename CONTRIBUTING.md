@@ -31,7 +31,10 @@ Why it was needed.
 Commands run and their results; state any checks not run.
 ```
 
-AI agents may prepare local commits, commit messages, and PR text. They must never push commits, branches, tags, or refs, including through scripts, aliases, or an API. Only a human pushes. If a task requires a push, the agent stops after preparing the local state and reports: “Local commits are ready. Push must be performed by a human.”
+For issues approved for the shared GitHub workflow, see the
+[agent workflow](docs/agent-workflow.md) for reservation, publication and
+review. For other issues, agents may prepare changes locally and a human
+publishes branches.
 
 For Markdown prose, 80 characters is a useful target when it improves reading
 or diffs. Longer lines are fine for links, tables, code, or clearer wording.

@@ -5,6 +5,7 @@ Nura (formerly postmarketOS). The Redmi 4X and Google Pixel 4a are our
 physical test targets. The desktop app runs on Linux and macOS for development
 and keyboard testing. The [Nura guide](docs/phone.md) covers running the player
 in QEMU and on a phone.
+See [product direction](docs/product.md) for priorities and acceptance.
 
 The current Go app provides a graphical window, a local music library, MP3
 playback, and persistent volume, equalizer, repeat and shuffle settings. Use the keyboard

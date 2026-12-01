@@ -1,5 +1,8 @@
 # Development guide
 
+For GitHub issue work, see the [agent workflow](agent-workflow.md), including
+setup for terminal agents and VS Code.
+
 Start with `cmd/player/main.go`: it chooses concrete adapters, opens the native
 window, and calls `App.Run`. Application decisions live in `internal/app`.
 `state.go` defines what the app knows, `event.go` defines messages into the
