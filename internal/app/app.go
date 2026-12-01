@@ -349,6 +349,10 @@ func (a *App) logEvent(event Event) {
 		a.logger.Info("previous track requested", "component", "player", "operation", "previous", "track_id", a.state.Player.Track.ID)
 	case PlaybackError:
 		a.logger.Error("playback failed", "component", "player", "operation", "playback", "track_id", a.state.Player.Track.ID, "error", e.Err)
+	case AudioOutputLost:
+		a.logger.Warn("audio output lost", "component", "player", "operation", "output_lost", "error", e.Err)
+	case AudioOutputRestored:
+		a.logger.Info("audio output restored", "component", "player", "operation", "output_restored")
 	}
 }
 

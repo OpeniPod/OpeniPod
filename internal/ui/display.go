@@ -262,8 +262,12 @@ func (d *Display) Render(state app.AppState) *image.RGBA {
 		d.renderSettings(img, state, layout)
 	}
 
-	if state.Error != "" {
-		d.renderError(img, state.Error)
+	errorMessage := state.Error
+	if errorMessage == "" {
+		errorMessage = state.Player.OutputError
+	}
+	if errorMessage != "" {
+		d.renderError(img, errorMessage)
 	}
 	d.renderGlobalControls(img, state, layout)
 	return img

@@ -33,12 +33,15 @@ type Player struct {
 	closed     bool
 	callbackWG sync.WaitGroup
 
-	audioMu      sync.Mutex
-	mixer        beep.Mixer
-	streamReady  chan struct{}
-	openOutput   func() (pcmDevice, error)
-	outputCancel context.CancelFunc
-	outputWG     sync.WaitGroup
+	audioMu           sync.Mutex
+	mixer             beep.Mixer
+	audioRevision     uint64
+	audioEnd          chan struct{}
+	streamReady       chan struct{}
+	openOutput        func() (pcmDevice, error)
+	outputCancel      context.CancelFunc
+	outputWG          sync.WaitGroup
+	outputUnavailable bool
 
 	streamer   beep.StreamSeekCloser
 	streamRate beep.SampleRate
@@ -207,14 +210,10 @@ func (p *Player) Play(ctx context.Context, track music.Track) error {
 		}
 	}()
 	p.audioMu.Lock()
-	p.mixer.Add(beep.Seq(p.volume, beep.Callback(func() {
-		close(completed)
-	})))
+	p.mixer.Add(p.volume)
+	p.audioEnd = completed
 	p.audioMu.Unlock()
-	select {
-	case p.streamReady <- struct{}{}:
-	default:
-	}
+	p.wakeOutput()
 	p.mu.Unlock()
 	return nil
 }
@@ -368,6 +367,7 @@ func (p *Player) Resume(ctx context.Context) error {
 		return err
 	}
 	p.queueEvent(app.PlaybackResumed{})
+	p.wakeOutput()
 	return nil
 }
 
@@ -396,7 +396,8 @@ func (p *Player) Seek(ctx context.Context, delta time.Duration) error {
 
 	p.audioMu.Lock()
 	position := p.streamer.Position()
-	if position >= p.streamer.Len() {
+	finalBatchPending := p.audioEnd != nil && p.mixer.Len() == 0
+	if position >= p.streamer.Len() && !finalBatchPending {
 		p.audioMu.Unlock()
 		return nil
 	}
@@ -409,7 +410,12 @@ func (p *Player) Seek(ctx context.Context, delta time.Duration) error {
 	p.resampler = beep.Resample(4, p.streamRate, sampleRate, p.streamer)
 	p.equalizer.source = p.resampler
 	p.equalizer.state = [2]biquadState{}
+	p.audioRevision++
+	if finalBatchPending {
+		p.mixer.Add(p.volume)
+	}
 	p.audioMu.Unlock()
+	p.wakeOutput()
 	if !p.queueEvent(app.PlaybackPositionChanged{Position: p.streamRate.D(target)}) {
 		return ErrClosed
 	}
@@ -521,7 +527,7 @@ func (p *Player) finishPlayback(playbackID uint64, streamer beep.StreamSeekClose
 
 func (p *Player) reportPosition(playbackID uint64, streamer beep.StreamSeekCloser, rate beep.SampleRate) {
 	p.mu.Lock()
-	if p.closed || p.playbackID != playbackID || p.streamer == nil || p.ctrl == nil {
+	if p.closed || p.outputUnavailable || p.playbackID != playbackID || p.streamer == nil || p.ctrl == nil {
 		p.mu.Unlock()
 		return
 	}
@@ -530,12 +536,10 @@ func (p *Player) reportPosition(playbackID uint64, streamer beep.StreamSeekClose
 	paused := p.ctrl.Paused
 	position := streamer.Position()
 	p.audioMu.Unlock()
-	p.mu.Unlock()
-
-	if paused {
-		return
+	if !paused {
+		p.queueEvent(app.PlaybackPositionChanged{Position: rate.D(position)})
 	}
-	p.queueEvent(app.PlaybackPositionChanged{Position: rate.D(position)})
+	p.mu.Unlock()
 }
 
 func (p *Player) queueEvent(event app.Event) bool {

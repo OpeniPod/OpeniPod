@@ -195,6 +195,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 	case PlaybackError:
 		state.Player.Status = StatusStopped
 		state.Error = e.Err.Error()
+	case AudioOutputLost:
+		state.Player.OutputError = e.Err.Error()
+	case AudioOutputRestored:
+		state.Player.OutputError = ""
 	}
 	return state, nil
 }

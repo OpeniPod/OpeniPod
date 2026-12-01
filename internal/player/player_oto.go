@@ -64,7 +64,8 @@ func (r *nativeReader) Read(buffer []byte) (int, error) {
 	}
 
 	r.player.audioMu.Lock()
-	r.player.mixer.Stream(r.frames)
+	batch := r.player.mixAudioLocked(r.frames)
+	r.player.completeAudioLocked(batch)
 	r.player.audioMu.Unlock()
 	return len(encodePCM(buffer, r.frames)), nil
 }

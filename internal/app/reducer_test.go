@@ -110,6 +110,45 @@ func TestPlaybackEvents(t *testing.T) {
 	}
 }
 
+func TestAudioOutputLossPreservesPlaybackState(t *testing.T) {
+	track := music.Track{ID: "digital-love", Title: "Digital Love"}
+	state := AppState{
+		Error: "existing application error",
+		Player: PlayerState{
+			Track:    track,
+			HasTrack: true,
+			Status:   StatusPaused,
+			Position: 42 * time.Second,
+		},
+	}
+
+	lost, commands := Reduce(state, AudioOutputLost{Err: errors.New("device disconnected")})
+	if len(commands) != 0 {
+		t.Fatalf("output loss commands = %#v, want none", commands)
+	}
+	if lost.Player.OutputError != "device disconnected" {
+		t.Fatalf("output error = %q, want device disconnected", lost.Player.OutputError)
+	}
+	if lost.Player.Track != state.Player.Track || lost.Player.HasTrack != state.Player.HasTrack ||
+		lost.Player.Status != state.Player.Status || lost.Player.Position != state.Player.Position ||
+		lost.Error != state.Error {
+		t.Fatalf("output loss changed unrelated state: got %+v, want %+v", lost, state)
+	}
+
+	restored, commands := Reduce(lost, AudioOutputRestored{})
+	if len(commands) != 0 {
+		t.Fatalf("output restoration commands = %#v, want none", commands)
+	}
+	if restored.Player.OutputError != "" {
+		t.Fatalf("restored output error = %q, want empty", restored.Player.OutputError)
+	}
+	if restored.Player.Track != state.Player.Track || restored.Player.HasTrack != state.Player.HasTrack ||
+		restored.Player.Status != state.Player.Status || restored.Player.Position != state.Player.Position ||
+		restored.Error != state.Error {
+		t.Fatalf("output restoration changed unrelated state: got %+v, want %+v", restored, state)
+	}
+}
+
 func TestSeekInputsRequestRelativeSeek(t *testing.T) {
 	for _, playback := range []struct {
 		name   string

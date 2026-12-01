@@ -58,6 +58,10 @@ the audio route and select a track again in the same window.
 On a PulseAudio or PipeWire setup, this may require the session's ALSA
 compatibility configuration.
 
+If the output disappears after playback starts, OpeniPod keeps the track and
+tries to reconnect. Playback continues when the output returns. A paused track
+stays paused until you resume it.
+
 Use the [on-screen controls](controls.md#on-screen-controls) with the mouse
 in QEMU and check whether your phone's session delivers taps as pointer
 clicks. For the initial launch and audio checks, a connected keyboard works
