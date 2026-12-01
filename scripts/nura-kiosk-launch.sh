@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-player="$HOME/.local/bin/openipod"
+player=${OPENIPOD_PLAYER:-"$HOME/.local/bin/openipod"}
 music_dir="$HOME/Music"
 window_title="OpeniPod"
 timeout=60
