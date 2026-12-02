@@ -122,10 +122,15 @@ previous=$(basename "$(readlink "$root/etc/systemd/system/display-manager.servic
 unit=$(systemd-escape --template=openipod-system@.service "$NURA_USER")
 sudo systemctl --root="$root" enable "$unit" &&
   sudo systemctl --root="$root" is-enabled "$unit" &&
-  sudo systemctl --root="$root" disable "$previous"
+  sudo systemctl --root="$root" disable "$previous" &&
+  sudo systemctl --root="$root" mask "$previous"
 sudo umount "$root"
 sudo losetup --detach "$loop"
 ```
+
+Mask the previous display manager because Nura can enable it again on first
+boot. On Redmi 4X, an enabled greetd starts a login screen on tty7 and takes
+the display away from OpeniPod on tty1.
 
 On a successful boot, the dedicated session should start fullscreen
 without a login prompt. Set up
@@ -146,7 +151,8 @@ setup. For example, use
 
 ```sh
 unit=$(systemd-escape --template=openipod-system@.service "$NURA_USER")
-sudo systemctl enable --force "$previous" &&
+sudo systemctl unmask "$previous" &&
+  sudo systemctl enable --force "$previous" &&
   sudo systemctl disable "$unit" &&
   sudo reboot
 ```
