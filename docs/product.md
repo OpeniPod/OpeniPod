@@ -12,6 +12,13 @@ tested on physical phones. Today, the supported physical test targets are the
 Xiaomi Redmi 4X (santoni) and Google Pixel 4a (sunfish). See the
 [phone guide](phone.md).
 
+## Product decisions
+
+A human makes the final decision on project direction, supported platforms,
+feature scope and priorities, and significant changes to the user experience.
+Record decisions in the relevant issue or pull request. Update this document
+when a decision changes the project's direction, principles, or constraints.
+
 ## Product principles
 
 - Keep the main experience focused on browsing and listening to local music.

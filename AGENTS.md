@@ -4,7 +4,7 @@ Keep changes within the user's request. Inspect only the repository context need
 
 ## Agent orchestration
 
-The main agent (Sol in the usual setup) owns understanding the request, planning, architecture, task decomposition, coordination, integration, final checks, and the final answer. Decide whether delegation helps before using workers. Keep difficult reasoning and decisions about package boundaries, public or internal interfaces, dependency direction, state ownership and lifetime, concurrency, events, cross-cutting refactors, debugging when the root cause is unknown, security, and ambiguous requirements with the main agent. Workers may investigate these questions, but the main agent decides. Handle tiny tasks directly.
+The main agent (Sol in the usual setup) owns understanding the request, planning, architecture, task decomposition, coordination, integration, final checks, and the final answer. Decide whether delegation helps before using workers. Keep difficult reasoning and decisions about package boundaries, public or internal interfaces, dependency direction, state ownership and lifetime, concurrency, events, cross-cutting refactors, debugging when the root cause is unknown, security, and ambiguous technical requirements with the main agent. Workers may investigate these questions, but the main agent decides. Handle tiny tasks directly.
 
 Luna workers handle bounded implementation, focused investigation, tests, and independent verification within a small, specified scope. Suitable work includes implementing a defined interface, adding reducer tests, fixing vet errors, or refactoring a local function without changing its API. Resolve ambiguity before delegation. Use zero to three workers as useful; parallel work must be genuinely independent. Do not assign concurrent edits to the same files. Run dependent tasks in order. Do not use all available workers merely because they exist.
 
@@ -20,6 +20,16 @@ For example, a worker could implement already-defined volume transitions in `int
 After delegation, the main agent inspects the relevant code and diff, checks the acceptance criteria and architectural fit, resolves integration issues, runs appropriate combined checks, and reviews the final diff. A worker's claim that tests passed is not sufficient when the main agent can reasonably verify it.
 
 Keep worker context small: send the task, constraints, and relevant paths rather than the whole repository. Read `docs/architecture.md` when it exists and a change affects package boundaries, application state ownership, events, or subsystem interfaces. Read other development or testing docs when relevant; small tasks do not require every document.
+
+## Product decisions
+
+Only a human can make important product decisions. This includes changes to
+the project direction, supported platforms, feature scope and priorities,
+and significant changes to how users interact with OpeniPod. Agents may
+gather evidence, compare options, and recommend a choice. When a decision is
+open, ask the human and pause work that depends on it. Continue independent
+work, and record the explicit human decision in the issue or pull request.
+Routine technical decisions within agreed requirements remain with the agent.
 
 ## Work on a GitHub issue
 
