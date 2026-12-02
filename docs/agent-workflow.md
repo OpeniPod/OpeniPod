@@ -37,6 +37,15 @@ the root [AGENTS.md](../AGENTS.md) and reads the relevant repository skill
 files directly if its client does not discover them. Keep credentials
 outside the repository.
 
+## Product decisions
+
+Check whether the work needs a decision about direction, supported platforms,
+feature scope or priority, or a significant change to the user experience.
+If the decision is open, give the human the options and their trade-offs.
+Begin work that depends on the decision only after the human makes an explicit
+choice. Record it in the issue or PR. This applies even when the change passes
+automated checks and qualifies for immediate merge.
+
 ## Start and publish
 
 1. Read the issue, linked dependencies, open PRs, and relevant
@@ -88,7 +97,9 @@ repository access control.
   identity and a separate agent session. The reviewer records the
   reviewed head and base, findings and checks. Before approving, confirm
   the reviewed head is current and the base remains compatible.
-- Decide whether product acceptance is needed. For a change that needs
+- Confirm that any important product decisions have an explicit human
+  decision recorded. Assess separately whether the implementation needs human
+  acceptance. For a change that needs
   listening, UI feedback or a physical device, provide the build, the
   tested SHA, steps and expected results. Keep that PR out of Auto-merge
   until that version receives positive human acceptance. Enforcement of
