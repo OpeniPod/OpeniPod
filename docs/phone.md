@@ -78,6 +78,95 @@ For recovery at boot, add `systemd.unit=multi-user.target` to the kernel
 command line to start with console logins. The configured disk
 `openipod-qemu.qcow2` is the bootable output. Shut down before copying it.
 
+## Redmi 4X system image
+
+Use the systemd Nura port for Xiaomi Redmi 4X (`santoni`, ARM64).
+In `pmbootstrap init` select vendor `qcom` and device `msm89x7`.
+Build and export a base image. Keep a copy of the working Nura image for
+rollback. The same `qcom-msm89x7` port supports other phones, but the
+checks below are for Redmi 4X.
+
+```sh
+pmbootstrap install
+pmbootstrap export
+```
+
+Build the ARM64 OpeniPod package using the [package steps below](#install-the-openipod-session).
+On a build machine that can run ARM64 Linux userspace, copy the Nura image
+before mounting its root filesystem. The example assumes the unencrypted
+layout with a boot partition followed by an ext4 root partition. Verify
+this layout before mounting and use an empty directory for the mount point.
+
+```sh
+cp --sparse=always --reflink=auto "$NURA_IMAGE" openipod-redmi-4x.img
+loop=$(sudo losetup --find --show --partscan openipod-redmi-4x.img)
+lsblk -f "$loop"
+mkdir -p redmi-root
+sudo mount "${loop}p2" redmi-root
+root=$(realpath redmi-root)
+```
+
+Install the package in the mounted system. The chroot needs network access
+to resolve the package dependencies. On an x86-64 build host, enable
+ARM64 user emulation with binfmt before running the chroot. The default
+user is the account selected in `pmbootstrap init`. Set `NURA_USER` to
+that account and `OPENIPOD_APK` to the ARM64 package path.
+
+```sh
+sudo install -m 644 "$OPENIPOD_APK" "$root/tmp/openipod.apk"
+sudo chroot "$root" apk update
+sudo chroot "$root" apk add --allow-untrusted /tmp/openipod.apk
+sudo rm "$root/tmp/openipod.apk"
+
+previous=$(basename "$(readlink "$root/etc/systemd/system/display-manager.service")")
+unit=$(systemd-escape --template=openipod-system@.service "$NURA_USER")
+sudo systemctl --root="$root" enable "$unit"
+sudo systemctl --root="$root" disable "$previous"
+sudo systemctl --root="$root" is-enabled "$unit"
+sudo umount "$root"
+sudo losetup --detach "$loop"
+```
+
+The dedicated session starts fullscreen without a login prompt. Set up
+SSH with a key on the base image and confirm that it works over USB before
+switching sessions on a test phone. To return to the console without a
+keyboard attached to the phone, connect over SSH and stop the unit:
+
+```sh
+unit=$(systemd-escape --template=openipod-system@.service "$(id -un)")
+sudo systemctl stop "$unit"
+```
+
+To restore the original graphical session over SSH, set `previous` to
+the display manager recorded during setup. For example, use
+`greetd.service` on Phosh or `plasma-mobile.service` on Plasma Mobile.
+
+```sh
+sudo systemctl disable "$unit"
+sudo systemctl enable --force "$previous"
+sudo reboot
+```
+
+### Flash and recover
+
+Use this procedure on a Redmi 4X with an unlocked bootloader and working
+[lk2nd](https://github.com/msm8916-mainline/lk2nd#usage). Flashing overwrites
+the phone's `userdata` partition. Verify the phone says **Redmi 4X
+(santoni)** in lk2nd before proceeding. Enter lk2nd Fastboot by holding
+Volume Down when lk2nd starts, then select Continue after flashing.
+
+```sh
+fastboot devices
+fastboot flash userdata openipod-redmi-4x.img
+```
+
+If OpeniPod fails to start and SSH is unavailable, return to lk2nd with
+the hardware buttons and flash the saved working Nura image to
+`userdata`. This replaces the test image and its data.
+
+See the [device acceptance checklist](testing.md#redmi-4x-system-image)
+before distributing a phone image.
+
 ## Install the OpeniPod session
 
 Build the package from the repository root in Nura with apk-tools 3 and the
