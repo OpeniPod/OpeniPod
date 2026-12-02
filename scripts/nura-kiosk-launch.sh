@@ -29,9 +29,10 @@ if ! command -v wmctrl >/dev/null 2>&1; then
 	exit 1
 fi
 
-# Autostart can run before the window manager has published its client list.
+# An empty XWayland session may publish its client list only after the first
+# window opens. Check the window manager itself before taking the snapshot.
 elapsed=0
-until window_list=$(wmctrl -l 2>/dev/null); do
+until wmctrl -m >/dev/null 2>&1; do
 	if [ "$elapsed" -ge "$timeout" ]; then
 		printf 'Timed out waiting for the window manager.\n' >&2
 		exit 1
@@ -39,6 +40,7 @@ until window_list=$(wmctrl -l 2>/dev/null); do
 	sleep 1
 	elapsed=$((elapsed + 1))
 done
+window_list=$(wmctrl -l 2>/dev/null || true)
 existing_windows=$(printf '%s\n' "$window_list" | player_windows)
 
 "$player" --music-dir "$music_dir" --scale 1 &
