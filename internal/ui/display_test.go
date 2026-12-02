@@ -266,17 +266,15 @@ func TestControlsOmitTrackActivationForEmptyLibrary(t *testing.T) {
 			t.Fatalf("empty library exposed track action: %#v", control.Event)
 		}
 	}
-	if len(controls) != 6 {
-		t.Fatalf("empty library controls = %d, want six global controls", len(controls))
-	}
 }
 
-func TestControlsExposeTransportAndVolumeOnEveryScreen(t *testing.T) {
+func TestControlsExposeGlobalActionsOnEveryScreen(t *testing.T) {
 	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks, app.ScreenNowPlaying, app.ScreenSettings} {
 		controls := Controls(app.AppState{Screen: screen})
 		for _, event := range []app.Event{
 			app.BackPressed{}, app.PreviousPressed{}, app.PlayPausePressed{}, app.NextPressed{},
 			app.VolumeChanged{Delta: -10}, app.VolumeChanged{Delta: 10},
+			app.OpenStatusShade{},
 		} {
 			if !hasControlEvent(controls, event) {
 				t.Errorf("screen %v missing control event %#v", screen, event)

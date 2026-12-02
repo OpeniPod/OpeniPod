@@ -31,6 +31,10 @@ func (refreshLibrary) isCommand() {}
 // Reduce computes a state transition and its side effects without performing I/O.
 func Reduce(state AppState, event Event) (AppState, []command) {
 	switch e := event.(type) {
+	case OpenStatusShade:
+		state.StatusShadeOpen = true
+	case CloseStatusShade:
+		state.StatusShadeOpen = false
 	case Scroll:
 		switch state.Screen {
 		case ScreenHome:
@@ -112,6 +116,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			}
 		}
 	case BackPressed:
+		if state.StatusShadeOpen {
+			state.StatusShadeOpen = false
+			break
+		}
 		state.Screen = ScreenHome
 	case PlayPausePressed:
 		switch state.Player.Status {

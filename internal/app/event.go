@@ -27,6 +27,11 @@ type VolumeChanged struct{ Delta int }
 type RepeatChanged struct{ Mode RepeatMode }
 type ShuffleChanged struct{ Enabled bool }
 type QuitRequested struct{}
+type OpenStatusShade struct{}
+type CloseStatusShade struct{}
+
+func (OpenStatusShade) isEvent()  {}
+func (CloseStatusShade) isEvent() {}
 
 const SeekStep = 5 * time.Second
 

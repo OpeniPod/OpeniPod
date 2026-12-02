@@ -143,8 +143,12 @@ func layoutFor(state app.AppState) screenLayout {
 // not useful at the current boundary (such as paging beyond the library) are
 // intentionally omitted.
 func Controls(state app.AppState) []Control {
+	if state.StatusShadeOpen {
+		return []Control{{Bounds: image.Rect(0, 0, ScreenWidth, ScreenHeight), Event: app.CloseStatusShade{}}}
+	}
 	layout := layoutFor(state)
-	controls := make([]Control, 0, 12)
+	controls := make([]Control, 0, 13)
+	controls = append(controls, Control{Bounds: image.Rect(0, 0, ScreenWidth, statusBarHeight), Event: app.OpenStatusShade{}})
 	appendItems := func(rows []itemRegion, screen app.Screen) {
 		for _, row := range rows {
 			controls = append(controls, Control{
@@ -247,8 +251,7 @@ func (d *Display) Render(state app.AppState) *image.RGBA {
 	d.fillRect(img, img.Bounds(), colorBackground)
 	layout := layoutFor(state)
 
-	d.drawText(img, d.titleFace, screenTitle(state.Screen), margin, 30, colorText)
-	d.drawText(img, d.smallFace, "OPENIPOD", contentRight-57, 27, colorAccent)
+	d.drawText(img, d.titleFace, screenTitle(state.Screen), margin, 38, colorText)
 	d.fillRect(img, image.Rect(margin, headerRuleY, contentRight, headerRuleY+1), colorPanel)
 
 	switch state.Screen {
@@ -270,6 +273,7 @@ func (d *Display) Render(state app.AppState) *image.RGBA {
 		d.renderError(img, errorMessage)
 	}
 	d.renderGlobalControls(img, state, layout)
+	d.renderStatus(img, state)
 	return img
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/library"
 	"github.com/OpeniPod/OpeniPod/internal/logging"
 	"github.com/OpeniPod/OpeniPod/internal/player"
+	"github.com/OpeniPod/OpeniPod/internal/power"
 	"github.com/OpeniPod/OpeniPod/internal/storage"
 )
 
@@ -118,7 +119,7 @@ func launchDesktop(ctx context.Context, opts options, logger *slog.Logger) error
 // App.Run owns player shutdown. Tests supply a fake player and frontend.
 func runApplication(ctx context.Context, opts options, audio app.Player, input app.Input, renderer app.Renderer, logger *slog.Logger) error {
 	application := app.New(audio, library.NewFilesystem(opts.musicDir),
-		storage.NewFile(opts.settingsFile), input, renderer, app.WithLogger(logger))
+		storage.NewFile(opts.settingsFile), input, renderer, app.WithLogger(logger), app.WithBatteryReader(power.ReadBattery))
 	if err := application.Run(ctx); err != nil {
 		return &loggedError{err}
 	}

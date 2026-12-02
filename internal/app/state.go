@@ -71,13 +71,22 @@ func DefaultSettings() SettingsState {
 	return SettingsState{Volume: 50}
 }
 
+type BatteryState struct {
+	Percent     int
+	Known       bool
+	Charging    bool
+	StatusKnown bool
+}
+
 type AppState struct {
-	Screen     Screen
-	Navigation NavigationState
-	Player     PlayerState
-	Library    LibraryState
-	Settings   SettingsState
-	Error      string
+	Battery         BatteryState
+	StatusShadeOpen bool
+	Screen          Screen
+	Navigation      NavigationState
+	Player          PlayerState
+	Library         LibraryState
+	Settings        SettingsState
+	Error           string
 
 	// Session state, not persisted settings. PRNG inputs keep Reduce deterministic.
 	playbackOrder     []music.TrackID
