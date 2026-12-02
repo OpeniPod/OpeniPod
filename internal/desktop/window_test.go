@@ -129,7 +129,7 @@ func TestWindowPresentsAndRepaintsLatestState(t *testing.T) {
 	}
 }
 
-func TestWindowResizePreservesAspectRatio(t *testing.T) {
+func TestWindowResizeFillsSurfaceAndCentersWideContent(t *testing.T) {
 	window, native := newTestWindow(t)
 	if err := window.Render(app.AppState{}); err != nil {
 		t.Fatal(err)
@@ -148,14 +148,42 @@ func TestWindowResizePreservesAspectRatio(t *testing.T) {
 	if resized.Bounds() != image.Rect(0, 0, 640, 320) {
 		t.Fatalf("resized bounds = %v", resized.Bounds())
 	}
-	if resized.RGBAAt(0, 0) != (color.RGBA{A: 255}) || resized.RGBAAt(639, 319) != (color.RGBA{A: 255}) {
-		t.Fatal("resize did not clear letterbox borders")
+	background := color.RGBA{R: 10, G: 18, B: 32, A: 255}
+	if resized.RGBAAt(0, 200) != background || resized.RGBAAt(639, 319) != background {
+		t.Fatal("resize did not fill the full surface background")
 	}
-	for y := 0; y < ui.ScreenHeight; y++ {
+	for y := 18; y < ui.ScreenHeight; y++ {
 		for x := 0; x < ui.ScreenWidth; x++ {
 			if resized.RGBAAt(x+200, y) != original.RGBAAt(x, y) {
-				t.Fatal("resize distorted the display")
+				t.Fatal("wide resize changed the reference-width content")
 			}
+		}
+	}
+}
+
+func TestWindowResizeUsesTallCanvasAndPinsBottomControls(t *testing.T) {
+	window, native := newTestWindow(t)
+	state := app.AppState{Screen: app.ScreenHome}
+	if err := window.Render(state); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, native.frames)
+	if err := window.resize(image.Pt(720, 1280)); err != nil {
+		t.Fatal(err)
+	}
+	frame := receive(t, native.frames)
+	if got, want := window.frame.Bounds().Size(), image.Pt(240, 427); got != want {
+		t.Fatalf("tall logical canvas = %v, want %v", got, want)
+	}
+	if got := frame.Bounds().Size(); got != image.Pt(720, 1280) {
+		t.Fatalf("presented surface = %v, want 720x1280", got)
+	}
+	for _, control := range window.controls {
+		if control.Event == (app.NextPressed{}) && control.Bounds.Min.Y != 361 {
+			t.Fatalf("transport control top = %d, want 361", control.Bounds.Min.Y)
+		}
+		if control.Event == (app.VolumeChanged{Delta: 10}) && control.Bounds.Max.Y != 425 {
+			t.Fatalf("volume control bottom = %d, want 425", control.Bounds.Max.Y)
 		}
 	}
 }

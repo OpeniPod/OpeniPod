@@ -78,7 +78,14 @@ type BatteryState struct {
 	StatusKnown bool
 }
 
+type BrightnessState struct {
+	Percent int
+	Known   bool
+}
+
 type AppState struct {
+	Brightness      BrightnessState
+	BrightnessError bool
 	Battery         BatteryState
 	StatusShadeOpen bool
 	Screen          Screen

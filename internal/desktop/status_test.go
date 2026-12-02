@@ -37,3 +37,19 @@ func TestStatusShadeGestures(t *testing.T) {
 		})
 	}
 }
+
+func TestStatusShadeBrightnessDrag(t *testing.T) {
+	window, _ := newTestWindow(t)
+	state := app.AppState{StatusShadeOpen: true, Brightness: app.BrightnessState{Known: true}}
+	if err := window.Render(state); err != nil {
+		t.Fatal(err)
+	}
+
+	press := mouse.Event{X: 90, Y: 80, Button: mouse.ButtonLeft, Direction: mouse.DirPress}
+	window.pointerEvent(press)
+	window.pointerEvent(mouse.Event{X: 190, Y: 80, Direction: mouse.DirNone})
+	release := mouse.Event{X: 210, Y: 80, Button: mouse.ButtonLeft, Direction: mouse.DirRelease}
+	if got := window.pointerEvent(release); got != (app.SetBrightness{Percent: 100}) {
+		t.Fatalf("brightness release = %#v, want maximum brightness", got)
+	}
+}

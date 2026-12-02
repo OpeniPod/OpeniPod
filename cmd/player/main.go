@@ -118,8 +118,12 @@ func launchDesktop(ctx context.Context, opts options, logger *slog.Logger) error
 
 // App.Run owns player shutdown. Tests supply a fake player and frontend.
 func runApplication(ctx context.Context, opts options, audio app.Player, input app.Input, renderer app.Renderer, logger *slog.Logger) error {
+	controls := []app.Option{app.WithLogger(logger), app.WithBatteryReader(power.ReadBattery)}
+	if os.Getenv("OPENIPOD_SYSTEM_CONTROLS") == "1" {
+		controls = append(controls, app.WithBacklight(power.NewBacklight()), app.WithSystemVolume(changeSystemVolume))
+	}
 	application := app.New(audio, library.NewFilesystem(opts.musicDir),
-		storage.NewFile(opts.settingsFile), input, renderer, app.WithLogger(logger), app.WithBatteryReader(power.ReadBattery))
+		storage.NewFile(opts.settingsFile), input, renderer, controls...)
 	if err := application.Run(ctx); err != nil {
 		return &loggedError{err}
 	}

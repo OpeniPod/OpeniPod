@@ -42,6 +42,11 @@ type Renderer interface {
 	Render(AppState) error
 }
 
+type Backlight interface {
+	Read() BrightnessState
+	Set(context.Context, int) error
+}
+
 type App struct {
 	state         AppState
 	player        Player
@@ -53,6 +58,8 @@ type App struct {
 	savedSettings SettingsState
 	logger        *slog.Logger
 	readBattery   func() BatteryState
+	backlight     Backlight
+	systemVolume  func(context.Context, int) error
 }
 
 type Option func(*App)
@@ -69,6 +76,14 @@ func WithLogger(logger *slog.Logger) Option {
 // WithBatteryReader supplies a quick snapshot of the device's battery.
 func WithBatteryReader(read func() BatteryState) Option {
 	return func(a *App) { a.readBattery = read }
+}
+
+func WithBacklight(backlight Backlight) Option {
+	return func(a *App) { a.backlight = backlight }
+}
+
+func WithSystemVolume(change func(context.Context, int) error) Option {
+	return func(a *App) { a.systemVolume = change }
 }
 
 func New(player Player, library Library, storage Storage, input Input, ui Renderer, options ...Option) *App {
@@ -117,12 +132,12 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		}
 	}()
 
-	var batteryTicks <-chan time.Time
-	if a.readBattery != nil {
-		a.state.Battery = a.readBattery()
+	var statusTicks <-chan time.Time
+	if a.readBattery != nil || a.backlight != nil {
+		a.readStatus()
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
-		batteryTicks = ticker.C
+		statusTicks = ticker.C
 	}
 	if err := a.render(); err != nil {
 		return err
@@ -211,9 +226,10 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		case <-runCtx.Done():
 			stopReason = "cancelled"
 			return nil
-		case <-batteryTicks:
-			if battery := a.readBattery(); battery != a.state.Battery {
-				a.state.Battery = battery
+		case <-statusTicks:
+			battery, brightness := a.state.Battery, a.state.Brightness
+			a.readStatus()
+			if battery != a.state.Battery || brightness != a.state.Brightness {
 				if err := a.render(); err != nil {
 					return err
 				}
@@ -253,6 +269,15 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 	}
 }
 
+func (a *App) readStatus() {
+	if a.readBattery != nil {
+		a.state.Battery = a.readBattery()
+	}
+	if a.backlight != nil {
+		a.state.Brightness = a.backlight.Read()
+	}
+}
+
 func (a *App) apply(ctx context.Context, event Event) error {
 	if err := a.update(ctx, event); err != nil {
 		return err
@@ -265,6 +290,15 @@ func (a *App) apply(ctx context.Context, event Event) error {
 
 // update applies an event and its commands without rendering intermediate states.
 func (a *App) update(ctx context.Context, event Event) error {
+	if volume, ok := event.(SystemVolumeChanged); ok {
+		if a.systemVolume != nil {
+			if err := a.systemVolume(ctx, volume.Delta); err != nil && ctx.Err() == nil {
+				a.logger.Warn("system volume adjustment failed", "error", err)
+			}
+			return nil
+		}
+		event = VolumeChanged{Delta: volume.Delta}
+	}
 	a.logEvent(event)
 	next, commands := Reduce(a.state, event)
 	a.state = next
@@ -306,6 +340,16 @@ func (a *App) execute(ctx context.Context, command command) error {
 			return failed("player", "set_volume", err, "volume", c.volume)
 		}
 		a.logger.Info("volume changed", "component", "player", "operation", "set_volume", "volume", c.volume)
+	case setBrightness:
+		if a.backlight == nil {
+			return nil
+		}
+		err := a.backlight.Set(ctx, c.percent)
+		a.state.BrightnessError = err != nil
+		if err != nil && ctx.Err() == nil {
+			a.logger.Warn("brightness adjustment failed", "error", err)
+		}
+		a.state.Brightness = a.backlight.Read()
 	case setEqualizer:
 		if err := a.player.SetEqualizer(ctx, c.preset); err != nil {
 			return failed("player", "set_equalizer", fmt.Errorf("set equalizer: %w", err), "preset", c.preset)

@@ -47,7 +47,12 @@ navigation wraps in the current library/shuffled order. See
 
 ## Status shade
 
-On any screen, swipe down from the top status bar or tap it to see the
-battery level and charging status. Tap the shade or swipe up to close it.
-The keyboard Back action also closes the shade. If the system reports no
-battery level, the bar displays `--%`.
+Swipe down from the top edge or tap the status bar to open quick controls.
+Use the brightness slider to adjust the system backlight on Nura. The
+volume buttons in the shade adjust the player volume. Swipe up, tap below
+the controls, or use Back to close the shade.
+
+The dedicated Nura session maps phone volume keys to the system audio output.
+The on-screen volume controls and the `+` and `-` keyboard shortcuts adjust
+the player volume independently. The battery indicator shows `--%` when
+the system has no battery reading.

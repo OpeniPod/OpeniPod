@@ -48,6 +48,10 @@ func keyEvent(event key.Event) (app.Event, bool) {
 		if event.Modifiers == 0 {
 			return app.SeekBy{Delta: -app.SeekStep}, true
 		}
+	case key.CodeVolumeUp:
+		return app.SystemVolumeChanged{Delta: 5}, true
+	case key.CodeVolumeDown:
+		return app.SystemVolumeChanged{Delta: -5}, true
 	case key.CodeEqualSign, key.CodeKeypadPlusSign:
 		return app.VolumeChanged{Delta: 10}, true
 	case key.CodeHyphenMinus, key.CodeKeypadHyphenMinus:

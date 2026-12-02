@@ -22,15 +22,16 @@ import (
 
 func clickControl(t *testing.T, state app.AppState, want app.Event, size image.Point) mouse.Event {
 	t.Helper()
-	for _, control := range ui.Controls(state) {
+	canvas := responsiveCanvas(size)
+	for _, control := range ui.ControlsForSize(state, canvas) {
 		if !reflect.DeepEqual(control.Event, want) {
 			continue
 		}
 		center := control.Bounds.Min.Add(control.Bounds.Size().Div(2))
 		viewport := fit(size)
 		return mouse.Event{
-			X:      float32(viewport.Min.X) + (float32(center.X)+0.5)*float32(viewport.Dx())/ui.ScreenWidth,
-			Y:      float32(viewport.Min.Y) + (float32(center.Y)+0.5)*float32(viewport.Dy())/ui.ScreenHeight,
+			X:      float32(viewport.Min.X) + (float32(center.X)+0.5)*float32(viewport.Dx())/float32(canvas.X),
+			Y:      float32(viewport.Min.Y) + (float32(center.Y)+0.5)*float32(viewport.Dy())/float32(canvas.Y),
 			Button: mouse.ButtonLeft, Direction: mouse.DirPress,
 		}
 	}

@@ -66,6 +66,55 @@ func TestRenderAllScreens(t *testing.T) {
 	}
 }
 
+func TestRenderSizeAndControlsUseResponsiveCanvas(t *testing.T) {
+	display := newTestDisplay(t)
+	tall := image.Pt(ScreenWidth, 427)
+	state := app.AppState{
+		Screen:     app.ScreenTracks,
+		Navigation: app.NavigationState{TrackIndex: 5},
+		Library: app.LibraryState{Tracks: []music.Track{
+			{Title: "One"}, {Title: "Two"}, {Title: "Three"}, {Title: "Four"},
+			{Title: "Five"}, {Title: "Six"}, {Title: "Seven"}, {Title: "Eight"},
+		}},
+	}
+	img := display.RenderSize(state, tall)
+	if got := img.Bounds().Size(); got != tall {
+		t.Fatalf("responsive render size = %v, want %v", got, tall)
+	}
+	controls := ControlsForSize(state, tall)
+	layout := layoutForSize(state, tall.Y)
+	var indexes []int
+	for _, control := range controls {
+		if activated, ok := control.Event.(app.ItemActivated); ok {
+			indexes = append(indexes, activated.Index)
+			for _, row := range layout.trackRows {
+				if row.Index == activated.Index && control.Bounds != row.Bounds {
+					t.Errorf("track control bounds = %v, rendered row = %v", control.Bounds, row.Bounds)
+				}
+			}
+		}
+	}
+	if !reflect.DeepEqual(indexes, []int{0, 1, 2, 3, 4, 5, 6}) {
+		t.Fatalf("visible track rows = %v, want 0 through 6", indexes)
+	}
+	if !hasControlEvent(controls, app.Scroll{Delta: 7}) || hasControlEvent(controls, app.Scroll{Delta: -7}) {
+		t.Fatal("responsive pager does not match the first page of seven visible rows")
+	}
+
+	wide := image.Pt(569, ScreenHeight)
+	wideControls := ControlsForSize(app.AppState{Screen: app.ScreenHome}, wide)
+	wantLeft := (wide.X-ScreenWidth)/2 + margin
+	for _, control := range wideControls {
+		if activated, ok := control.Event.(app.ItemActivated); ok && activated.Index == 0 {
+			if control.Bounds.Min.X != wantLeft {
+				t.Fatalf("centered content starts at x=%d, want %d", control.Bounds.Min.X, wantLeft)
+			}
+			return
+		}
+	}
+	t.Fatal("wide canvas has no centered Home control")
+}
+
 func TestRenderDoesNotMutateState(t *testing.T) {
 	display := newTestDisplay(t)
 	state := app.AppState{
