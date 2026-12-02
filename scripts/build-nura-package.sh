@@ -119,7 +119,7 @@ fakeroot sh -c '
 	--info 'description:Minimal music player session for Nura' \
 	--info 'url:https://github.com/OpeniPod/OpeniPod' \
 	--info 'license:MIT' \
-	--info 'depends:alsa-lib dbus kwin wmctrl xwayland xauth' \
+	--info 'depends:alsa-lib dbus kwin pulseaudio-utils wmctrl xwayland xauth' \
 	--files "$package_root" \
 	--xattrs=no \
 	--output "$temporary_apk"

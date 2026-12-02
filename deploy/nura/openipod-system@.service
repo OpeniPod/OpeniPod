@@ -12,7 +12,8 @@ ConditionPathExists=/dev/tty0
 [Service]
 Environment=LANG=C.UTF-8
 Environment=XDG_SEAT=seat0
-Environment=XDG_VTNR=tty1
+Environment=XDG_VTNR=1
+Environment=OPENIPOD_SYSTEM_CONTROLS=1
 ExecStart=/usr/bin/openipod-session --no-lockscreen
 User=%I
 PAMName=login

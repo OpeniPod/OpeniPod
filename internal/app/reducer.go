@@ -15,6 +15,7 @@ type pausePlayback struct{}
 type resumePlayback struct{}
 type seekPlayback struct{ delta time.Duration }
 type setVolume struct{ volume int }
+type setBrightness struct{ percent int }
 type setEqualizer struct{ preset EqualizerPreset }
 type saveSettings struct{}
 type refreshLibrary struct{}
@@ -24,6 +25,7 @@ func (pausePlayback) isCommand()  {}
 func (resumePlayback) isCommand() {}
 func (seekPlayback) isCommand()   {}
 func (setVolume) isCommand()      {}
+func (setBrightness) isCommand()  {}
 func (setEqualizer) isCommand()   {}
 func (saveSettings) isCommand()   {}
 func (refreshLibrary) isCommand() {}
@@ -35,6 +37,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		state.StatusShadeOpen = true
 	case CloseStatusShade:
 		state.StatusShadeOpen = false
+	case SetBrightness:
+		if state.StatusShadeOpen && state.Brightness.Known {
+			return state, []command{setBrightness{percent: clamp(e.Percent, 1, 100)}}
+		}
 	case Scroll:
 		switch state.Screen {
 		case ScreenHome:

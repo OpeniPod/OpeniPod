@@ -13,3 +13,17 @@ func TestStatusShadeBackPreservesCurrentScreen(t *testing.T) {
 		t.Fatalf("back from shade changed playback screen or ran commands: %+v, %v", state, commands)
 	}
 }
+
+func TestBrightnessCommandsRequireAnOpenShadeAndBacklight(t *testing.T) {
+	state := AppState{Brightness: BrightnessState{Known: true, Percent: 35}}
+	event := SetBrightness{Percent: 0}
+	if _, commands := Reduce(state, event); len(commands) != 0 {
+		t.Fatalf("closed shade accepted a brightness change: %v", commands)
+	}
+
+	state.StatusShadeOpen = true
+	next, commands := Reduce(state, event)
+	if next.Brightness.Percent != 35 || len(commands) != 1 || commands[0] != (setBrightness{percent: 1}) {
+		t.Fatalf("brightness state = %+v, commands = %v", next.Brightness, commands)
+	}
+}

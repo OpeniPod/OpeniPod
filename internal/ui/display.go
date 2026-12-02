@@ -74,17 +74,33 @@ type screenLayout struct {
 	trackRows     []itemRegion
 	trackPrevious image.Rectangle
 	trackNext     image.Rectangle
+	trackPageRows int
 	canPageUp     bool
 	canPageDown   bool
 
-	seekBackward image.Rectangle
-	seekForward  image.Rectangle
-	back         image.Rectangle
-	previous     image.Rectangle
-	playPause    image.Rectangle
-	next         image.Rectangle
-	volumeDown   image.Rectangle
-	volumeUp     image.Rectangle
+	seekBackward    image.Rectangle
+	seekForward     image.Rectangle
+	playbackInfo    image.Rectangle
+	progress        image.Rectangle
+	positionText    int
+	durationText    int
+	back            image.Rectangle
+	previous        image.Rectangle
+	playPause       image.Rectangle
+	next            image.Rectangle
+	volumeDown      image.Rectangle
+	volumeUp        image.Rectangle
+	volumeText      int
+	volumeBar       image.Rectangle
+	volumeValue     int
+	contentBottom   int
+	errorTop        int
+	errorBottom     int
+	footerRuleY     int
+	transportTop    int
+	transportBottom int
+	volumeTop       int
+	volumeBottom    int
 }
 
 const (
@@ -95,23 +111,59 @@ const (
 )
 
 func layoutFor(state app.AppState) screenLayout {
+	return layoutForSize(state, ScreenHeight)
+}
+
+func layoutForSize(state app.AppState, height int) screenLayout {
+	height = max(ScreenHeight, height)
+	contentBottom := height - 101
+	errorTop := height - 100
+	errorBottom := height - 70
+	footerRule := height - 66
+	transportBottom := height - 36
+	volumeTop := height - 32
+	volumeBottom := height - 2
+	trackPageRows := max(1, 1+(contentBottom-25-trackFirstY-trackRowHeight)/trackRowStep)
+	trackPageRows = min(trackPageRows, 12)
+
 	layout := screenLayout{
-		homeRows: []itemRegion{
-			{Bounds: image.Rect(margin, 57, contentRight, 91), Index: 0},
-			{Bounds: image.Rect(margin, 96, contentRight, 130), Index: 1},
-			{Bounds: image.Rect(margin, 135, contentRight, 169), Index: 2},
-		},
-		seekBackward: image.Rect(margin, 163, 110, 187),
-		seekForward:  image.Rect(130, 163, contentRight, 187),
-		back:         image.Rect(margin, transportTop, 61, transportBottom),
-		previous:     image.Rect(63, transportTop, 110, transportBottom),
-		playPause:    image.Rect(112, transportTop, 166, transportBottom),
-		next:         image.Rect(168, transportTop, contentRight, transportBottom),
-		volumeDown:   image.Rect(margin, volumeTop, 53, volumeBottom),
-		volumeUp:     image.Rect(187, volumeTop, contentRight, volumeBottom),
+		trackPageRows:   trackPageRows,
+		seekBackward:    image.Rect(margin, contentBottom-56, 110, contentBottom-32),
+		seekForward:     image.Rect(130, contentBottom-56, contentRight, contentBottom-32),
+		playbackInfo:    image.Rect(margin, contentBottom-82, margin+97, contentBottom-59),
+		progress:        image.Rect(margin, contentBottom-29, contentRight, contentBottom-21),
+		positionText:    contentBottom - 4,
+		durationText:    contentBottom - 4,
+		back:            image.Rect(margin, footerRule, 61, transportBottom),
+		previous:        image.Rect(63, footerRule, 110, transportBottom),
+		playPause:       image.Rect(112, footerRule, 166, transportBottom),
+		next:            image.Rect(168, footerRule, contentRight, transportBottom),
+		volumeDown:      image.Rect(margin, volumeTop, 53, volumeBottom),
+		volumeUp:        image.Rect(187, volumeTop, contentRight, volumeBottom),
+		volumeText:      volumeTop + 15,
+		volumeBar:       image.Rect(106, volumeTop+10, 157, volumeTop+17),
+		volumeValue:     volumeTop + 15,
+		contentBottom:   contentBottom,
+		errorTop:        errorTop,
+		errorBottom:     errorBottom,
+		footerRuleY:     footerRule,
+		transportTop:    footerRule,
+		transportBottom: transportBottom,
+		volumeTop:       volumeTop,
+		volumeBottom:    volumeBottom,
+	}
+	homeStep := min(62, 39+max(0, height-ScreenHeight)/2)
+	for i := 0; i < 3; i++ {
+		y := 57 + i*homeStep
+		layout.homeRows = append(layout.homeRows, itemRegion{
+			Bounds: image.Rect(margin, y, contentRight, y+34), Index: i,
+		})
 	}
 	for i := 0; i <= app.SettingsShuffle; i++ {
-		y := 53 + i*31
+		settingsRowsHeight := 5 * 29
+		settingsAvailable := max(settingsRowsHeight, contentBottom-13-53)
+		settingsGap := (settingsAvailable - settingsRowsHeight) / (max(1, app.SettingsShuffle))
+		y := 53 + i*(29+settingsGap)
 		layout.settingsRows = append(layout.settingsRows, itemRegion{
 			Bounds: image.Rect(margin, y, contentRight, y+29), Index: i,
 		})
@@ -122,8 +174,8 @@ func layoutFor(state app.AppState) screenLayout {
 		return layout
 	}
 	selected := clamp(state.Navigation.TrackIndex, 0, len(tracks)-1)
-	start := selected / trackMaxRows * trackMaxRows
-	end := min(start+trackMaxRows, len(tracks))
+	start := selected / layout.trackPageRows * layout.trackPageRows
+	end := min(start+layout.trackPageRows, len(tracks))
 	for i := start; i < end; i++ {
 		row := i - start
 		layout.trackRows = append(layout.trackRows, itemRegion{
@@ -132,8 +184,8 @@ func layoutFor(state app.AppState) screenLayout {
 			Index: i,
 		})
 	}
-	layout.trackPrevious = image.Rect(margin, 194, 82, contentBottom)
-	layout.trackNext = image.Rect(158, 194, contentRight, contentBottom)
+	layout.trackPrevious = image.Rect(margin, contentBottom-25, 82, contentBottom)
+	layout.trackNext = image.Rect(158, contentBottom-25, contentRight, contentBottom)
 	layout.canPageUp = start > 0
 	layout.canPageDown = end < len(tracks)
 	return layout
@@ -143,16 +195,25 @@ func layoutFor(state app.AppState) screenLayout {
 // not useful at the current boundary (such as paging beyond the library) are
 // intentionally omitted.
 func Controls(state app.AppState) []Control {
+	return ControlsForSize(state, image.Pt(ScreenWidth, ScreenHeight))
+}
+
+// ControlsForSize returns the actionable regions for the logical canvas size
+// used by RenderSize. The content stays at the reference width and is centered
+// when the canvas is wider.
+func ControlsForSize(state app.AppState, size image.Point) []Control {
+	size.X = max(1, size.X)
+	size.Y = max(ScreenHeight, size.Y)
+	contentOffset := (size.X - ScreenWidth) / 2
 	if state.StatusShadeOpen {
-		return []Control{{Bounds: image.Rect(0, 0, ScreenWidth, ScreenHeight), Event: app.CloseStatusShade{}}}
+		return statusControls(state, size)
 	}
-	layout := layoutFor(state)
+	layout := layoutForSize(state, size.Y)
 	controls := make([]Control, 0, 13)
-	controls = append(controls, Control{Bounds: image.Rect(0, 0, ScreenWidth, statusBarHeight), Event: app.OpenStatusShade{}})
 	appendItems := func(rows []itemRegion, screen app.Screen) {
 		for _, row := range rows {
 			controls = append(controls, Control{
-				Bounds: row.Bounds,
+				Bounds: row.Bounds.Add(image.Pt(contentOffset, 0)),
 				Event:  app.ItemActivated{Screen: screen, Index: row.Index},
 			})
 		}
@@ -163,12 +224,12 @@ func Controls(state app.AppState) []Control {
 	case app.ScreenTracks:
 		appendItems(layout.trackRows, app.ScreenTracks)
 		if layout.canPageUp {
-			controls = append(controls, Control{Bounds: layout.trackPrevious,
-				Event: app.Scroll{Delta: -trackMaxRows}})
+			controls = append(controls, Control{Bounds: layout.trackPrevious.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: -layout.trackPageRows}})
 		}
 		if layout.canPageDown {
-			controls = append(controls, Control{Bounds: layout.trackNext,
-				Event: app.Scroll{Delta: trackMaxRows}})
+			controls = append(controls, Control{Bounds: layout.trackNext.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: layout.trackPageRows}})
 		}
 	case app.ScreenSettings:
 		appendItems(layout.settingsRows, app.ScreenSettings)
@@ -176,19 +237,20 @@ func Controls(state app.AppState) []Control {
 
 	if seekControlsAvailable(state) {
 		controls = append(controls,
-			Control{Bounds: layout.seekBackward, Event: app.SeekBy{Delta: -app.SeekStep}},
-			Control{Bounds: layout.seekForward, Event: app.SeekBy{Delta: app.SeekStep}},
+			Control{Bounds: layout.seekBackward.Add(image.Pt(contentOffset, 0)), Event: app.SeekBy{Delta: -app.SeekStep}},
+			Control{Bounds: layout.seekForward.Add(image.Pt(contentOffset, 0)), Event: app.SeekBy{Delta: app.SeekStep}},
 		)
 	}
 
 	controls = append(controls,
-		Control{Bounds: layout.back, Event: app.BackPressed{}},
-		Control{Bounds: layout.previous, Event: app.PreviousPressed{}},
-		Control{Bounds: layout.playPause, Event: app.PlayPausePressed{}},
-		Control{Bounds: layout.next, Event: app.NextPressed{}},
-		Control{Bounds: layout.volumeDown, Event: app.VolumeChanged{Delta: -10}},
-		Control{Bounds: layout.volumeUp, Event: app.VolumeChanged{Delta: 10}},
+		Control{Bounds: layout.back.Add(image.Pt(contentOffset, 0)), Event: app.BackPressed{}},
+		Control{Bounds: layout.previous.Add(image.Pt(contentOffset, 0)), Event: app.PreviousPressed{}},
+		Control{Bounds: layout.playPause.Add(image.Pt(contentOffset, 0)), Event: app.PlayPausePressed{}},
+		Control{Bounds: layout.next.Add(image.Pt(contentOffset, 0)), Event: app.NextPressed{}},
+		Control{Bounds: layout.volumeDown.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: -10}},
+		Control{Bounds: layout.volumeUp.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: 10}},
 	)
+	controls = append(controls, statusControls(state, size)...)
 	return controls
 }
 
@@ -247,22 +309,33 @@ func (d *Display) Close() error {
 }
 
 func (d *Display) Render(state app.AppState) *image.RGBA {
-	img := image.NewRGBA(image.Rect(0, 0, ScreenWidth, ScreenHeight))
-	d.fillRect(img, img.Bounds(), colorBackground)
-	layout := layoutFor(state)
+	return d.RenderSize(state, image.Pt(ScreenWidth, ScreenHeight))
+}
 
-	d.drawText(img, d.titleFace, screenTitle(state.Screen), margin, 38, colorText)
-	d.fillRect(img, image.Rect(margin, headerRuleY, contentRight, headerRuleY+1), colorPanel)
+// RenderSize renders into a logical canvas. The application content keeps its
+// reference width and is centered on wider canvases; extra height is used by
+// the page layout and bottom controls instead of stretching the image.
+func (d *Display) RenderSize(state app.AppState, size image.Point) *image.RGBA {
+	size.X = max(1, size.X)
+	size.Y = max(ScreenHeight, size.Y)
+	img := image.NewRGBA(image.Rectangle{Max: size})
+	d.fillRect(img, img.Bounds(), colorBackground)
+	content := image.NewRGBA(image.Rect(0, 0, ScreenWidth, size.Y))
+	d.fillRect(content, content.Bounds(), colorBackground)
+	layout := layoutForSize(state, size.Y)
+
+	d.drawText(content, d.titleFace, screenTitle(state.Screen), margin, 38, colorText)
+	d.fillRect(content, image.Rect(margin, headerRuleY, contentRight, headerRuleY+1), colorPanel)
 
 	switch state.Screen {
 	case app.ScreenHome:
-		d.renderHome(img, state, layout)
+		d.renderHome(content, state, layout)
 	case app.ScreenTracks:
-		d.renderTracks(img, state, layout)
+		d.renderTracks(content, state, layout)
 	case app.ScreenNowPlaying:
-		d.renderNowPlaying(img, state, layout)
+		d.renderNowPlaying(content, state, layout)
 	case app.ScreenSettings:
-		d.renderSettings(img, state, layout)
+		d.renderSettings(content, state, layout)
 	}
 
 	errorMessage := state.Error
@@ -270,9 +343,12 @@ func (d *Display) Render(state app.AppState) *image.RGBA {
 		errorMessage = state.Player.OutputError
 	}
 	if errorMessage != "" {
-		d.renderError(img, errorMessage)
+		d.renderError(content, errorMessage, layout)
 	}
-	d.renderGlobalControls(img, state, layout)
+	d.renderGlobalControls(content, state, layout)
+	contentX := (size.X - ScreenWidth) / 2
+	d.fillRect(img, image.Rect(contentX, 0, contentX+ScreenWidth, size.Y), colorBackground)
+	draw.Draw(img, image.Rect(contentX, 0, contentX+ScreenWidth, size.Y), content, image.Point{}, draw.Src)
 	d.renderStatus(img, state)
 	return img
 }
@@ -288,7 +364,7 @@ func (d *Display) renderHome(img *image.RGBA, state app.AppState, layout screenL
 	if count == 1 {
 		label = "track"
 	}
-	d.drawText(img, d.smallFace, fmt.Sprintf("%d %s in library", count, label), margin, 209, colorMuted)
+	d.drawText(img, d.smallFace, fmt.Sprintf("%d %s in library", count, label), margin, layout.contentBottom-10, colorMuted)
 }
 
 func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout screenLayout) {
@@ -331,7 +407,7 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 		d.drawButton(img, layout.trackNext, "DOWN", colorMuted)
 	}
 	d.drawText(img, d.smallFace, fmt.Sprintf("%d / %d", selected+1, len(tracks)),
-		97, 210, colorMuted)
+		97, layout.contentBottom-9, colorMuted)
 }
 
 func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout screenLayout) {
@@ -353,16 +429,16 @@ func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout s
 		contentRight-margin, 1, colorMuted, 13)
 
 	status, statusColor := playbackStatus(state.Player.Status)
-	statusRect := image.Rect(margin, 137, margin+97, 160)
+	statusRect := layout.playbackInfo
 	d.fillRect(img, statusRect, colorPanel)
-	d.drawText(img, d.smallFace, status, statusRect.Min.X+8, 152, statusColor)
+	d.drawText(img, d.smallFace, status, statusRect.Min.X+8, statusRect.Min.Y+15, statusColor)
 
 	if seekControlsAvailable(state) {
 		d.drawButton(img, layout.seekBackward, "-5s", colorText)
 		d.drawButton(img, layout.seekForward, "+5s", colorText)
 	}
 
-	bar := image.Rect(margin, 190, contentRight, 198)
+	bar := layout.progress
 	d.fillRect(img, bar, colorProgress)
 	progress := 0.0
 	if track.Duration > 0 {
@@ -372,8 +448,8 @@ func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout s
 	if filled := int(float64(bar.Dx()) * progress); filled > 0 {
 		d.fillRect(img, image.Rect(bar.Min.X, bar.Min.Y, bar.Min.X+filled, bar.Max.Y), colorAccent)
 	}
-	d.drawText(img, d.smallFace, displayClock(state.Player.Position), bar.Min.X, 215, colorText)
-	d.drawText(img, d.smallFace, displayClock(track.Duration), bar.Max.X-31, 215, colorMuted)
+	d.drawText(img, d.smallFace, displayClock(state.Player.Position), bar.Min.X, layout.positionText, colorText)
+	d.drawText(img, d.smallFace, displayClock(track.Duration), bar.Max.X-31, layout.durationText, colorMuted)
 }
 
 func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout screenLayout) {
@@ -400,11 +476,11 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 		"Cycle Off / All / One",
 		"Toggle shuffled playback",
 	}
-	d.drawText(img, d.smallFace, hints[selected], margin, 217, colorMuted)
+	d.drawText(img, d.smallFace, hints[selected], margin, layout.contentBottom-2, colorMuted)
 }
 
-func (d *Display) renderError(img *image.RGBA, message string) {
-	box := image.Rect(margin, errorTop, contentRight, errorBottom)
+func (d *Display) renderError(img *image.RGBA, message string, layout screenLayout) {
+	box := image.Rect(margin, layout.errorTop, contentRight, layout.errorBottom)
 	d.fillRect(img, box, colorErrorPanel)
 	d.drawText(img, d.smallFace, "ERROR", box.Min.X+8, box.Min.Y+9, colorError)
 	d.drawWrapped(img, message, d.smallFace, box.Min.X+8, box.Min.Y+18,
@@ -427,14 +503,14 @@ func (d *Display) renderGlobalControls(img *image.RGBA, state app.AppState, layo
 	d.drawButton(img, layout.volumeDown, "-", colorText)
 	d.drawButton(img, layout.volumeUp, "+", colorText)
 	volume := clamp(state.Settings.Volume, 0, 100)
-	d.drawText(img, d.smallFace, "VOLUME", 58, volumeTop+15, colorMuted)
-	volumeBar := image.Rect(106, volumeTop+10, 157, volumeTop+17)
+	d.drawText(img, d.smallFace, "VOLUME", 58, layout.volumeText, colorMuted)
+	volumeBar := layout.volumeBar
 	d.fillRect(img, volumeBar, colorProgress)
 	if filled := volumeBar.Dx() * volume / 100; filled > 0 {
 		d.fillRect(img, image.Rect(volumeBar.Min.X, volumeBar.Min.Y,
 			volumeBar.Min.X+filled, volumeBar.Max.Y), colorAccent)
 	}
-	d.drawText(img, d.smallFace, fmt.Sprintf("%d%%", volume), 162, volumeTop+15, colorText)
+	d.drawText(img, d.smallFace, fmt.Sprintf("%d%%", volume), 162, layout.volumeValue, colorText)
 }
 
 func playbackButtonLabel(status app.PlaybackStatus) string {

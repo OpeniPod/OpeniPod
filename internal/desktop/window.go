@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
 	"sync"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
@@ -22,19 +21,21 @@ import (
 )
 
 // Window implements App's input and renderer interfaces. App owns its state;
-// this adapter retains the last image and its actionable regions, not AppState.
+// this adapter retains the last immutable render snapshot and actionable regions.
 type Window struct {
 	screen  screen.Screen
 	native  screen.Window
 	display *ui.Display
 
 	// Render runs in App's loop; resize and expose run in its input worker.
-	mu       sync.Mutex
-	buffer   screen.Buffer
-	frame    *image.RGBA
-	size     image.Point
-	controls []ui.Control
-	press    *pointerPress
+	mu        sync.Mutex
+	buffer    screen.Buffer
+	frame     *image.RGBA
+	size      image.Point
+	controls  []ui.Control
+	lastState app.AppState
+	haveState bool
+	press     *pointerPress
 }
 
 type pointerPress struct {
@@ -89,13 +90,20 @@ func Run(scale int, run func(*Window) error) (runErr error) {
 	return runErr
 }
 
-// Render draws a snapshot without retaining or modifying application state.
+// Render draws and retains the immutable snapshot for layout on resize.
 func (w *Window) Render(state app.AppState) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.frame = w.display.Render(state)
-	w.controls = ui.Controls(state)
+	w.lastState = state
+	w.haveState = true
+	w.renderLastState()
 	return w.present()
+}
+
+func (w *Window) renderLastState() {
+	canvas := responsiveCanvas(w.size)
+	w.frame = w.display.RenderSize(w.lastState, canvas)
+	w.controls = ui.ControlsForSize(w.lastState, canvas)
 }
 
 type wakeup struct{}
@@ -181,7 +189,7 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 			w.press = nil
 		} else if dragged(w.press.point, point) {
 			switch w.press.control.Event.(type) {
-			case app.OpenStatusShade, app.CloseStatusShade:
+			case app.OpenStatusShade, app.CloseStatusShade, app.SetBrightness:
 				w.press.dragged = true
 			default:
 				w.press = nil
@@ -196,6 +204,22 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		point, ok := w.logicalPoint(event)
 		if !ok {
 			return nil
+		}
+		if _, adjust := press.control.Event.(app.SetBrightness); adjust {
+			control, ok := controlAt(w.controls, press.point)
+			if !ok || control != press.control {
+				return nil
+			}
+			delta := point.Sub(press.point)
+			if abs(delta.Y) > max(abs(delta.X), dragTolerance) {
+				if delta.Y <= -shadeSwipeDistance {
+					return app.CloseStatusShade{}
+				}
+				return nil
+			}
+			left, right := control.Bounds.Min.X+6, control.Bounds.Max.X-6
+			x := min(right, max(left, point.X))
+			return app.SetBrightness{Percent: 100 * (x - left) / max(1, right-left)}
 		}
 		if press.dragged || dragged(press.point, point) {
 			control, ok := controlAt(w.controls, press.point)
@@ -234,11 +258,15 @@ func (w *Window) logicalPoint(event mouse.Event) (image.Point, bool) {
 		event.Y < float32(viewport.Min.Y) || event.Y >= float32(viewport.Max.Y) {
 		return image.Point{}, false
 	}
+	if w.frame == nil {
+		return image.Point{}, false
+	}
 	destX := int(event.X) - viewport.Min.X
 	destY := int(event.Y) - viewport.Min.Y
+	logicalSize := w.frame.Bounds().Size()
 	return image.Pt(
-		(2*destX+1)*ui.ScreenWidth/(2*viewport.Dx()),
-		(2*destY+1)*ui.ScreenHeight/(2*viewport.Dy()),
+		(2*destX+1)*logicalSize.X/(2*viewport.Dx()),
+		(2*destY+1)*logicalSize.Y/(2*viewport.Dy()),
 	), true
 }
 
@@ -249,6 +277,10 @@ func controlAt(controls []ui.Control, point image.Point) (ui.Control, bool) {
 		}
 	}
 	return ui.Control{}, false
+}
+
+func abs(value int) int {
+	return max(value, -value)
 }
 
 func dragged(start, current image.Point) bool {
@@ -268,6 +300,9 @@ func (w *Window) resize(size image.Point) error {
 	if size != w.size {
 		w.press = nil
 		w.size = size
+		if w.haveState {
+			w.renderLastState()
+		}
 	}
 	return w.present()
 }
@@ -294,21 +329,25 @@ func (w *Window) present() error {
 		w.buffer = buffer
 	}
 	dst := w.buffer.RGBA()
-	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.Black), image.Point{}, draw.Src)
-	draw.NearestNeighbor.Scale(dst, fit(w.size), w.frame, w.frame.Bounds(), draw.Src, nil)
+	draw.NearestNeighbor.Scale(dst, dst.Bounds(), w.frame, w.frame.Bounds(), draw.Src, nil)
 	w.native.Upload(image.Point{}, w.buffer, w.buffer.Bounds())
 	w.native.Publish()
 	return nil
 }
 
-// fit preserves the 240:320 aspect ratio, centering the image after a resize.
+// fit returns the destination surface. responsiveCanvas chooses a logical
+// canvas with the same aspect ratio, up to integer rounding.
 func fit(size image.Point) image.Rectangle {
-	width, height := size.X, size.Y
-	if width*ui.ScreenHeight > height*ui.ScreenWidth {
-		width = height * ui.ScreenWidth / ui.ScreenHeight
-	} else {
-		height = width * ui.ScreenHeight / ui.ScreenWidth
+	return image.Rectangle{Max: size}
+}
+
+func responsiveCanvas(size image.Point) image.Point {
+	if size.X <= 0 || size.Y <= 0 {
+		return image.Pt(ui.ScreenWidth, ui.ScreenHeight)
 	}
-	left, top := (size.X-width)/2, (size.Y-height)/2
-	return image.Rect(left, top, left+width, top+height)
+	if size.X*ui.ScreenHeight <= size.Y*ui.ScreenWidth {
+		return image.Pt(ui.ScreenWidth,
+			max(ui.ScreenHeight, (size.Y*ui.ScreenWidth+size.X/2)/size.X))
+	}
+	return image.Pt(max(ui.ScreenWidth, (size.X*ui.ScreenHeight+size.Y/2)/size.Y), ui.ScreenHeight)
 }

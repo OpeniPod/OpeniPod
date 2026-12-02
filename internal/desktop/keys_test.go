@@ -30,6 +30,8 @@ func TestKeyEventMapping(t *testing.T) {
 		{name: "H returns to previous track", code: key.CodeH, want: app.PreviousPressed{}},
 		{name: "left arrow seeks backward", code: key.CodeLeftArrow, want: app.SeekBy{Delta: -app.SeekStep}},
 		{name: "shift left arrow returns to previous track", code: key.CodeLeftArrow, modifiers: key.ModShift, want: app.PreviousPressed{}},
+		{name: "media key increases system volume", code: key.CodeVolumeUp, want: app.SystemVolumeChanged{Delta: 5}},
+		{name: "media key decreases system volume", code: key.CodeVolumeDown, want: app.SystemVolumeChanged{Delta: -5}},
 		{name: "equals increases volume", code: key.CodeEqualSign, want: app.VolumeChanged{Delta: 10}},
 		{name: "keypad plus increases volume", code: key.CodeKeypadPlusSign, want: app.VolumeChanged{Delta: 10}},
 		{name: "hyphen decreases volume", code: key.CodeHyphenMinus, want: app.VolumeChanged{Delta: -10}},

@@ -27,21 +27,22 @@ desktop window.
 
 `music` has the small `Track` type. `app` defines events, `AppState`, the reducer,
 and consumer-side interfaces. `desktop` converts keyboard, pointer, and
-window-close events into App events. `ui` renders a state snapshot as a
-240×320 RGBA image using an embedded font and supplies the control rectangles.
-`desktop` presents the image in a native window.
+window-close events into App events. `ui` renders a state snapshot using an embedded font and supplies the
+control rectangles. The reference layout is 240×320. On taller screens,
+the canvas reflows content and anchors the transport and volume controls
+near the bottom.
 `library` supplies filesystem and fake adapters; `player` supplies real and
 fake players; `storage` supplies file and memory adapters. `cmd/player` is the
 player entry point and wires the window with the real player and filesystem
 library. The application core imports no window-system or audio package.
 
 `internal/desktop` implements both `app.Input` and `app.Renderer`. Shiny owns
-native window events. The adapter retains the last image and control rectangles.
-It uses the same scale and offset to project the image and map clicks back
-to the logical display. Expose and resize events reuse the last image.
+native window events. The adapter retains an immutable render snapshot and control rectangles.
+It projects the image and maps input through the same logical canvas.
+Expose reuses the image. Resize uses the snapshot to reflow the layout.
 Linux uses Shiny's X11 driver on both the desktop and a Linux phone with an
-X11 or XWayland session. The window keeps the UI's 240×320 aspect ratio
-when its size changes.
+X11 or XWayland session. The window uses a logical canvas that matches
+the available aspect ratio. On wide screens, it centers the main content.
 
 ## State and event flow
 
