@@ -4,7 +4,8 @@
 
 OpeniPod is a simple, iPod-inspired player for local music on phones running
 Nura. It aims to make an older phone useful as a dedicated music player with a
-clear interface and reliable playback.
+clear interface and reliable playback. The target phone image boots directly
+into OpeniPod as its primary interface.
 
 The player is developed on a laptop and checked in Nura/QEMU before it is
 tested on physical phones. Today, the supported physical test targets are the

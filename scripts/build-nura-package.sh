@@ -89,6 +89,7 @@ package_root=$work_dir/root
 mkdir -p \
 	"$package_root/usr/bin" \
 	"$package_root/usr/libexec/openipod" \
+	"$package_root/usr/lib/systemd/system" \
 	"$package_root/usr/share/licenses/openipod" \
 	"$package_root/usr/share/wayland-sessions"
 
@@ -101,6 +102,8 @@ install -m 755 deploy/nura/openipod-session \
 	"$package_root/usr/bin/openipod-session"
 install -m 644 deploy/nura/openipod.desktop \
 	"$package_root/usr/share/wayland-sessions/openipod.desktop"
+install -m 644 deploy/nura/openipod-system@.service \
+	"$package_root/usr/lib/systemd/system/openipod-system@.service"
 install -m 644 LICENSE \
 	"$package_root/usr/share/licenses/openipod/LICENSE"
 

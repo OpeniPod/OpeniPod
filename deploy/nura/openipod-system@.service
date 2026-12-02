@@ -1,0 +1,32 @@
+[Unit]
+Description=OpeniPod system session for %I
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+Wants=systemd-user-sessions.service dbus.socket
+After=systemd-user-sessions.service dbus.socket
+Before=graphical.target
+OnSuccess=getty@tty1.service
+OnFailure=getty@tty1.service
+ConditionPathExists=/dev/tty0
+
+[Service]
+Environment=LANG=C.UTF-8
+Environment=XDG_SEAT=seat0
+Environment=XDG_VTNR=tty1
+ExecStart=/usr/bin/openipod-session --no-lockscreen
+User=%I
+PAMName=login
+WorkingDirectory=~
+Restart=no
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+
+[Install]
+WantedBy=graphical.target
