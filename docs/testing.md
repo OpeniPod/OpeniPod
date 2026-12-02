@@ -138,3 +138,18 @@ and a working audio device, build the player and run
 player, waits for its startup records, sends SIGTERM, and checks the graceful
 stop records in the journal. See [logging](logging.md) for prerequisites and
 storage configuration.
+
+## Redmi 4X system image
+
+Record the OpeniPod commit, Nura version, and lk2nd version. Use the same
+local MP3 to check each of these on the phone:
+
+- Cold boot and reboot open the fullscreen player directly.
+- Taps select tracks and operate playback. A downward swipe opens the status
+  shade. Connect and disconnect power to check the live charging indicator.
+- Physical volume keys adjust audible playback. Playback uses the lower
+  speaker with headphones unplugged and routes to headphones when connected.
+- Turn the screen off and wake the phone. Check that controls respond and
+  playback resumes or continues as expected.
+- Confirm one recovery path without a keyboard connected to the phone. Stop
+  the session over USB SSH or return to lk2nd using the hardware buttons.
