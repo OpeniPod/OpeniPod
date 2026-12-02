@@ -120,31 +120,35 @@ sudo rm "$root/tmp/openipod.apk"
 
 previous=$(basename "$(readlink "$root/etc/systemd/system/display-manager.service")")
 unit=$(systemd-escape --template=openipod-system@.service "$NURA_USER")
-sudo systemctl --root="$root" enable "$unit"
-sudo systemctl --root="$root" disable "$previous"
-sudo systemctl --root="$root" is-enabled "$unit"
+sudo systemctl --root="$root" enable "$unit" &&
+  sudo systemctl --root="$root" is-enabled "$unit" &&
+  sudo systemctl --root="$root" disable "$previous"
 sudo umount "$root"
 sudo losetup --detach "$loop"
 ```
 
-The dedicated session starts fullscreen without a login prompt. Set up
+On a successful boot, the dedicated session should start fullscreen
+without a login prompt. Set up
 SSH with a key on the base image and confirm that it works over USB before
 switching sessions on a test phone. To return to the console without a
-keyboard attached to the phone, connect over SSH and stop the unit:
+keyboard attached to the phone, connect over SSH, set `NURA_USER` to the
+account configured in the image, and stop the unit:
 
 ```sh
-unit=$(systemd-escape --template=openipod-system@.service "$(id -un)")
+unit=$(systemd-escape --template=openipod-system@.service "$NURA_USER")
 sudo systemctl stop "$unit"
 ```
 
-To restore the original graphical session over SSH, set `previous` to
-the display manager recorded during setup. For example, use
+To restore the original graphical session over SSH, set `NURA_USER` to
+the configured account and `previous` to the display manager recorded during
+setup. For example, use
 `greetd.service` on Phosh or `plasma-mobile.service` on Plasma Mobile.
 
 ```sh
-sudo systemctl disable "$unit"
-sudo systemctl enable --force "$previous"
-sudo reboot
+unit=$(systemd-escape --template=openipod-system@.service "$NURA_USER")
+sudo systemctl enable --force "$previous" &&
+  sudo systemctl disable "$unit" &&
+  sudo reboot
 ```
 
 ### Flash and recover
