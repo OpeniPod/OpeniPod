@@ -23,6 +23,61 @@ See the [QEMU options](https://docs.nura.eco/pmbootstrap/main/usage.html#pmboots
 for other display and audio configurations. Keep the VM image between runs
 and update the application inside it as you develop.
 
+## Build a QEMU image that boots into OpeniPod
+
+Start with a working **systemd** Nura image for `qemu-amd64` from the steps
+above. Shut down the VM before copying its disk. Keep the original Nura
+image as the starting point for future builds.
+
+On the host, set `NURA_BASE_IMAGE` to the path to the raw Nura disk and make a
+standalone copy. This example uses the OVMF firmware files from Debian.
+
+```sh
+qemu-img convert -f raw -O qcow2 "$NURA_BASE_IMAGE" openipod-qemu.qcow2
+cp /usr/share/OVMF/OVMF_VARS_4M.fd openipod-ovmf-vars.fd
+```
+
+Boot the copy with QEMU. The serial console stays available in the terminal.
+
+```sh
+qemu-system-x86_64 -machine q35,accel=kvm:tcg -m 4096 -smp 2 \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+  -drive if=pflash,format=raw,file=openipod-ovmf-vars.fd \
+  -drive if=virtio,format=qcow2,file=openipod-qemu.qcow2 \
+  -device virtio-vga -device virtio-tablet-pci \
+  -audiodev pa,id=audio -device ich9-intel-hda -device hda-output,audiodev=audio \
+  -serial mon:stdio
+```
+
+In the copy, check out the desired OpeniPod revision and follow the package
+build and install steps below. Run the following as the regular Nura user
+who should own the music library. Replace `plasma-mobile.service` with the
+current display-manager unit if your base uses a different one.
+
+```sh
+sudo systemctl disable plasma-mobile.service
+unit=$(systemd-escape --template=openipod-system@.service "$(id -un)")
+sudo systemctl enable "$unit"
+sudo reboot
+```
+
+On reboot OpeniPod starts directly on the first virtual terminal and uses
+`~/Music`. This dedicated VM session starts without a lock screen. After
+the player exits or its session fails, the terminal shows a
+console login. You can also use the serial console to restore the previous
+display manager. For the Plasma Mobile base, run:
+
+```sh
+unit=$(systemd-escape --template=openipod-system@.service "$(id -un)")
+sudo systemctl disable "$unit"
+sudo systemctl enable --force plasma-mobile.service
+sudo reboot
+```
+
+For recovery at boot, add `systemd.unit=multi-user.target` to the kernel
+command line to start with console logins. The configured disk
+`openipod-qemu.qcow2` is the bootable output. Shut down before copying it.
+
 ## Install the OpeniPod session
 
 Build the package from the repository root in Nura with apk-tools 3 and the
