@@ -124,6 +124,20 @@ sudo systemctl --root="$root" enable "$unit" &&
   sudo systemctl --root="$root" is-enabled "$unit" &&
   sudo systemctl --root="$root" disable "$previous" &&
   sudo systemctl --root="$root" mask "$previous"
+```
+
+For the Redmi 4X Nura image with the stock Santoni UCM profile, apply the
+speaker route before unmounting the image. Use the patch only when the
+installed HiFi profile does not already define a Speaker device:
+
+```sh
+sudo patch --dry-run -d "$root" -p1 < deploy/nura/redmi-4x-speaker.patch &&
+  sudo patch -d "$root" -p1 < deploy/nura/redmi-4x-speaker.patch
+```
+
+Then unmount the root filesystem and detach the loop device:
+
+```sh
 sudo umount "$root"
 sudo losetup --detach "$loop"
 ```
