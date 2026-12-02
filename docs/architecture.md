@@ -204,3 +204,10 @@ requirements and the [test plan](testing.md#runtime-test-matrix) for device
 checks. Phone sessions that deliver taps as pointer clicks use the same
 window adapter. A future adapter for physical phone buttons can emit typed
 events at the `app.Input` boundary.
+
+The composition root supplies a battery reader backed by Linux
+`power_supply`. The App loop reads it at startup and every ten seconds.
+It publishes updated values through the normal render snapshot when a
+reading changes. Missing battery data does not affect playback or startup.
+The window maps top-bar and shade gestures to typed events. The shade owns
+pointer interaction while it is open.

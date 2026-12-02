@@ -44,3 +44,10 @@ Off → All → One → Off; Shuffle toggles Off/On. All modes are saved between
 Repeat One applies to automatic completion, not manual Next/Previous. Manual
 navigation wraps in the current library/shuffled order. See
 [repeat and shuffle](repeat-shuffle.md) for the full behavior.
+
+## Status shade
+
+On any screen, swipe down from the top status bar or tap it to see the
+battery level and charging status. Tap the shade or swipe up to close it.
+The keyboard Back action also closes the shade. If the system reports no
+battery level, the bar displays `--%`.

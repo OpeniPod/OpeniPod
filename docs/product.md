@@ -16,6 +16,8 @@ Xiaomi Redmi 4X (santoni) and Google Pixel 4a (sunfish). See the
 
 - Keep the main experience focused on browsing and listening to local music.
 - Make playback status and the current track easy to understand.
+- Keep battery level and charging status visible. Use a pull-down shade for
+  device information and future quick controls.
 - Support keyboard input for laptop and QEMU development, and touch controls
   for phone use.
 - Prefer predictable playback and safe recovery from missing files, audio

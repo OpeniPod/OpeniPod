@@ -40,9 +40,13 @@ type Window struct {
 type pointerPress struct {
 	control ui.Control
 	point   image.Point
+	dragged bool
 }
 
-const dragTolerance = 6
+const (
+	dragTolerance      = 6
+	shadeSwipeDistance = 32
+)
 
 var (
 	_ app.Input    = (*Window)(nil)
@@ -173,8 +177,15 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		}
 	case event.Direction == mouse.DirNone && w.press != nil:
 		point, ok := w.logicalPoint(event)
-		if !ok || dragged(w.press.point, point) {
+		if !ok {
 			w.press = nil
+		} else if dragged(w.press.point, point) {
+			switch w.press.control.Event.(type) {
+			case app.OpenStatusShade, app.CloseStatusShade:
+				w.press.dragged = true
+			default:
+				w.press = nil
+			}
 		}
 	case event.Button == mouse.ButtonLeft && event.Direction == mouse.DirRelease:
 		press := w.press
@@ -183,7 +194,14 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 			return nil
 		}
 		point, ok := w.logicalPoint(event)
-		if !ok || dragged(press.point, point) {
+		if !ok {
+			return nil
+		}
+		if press.dragged || dragged(press.point, point) {
+			control, ok := controlAt(w.controls, press.point)
+			if ok && control == press.control && shadeSwipe(press, point) {
+				return control.Event
+			}
 			return nil
 		}
 		control, ok := controlAt(w.controls, point)
@@ -193,6 +211,18 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		}
 	}
 	return nil
+}
+
+func shadeSwipe(press *pointerPress, end image.Point) bool {
+	delta := end.Sub(press.point)
+	switch press.control.Event.(type) {
+	case app.OpenStatusShade:
+	case app.CloseStatusShade:
+		delta.Y = -delta.Y
+	default:
+		return false
+	}
+	return delta.Y >= shadeSwipeDistance && delta.Y > delta.X && delta.Y > -delta.X
 }
 
 // logicalPoint maps the center of the destination pixel under the pointer to

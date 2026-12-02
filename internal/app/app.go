@@ -52,6 +52,7 @@ type App struct {
 	settingsTimer *time.Timer
 	savedSettings SettingsState
 	logger        *slog.Logger
+	readBattery   func() BatteryState
 }
 
 type Option func(*App)
@@ -63,6 +64,11 @@ func WithLogger(logger *slog.Logger) Option {
 			a.logger = logger
 		}
 	}
+}
+
+// WithBatteryReader supplies a quick snapshot of the device's battery.
+func WithBatteryReader(read func() BatteryState) Option {
+	return func(a *App) { a.readBattery = read }
 }
 
 func New(player Player, library Library, storage Storage, input Input, ui Renderer, options ...Option) *App {
@@ -111,6 +117,13 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		}
 	}()
 
+	var batteryTicks <-chan time.Time
+	if a.readBattery != nil {
+		a.state.Battery = a.readBattery()
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		batteryTicks = ticker.C
+	}
 	if err := a.render(); err != nil {
 		return err
 	}
@@ -198,6 +211,13 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		case <-runCtx.Done():
 			stopReason = "cancelled"
 			return nil
+		case <-batteryTicks:
+			if battery := a.readBattery(); battery != a.state.Battery {
+				a.state.Battery = battery
+				if err := a.render(); err != nil {
+					return err
+				}
+			}
 		case <-a.settingsTimer.C:
 			if err := a.flushSettings(runCtx); err != nil {
 				if runCtx.Err() != nil {
