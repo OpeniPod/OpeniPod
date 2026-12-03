@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
+	"github.com/OpeniPod/OpeniPod/internal/theme"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
@@ -57,10 +58,14 @@ type Display struct {
 	scaleX      float64
 	scaleY      float64
 	canvasSize  image.Point
+	palette     *theme.Colors
+	themeFonts  *displayFaces
+	fontSizes   [3]int
 }
 
 type displayFaces struct {
 	scale float64
+	sizes [3]int
 	title font.Face
 	body  font.Face
 	small font.Face
@@ -116,6 +121,9 @@ type screenLayout struct {
 	transportBottom int
 	volumeTop       int
 	volumeBottom    int
+	themed          bool
+	metadata        image.Rectangle
+	artwork         image.Rectangle
 }
 
 const (
@@ -138,7 +146,11 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 	transportBottom := height - 36
 	volumeTop := height - 32
 	volumeBottom := height - 2
-	trackPageRows := max(1, 1+(contentBottom-25-trackFirstY-trackRowHeight)/trackRowStep)
+	rowHeight, rowStep, rowMargin := trackRowHeight, trackRowStep, margin
+	if t := state.SelectedTheme(); t != nil {
+		rowHeight, rowStep, rowMargin = t.TrackRowHeight, t.TrackRowHeight+t.TrackGap, t.Margin
+	}
+	trackPageRows := max(1, 1+(contentBottom-25-trackFirstY-rowHeight)/rowStep)
 	trackPageRows = min(trackPageRows, 12)
 
 	layout := screenLayout{
@@ -179,16 +191,20 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 			Bounds: image.Rect(margin, y, contentRight, y+34), Index: i,
 		})
 	}
-	for i := 0; i <= app.SettingsShuffle; i++ {
-		settingsRowsHeight := 5 * 29
-		settingsAvailable := max(settingsRowsHeight, contentBottom-13-53)
-		settingsGap := (settingsAvailable - settingsRowsHeight) / (max(1, app.SettingsShuffle))
-		y := 53 + i*(29+settingsGap)
+	settingsCount := state.SettingsItemCount()
+	settingsHeight := min(29, (contentBottom-13-53)/settingsCount)
+	settingsAvailable := max(settingsCount*settingsHeight, contentBottom-13-53)
+	settingsGap := (settingsAvailable - settingsCount*settingsHeight) / max(1, settingsCount-1)
+	for i := 0; i < settingsCount; i++ {
+		y := 53 + i*(settingsHeight+settingsGap)
 		layout.settingsRows = append(layout.settingsRows, itemRegion{
-			Bounds: image.Rect(margin, y, contentRight, y+29), Index: i,
+			Bounds: image.Rect(margin, y, contentRight, y+settingsHeight), Index: i,
 		})
 	}
 
+	if t := state.SelectedTheme(); t != nil && state.Screen == app.ScreenNowPlaying && !defaultThemeGeometry(*t) {
+		applyThemeLayout(&layout, state, height, *t)
+	}
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
 		return layout
@@ -199,8 +215,8 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 	for i := start; i < end; i++ {
 		row := i - start
 		layout.trackRows = append(layout.trackRows, itemRegion{
-			Bounds: image.Rect(margin, trackFirstY+row*trackRowStep,
-				contentRight, trackFirstY+row*trackRowStep+trackRowHeight),
+			Bounds: image.Rect(rowMargin, trackFirstY+row*rowStep,
+				ScreenWidth-rowMargin, trackFirstY+row*rowStep+rowHeight),
 			Index: i,
 		})
 	}
@@ -309,7 +325,7 @@ func NewDisplay() (*Display, error) {
 		return nil, fmt.Errorf("parse embedded display font: %w", err)
 	}
 
-	faces, err := newDisplayFaces(parsed, 1)
+	faces, err := newDisplayFaces(parsed, 1, [3]int{19, 13, 10})
 	if err != nil {
 		return nil, err
 	}
@@ -319,15 +335,15 @@ func NewDisplay() (*Display, error) {
 	}, nil
 }
 
-func newDisplayFaces(parsed *opentype.Font, scale float64) (*displayFaces, error) {
-	faces := &displayFaces{scale: scale}
+func newDisplayFaces(parsed *opentype.Font, scale float64, sizesPoints [3]int) (*displayFaces, error) {
+	faces := &displayFaces{scale: scale, sizes: sizesPoints}
 	sizes := []struct {
 		pointSize float64
 		face      *font.Face
 	}{
-		{19, &faces.title},
-		{13, &faces.body},
-		{10, &faces.small},
+		{float64(sizesPoints[0]), &faces.title},
+		{float64(sizesPoints[1]), &faces.body},
+		{float64(sizesPoints[2]), &faces.small},
 	}
 	for _, entry := range sizes {
 		face, err := opentype.NewFace(parsed, &opentype.FaceOptions{
@@ -354,6 +370,10 @@ func (f *displayFaces) close() error {
 
 func (d *Display) Close() error {
 	result := errors.Join(d.titleFace.Close(), d.bodyFace.Close(), d.smallFace.Close())
+	if d.themeFonts != nil {
+		result = errors.Join(result, d.themeFonts.close())
+		d.themeFonts = nil
+	}
 	if d.scaledFaces != nil {
 		result = errors.Join(result, d.scaledFaces.close())
 		d.scaledFaces = nil
@@ -371,7 +391,7 @@ func (d *Display) Render(state app.AppState) *image.RGBA {
 func (d *Display) RenderSize(state app.AppState, size image.Point) *image.RGBA {
 	size.X = max(1, size.X)
 	size.Y = max(ScreenHeight, size.Y)
-	return d.renderPixels(state, size, size, 1, 1, nil)
+	return d.RenderPixels(state, size, size)
 }
 
 // RenderPixels draws the logical layout directly at pixelSize. Vector fonts
@@ -386,11 +406,32 @@ func (d *Display) RenderPixels(state app.AppState, logicalSize, pixelSize image.
 	scaleY := float64(pixelSize.Y) / float64(logicalSize.Y)
 	scale := math.Sqrt(scaleX * scaleY)
 
-	faces := d.facesForScale(scale)
+	if t := state.SelectedTheme(); t != nil {
+		sizes := [3]int{t.TitleSize, t.BodySize, t.SmallSize}
+		if d.themeFonts == nil || d.fontSizes != sizes {
+			fresh, err := newDisplayFaces(d.parsedFont, 1, sizes)
+			if err == nil {
+				if d.themeFonts != nil {
+					_ = d.themeFonts.close()
+				}
+				d.themeFonts, d.fontSizes = fresh, sizes
+			}
+		}
+		if d.themeFonts != nil && d.fontSizes == sizes {
+			// Use logical theme fonts to measure text and rasterize the same faces
+			// directly at the compositor's pixel resolution.
+			renderer := *d
+			renderer.titleFace, renderer.bodyFace, renderer.smallFace = d.themeFonts.title, d.themeFonts.body, d.themeFonts.small
+			renderer.palette = &t.Colors
+			faces := d.facesForScale(scale, sizes)
+			return renderer.renderPixels(state, logicalSize, pixelSize, scaleX, scaleY, faces)
+		}
+	}
+	faces := d.facesForScale(scale, [3]int{19, 13, 10})
 	return d.renderPixels(state, logicalSize, pixelSize, scaleX, scaleY, faces)
 }
 
-func (d *Display) facesForScale(scale float64) *displayFaces {
+func (d *Display) facesForScale(scale float64, sizes [3]int) *displayFaces {
 	if scale == 1 {
 		if d.scaledFaces != nil {
 			_ = d.scaledFaces.close()
@@ -398,10 +439,10 @@ func (d *Display) facesForScale(scale float64) *displayFaces {
 		}
 		return nil
 	}
-	if d.scaledFaces != nil && d.scaledFaces.scale == scale {
+	if d.scaledFaces != nil && d.scaledFaces.scale == scale && d.scaledFaces.sizes == sizes {
 		return d.scaledFaces
 	}
-	faces, err := newDisplayFaces(d.parsedFont, scale)
+	faces, err := newDisplayFaces(d.parsedFont, scale, sizes)
 	if err != nil {
 		return nil
 	}
@@ -421,10 +462,10 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 	d = &renderer
 
 	img := image.NewRGBA(image.Rectangle{Max: pixelSize})
-	draw.Draw(img, img.Bounds(), image.NewUniform(colorBackground), image.Point{}, draw.Src)
+	draw.Draw(img, img.Bounds(), image.NewUniform(d.themeColor(colorBackground)), image.Point{}, draw.Src)
 	contentBounds := scaleRect(image.Rect(0, 0, ScreenWidth, logicalSize.Y), scaleX, scaleY)
 	content := image.NewRGBA(image.Rectangle{Max: contentBounds.Size()})
-	draw.Draw(content, content.Bounds(), image.NewUniform(colorBackground), image.Point{}, draw.Src)
+	draw.Draw(content, content.Bounds(), image.NewUniform(d.themeColor(colorBackground)), image.Point{}, draw.Src)
 	layout := layoutForSize(state, logicalSize.Y)
 
 	d.drawText(content, d.titleFace, screenTitle(state.Screen), margin, 38, colorText)
@@ -494,11 +535,11 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 		return
 	}
 
-	const titleWidth = contentRight - margin - 20
 	selected := clamp(state.Navigation.TrackIndex, 0, len(tracks)-1)
 	for _, region := range layout.trackRows {
 		i := region.Index
 		row := region.Bounds
+		titleWidth := row.Dx() - 20
 		d.drawClickableRow(img, row, i == selected)
 		d.drawText(img, d.bodyFace,
 			d.truncate(tracks[i].Title, titleWidth, d.bodyFace),
@@ -529,6 +570,10 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 }
 
 func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout screenLayout) {
+	if layout.themed {
+		d.renderThemedPlaying(img, state, layout)
+		return
+	}
 	d.renderPlaybackModes(img, state.Settings, layout.playbackModes)
 	if !state.Player.HasTrack {
 		d.drawText(img, d.bodyFace, "Select a track to start", margin, 91, colorText)
@@ -604,12 +649,19 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 		"Repeat: " + state.Settings.Repeat.String(),
 		"Shuffle: " + shuffle,
 	}
+	if state.ThemesEnabled {
+		name := "Default"
+		if t := state.SelectedTheme(); t != nil {
+			name = t.Name
+		}
+		labels = append(labels, "Themes: "+name)
+	}
 	if state.Library.Refreshing {
 		labels[app.SettingsUpdateLibrary] = "Updating Library..."
 	}
 	for i, region := range layout.settingsRows {
 		d.drawClickableRow(img, region.Bounds, i == selected)
-		d.drawText(img, d.bodyFace, labels[i], region.Bounds.Min.X+11, region.Bounds.Min.Y+20, colorText)
+		d.drawText(img, d.bodyFace, d.truncate(labels[i], region.Bounds.Dx()-22, d.bodyFace), region.Bounds.Min.X+11, region.Bounds.Min.Y+min(20, region.Bounds.Dy()-5), colorText)
 	}
 	hints := []string{
 		"Scan music folder for changes",
@@ -617,6 +669,9 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 		"Enter: +10; use +/- to adjust",
 		"Cycle Off / All / One",
 		"Toggle shuffled playback",
+	}
+	if state.ThemesEnabled {
+		hints = append(hints, "Cycle installed JSON themes")
 	}
 	if state.Library.Refreshing {
 		hints[app.SettingsUpdateLibrary] = "Scan in progress"
@@ -676,7 +731,7 @@ func (d *Display) drawButton(img *image.RGBA, bounds image.Rectangle, label stri
 	d.fillRect(img, bounds, colorPanel)
 	width := measure(d.smallFace, label)
 	d.drawText(img, d.smallFace, label,
-		bounds.Min.X+(bounds.Dx()-width)/2, bounds.Min.Y+19, c)
+		bounds.Min.X+(bounds.Dx()-width)/2, bounds.Min.Y+(bounds.Dy()+d.smallFace.Metrics().Ascent.Ceil()-d.smallFace.Metrics().Descent.Ceil())/2, c)
 }
 
 func (d *Display) drawSelection(img *image.RGBA, row image.Rectangle) {
@@ -698,7 +753,7 @@ func (d *Display) drawText(img *image.RGBA, face font.Face, text string, x, base
 	}
 	drawer := font.Drawer{
 		Dst:  img,
-		Src:  image.NewUniform(c),
+		Src:  image.NewUniform(d.themeColor(c)),
 		Face: drawFace,
 		Dot: fixed.Point26_6{
 			X: fixed.Int26_6(math.Round(float64(x) * d.scaleX * 64)),
@@ -712,7 +767,7 @@ func (d *Display) fillRect(img *image.RGBA, rect image.Rectangle, c color.Color)
 	if d.scaleX != 0 && d.scaleY != 0 {
 		rect = scaleRect(rect, d.scaleX, d.scaleY)
 	}
-	draw.Draw(img, rect, &image.Uniform{C: c}, image.Point{}, draw.Src)
+	draw.Draw(img, rect, &image.Uniform{C: d.themeColor(c)}, image.Point{}, draw.Src)
 }
 
 func scaleRect(rect image.Rectangle, scaleX, scaleY float64) image.Rectangle {

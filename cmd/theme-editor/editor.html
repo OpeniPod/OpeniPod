@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpeniPod Theme Studio</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; background: #0a1220; color: #eff5fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; }
+    button, input, select { font: inherit; }
+    button, select, input[type="text"], input[type="number"] { background: #162235; color: #eff5fa; border: 1px solid #456076; border-radius: 7px; padding: 8px; }
+    button { cursor: pointer; }
+    button:hover { border-color: #4fd1c5; }
+    button:disabled { opacity: .4; cursor: default; }
+    button.primary { color: #091b20; background: #4fd1c5; border-color: #4fd1c5; font-weight: 650; }
+    input[type="checkbox"] { accent-color: #4fd1c5; width: 18px; height: 18px; }
+    input[type="color"] { width: 44px; height: 36px; padding: 2px; border-radius: 6px; border: 1px solid #607c8e; background: transparent; }
+    input[type="range"] { accent-color: #4fd1c5; width: 100%; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    h2 { font-size: 1.05rem; margin: 0 0 14px; }
+    .muted { color: #95a7ba; font-size: .86rem; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 15px 20px; border-bottom: 1px solid #243b4c; background: #111e30; }
+    header .brand { margin-right: auto; }
+    header .brand span { display: block; margin-top: 3px; }
+    main { display: grid; grid-template-columns: minmax(295px, 395px) minmax(340px, 1fr); gap: 18px; padding: 18px; max-width: 1540px; margin: auto; }
+    .options { max-height: calc(100vh - 106px); overflow: auto; padding-right: 4px; }
+    section { background: #111e30; border: 1px solid #243b4c; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { display: grid; gap: 5px; font-size: .86rem; color: #d3e2ef; min-width: 0; }
+    .field input[type="number"], .field input[type="text"], .field select { width: 100%; min-width: 0; }
+    .field.wide { grid-column: 1 / -1; }
+    .field.toggle { display: flex; align-items: center; gap: 9px; }
+    .field.toggle input { order: -1; }
+    .order-row, .palette-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; min-height: 38px; }
+    .order-row > span { flex: 1; text-transform: capitalize; }
+    .order-row button { padding: 4px 10px; }
+    .palette-row button { margin-left: auto; }
+    .preview-area { min-width: 0; }
+    .preview-area > section { position: sticky; top: 18px; }
+    .preview-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+    .preview-toolbar label { display: grid; gap: 5px; font-size: .82rem; color: #d3e2ef; }
+    .screens { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; margin-top: 18px; }
+    figure { margin: 0; text-align: center; }
+    figcaption { margin-top: 7px; font-size: .87rem; color: #a9bfd1; }
+    .screen { display: block; width: 240px; max-width: 100%; height: auto; border: 1px solid #3e586c; border-radius: 5px; background: #0a1220; image-rendering: auto; }
+    #feedback { min-height: 25px; padding: 6px 0; color: #4fd1c5; font-size: .88rem; }
+    #feedback.error { color: #ff8484; }
+    .hidden { display: none; }
+    .tiny { font-size: .78rem; }
+    @media (max-width: 850px) {
+      main { grid-template-columns: 1fr; }
+      .options { max-height: none; overflow: visible; }
+      .preview-area > section { position: static; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><h1>OpeniPod Theme Studio</h1><span class="muted">Offline editor · rendered by the OpeniPod player</span></div>
+    <button id="reset">Start from default</button>
+    <button id="import">Import JSON</button>
+    <button class="primary" id="download">Download theme JSON</button>
+    <input id="file" type="file" accept=".json,application/json" class="hidden" aria-label="Import a theme JSON file">
+  </header>
+  <main>
+    <div class="options">
+      <section><h2>Theme</h2><div id="identity" class="fields"></div></section>
+      <section><h2>Colors</h2><div id="colors" class="fields"></div></section>
+      <section><h2>Typography and layout</h2><div id="layout" class="fields"></div></section>
+      <section><h2>Now Playing: artwork</h2><div id="artwork" class="fields"></div></section>
+      <section><h2>Now Playing: visibility and motion</h2><div id="features" class="fields"></div></section>
+      <section><h2>Vinyl colors</h2><p class="muted">Leave the palette empty to use a fixed color. With a palette, each track receives a stable color.</p><div id="vinyl" class="fields"></div><div id="palette"></div><button id="add-color">Add palette color</button></section>
+      <section><h2>Now Playing: block order</h2><p class="muted">Move each block up or down. Artwork, track details, status, seek, progress, and transport can be repositioned.</p><div id="order"></div></section>
+    </div>
+    <div class="preview-area"><section>
+      <h2>Live preview</h2>
+      <div class="preview-toolbar">
+        <label>Window height <select id="height"><option value="320">320 px</option><option value="400">400 px</option><option value="480">480 px</option><option value="640">640 px</option></select></label>
+        <label>Playback <select id="status"><option value="playing">Playing</option><option value="paused">Paused</option></select></label>
+        <label>Sample track <select id="track"><option value="0">Aurora</option><option value="1" selected>Afterglow in the City</option><option value="2">In Motion</option></select></label>
+        <label>Preview position <span id="time-label">00:45</span><input id="position" type="range" min="0" max="180" value="45"></label>
+      </div>
+      <div id="feedback" role="status" aria-live="polite">Loading default theme...</div>
+      <div class="screens">
+        <figure><img id="tracks-img" class="screen" width="240" height="320" alt="Tracks screen preview"><figcaption>Tracks</figcaption></figure>
+        <figure><img id="playing-img" class="screen" width="240" height="320" alt="Now Playing screen preview"><figcaption>Now Playing</figcaption></figure>
+      </div>
+      <p class="muted tiny">Preview uses the actual OpeniPod renderer with sample tracks. Play and pause control the vinyl motion. The editor runs only on your computer.</p>
+    </section></div>
+  </main>
+  <script>
+  'use strict';
+  let theme = null;
+  let previewTimer = null;
+  let positionMs = 45000;
+  const pending = { tracks: null, playing: null };
+  const version = { tracks: 0, playing: 0 };
+  const imageURL = { tracks: null, playing: null };
+  const el = (id) => document.getElementById(id);
+  const labels = (key) => key.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const byPath = (path) => path.split('.').reduce((value, part) => value[part], theme);
+  const setPath = (path, value) => {
+    const parts = path.split('.');
+    const parent = parts.slice(0, -1).reduce((value, part) => value[part], theme);
+    parent[parts.at(-1)] = value;
+    schedulePreview();
+  };
+  const showFeedback = (message, error = false) => {
+    el('feedback').textContent = message;
+    el('feedback').classList.toggle('error', error);
+  };
+  const fields = {
+    identity: [ { path:'name', label:'Theme name', type:'text', wide:true } ],
+    colors: [
+      'background', 'panel', 'selected', 'text', 'muted', 'accent', 'error', 'error_panel', 'progress', 'paused'
+    ].map((key) => ({ path:`colors.${key}`, label:labels(key), type:'color' })),
+    layout: [
+      {path:'body_size',label:'Body font size',min:11,max:16},
+      {path:'small_size',label:'Small font size',min:8,max:11},
+      {path:'title_size',label:'Title font size',min:15,max:20},
+      {path:'margin',label:'Margin',min:8,max:24},
+      {path:'track_row_height',label:'Track row height',min:32,max:48},
+      {path:'track_gap',label:'Track row gap',min:2,max:8},
+    ],
+    artwork: [
+      {path:'now_playing.artwork',label:'Artwork style',type:'select',choices:['none','cover','vinyl']},
+      {path:'now_playing.artwork_align',label:'Artwork alignment',type:'select',choices:['left','center','right']},
+      {path:'now_playing.artwork_size',label:'Artwork size',min:36,max:96},
+      {path:'now_playing.metadata_height',label:'Track details height',min:32,max:44},
+      {path:'now_playing.transport_height',label:'Playback buttons height',min:26,max:40},
+      {path:'now_playing.seek_height',label:'Seek buttons height',min:22,max:32},
+      {path:'now_playing.progress_height',label:'Progress bar height',min:6,max:14},
+      {path:'now_playing.block_gap',label:'Gap between blocks',min:0,max:6},
+    ],
+    features: [
+      {path:'now_playing.show_artist',label:'Show artist',type:'checkbox'},
+      {path:'now_playing.show_modes',label:'Show repeat/shuffle modes',type:'checkbox'},
+      {path:'now_playing.show_needle',label:'Show vinyl needle',type:'checkbox'},
+      {path:'now_playing.animate',label:'Animate vinyl',type:'checkbox'},
+    ],
+    vinyl: [{path:'now_playing.vinyl_color',label:'Fixed vinyl color',type:'color',wide:true}],
+  };
+  function makeField(def) {
+    const label = document.createElement('label');
+    label.className = 'field' + (def.wide ? ' wide' : '') + (def.type === 'checkbox' ? ' toggle' : '');
+    label.append(document.createTextNode(def.label));
+    const control = document.createElement(def.type === 'select' ? 'select' : 'input');
+    if (def.type !== 'select') control.type = def.type || 'number';
+    if (def.min !== undefined) control.min = def.min;
+    if (def.max !== undefined) control.max = def.max;
+    if (def.type === 'select') {
+      for (const choice of def.choices) {
+        const option = document.createElement('option');
+        option.value = choice;
+        option.textContent = labels(choice);
+        control.append(option);
+      }
+    }
+    const value = byPath(def.path);
+    if (def.type === 'checkbox') control.checked = value;
+    else control.value = value;
+    control.addEventListener(def.type === 'text' ? 'change' : 'input', () => {
+      let value = def.type === 'checkbox' ? control.checked : control.value;
+      if (def.type === undefined) {
+        if (value === '') return;
+        value = Number(value);
+      }
+      setPath(def.path, value);
+    });
+    label.append(control);
+    return label;
+  }
+  function buildPalette() {
+    const container = el('palette');
+    container.replaceChildren();
+    theme.now_playing.vinyl_palette.forEach((value, index) => {
+      const row = document.createElement('div');
+      row.className = 'palette-row';
+      const caption = document.createElement('span');
+      caption.textContent = `Color ${index + 1}`;
+      const color = document.createElement('input');
+      color.type = 'color'; color.value = value;
+      color.setAttribute('aria-label', `Palette color ${index + 1}`);
+      color.addEventListener('input', () => {
+        theme.now_playing.vinyl_palette[index] = color.value;
+        schedulePreview();
+      });
+      const remove = document.createElement('button');
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => {
+        theme.now_playing.vinyl_palette.splice(index, 1);
+        buildPalette(); schedulePreview();
+      });
+      row.append(caption, color, remove);
+      container.append(row);
+    });
+    el('add-color').disabled = theme.now_playing.vinyl_palette.length >= 8;
+  }
+  function buildOrder() {
+    const container = el('order');
+    container.replaceChildren();
+    theme.now_playing.order.forEach((name, index) => {
+      const row = document.createElement('div'); row.className = 'order-row';
+      const caption = document.createElement('span'); caption.textContent = labels(name);
+      row.append(caption);
+      for (const move of [-1, 1]) {
+        const button = document.createElement('button');
+        button.textContent = move < 0 ? '↑' : '↓';
+        button.title = (move < 0 ? 'Move up: ' : 'Move down: ') + name;
+        button.setAttribute('aria-label', button.title);
+        button.disabled = index + move < 0 || index + move >= theme.now_playing.order.length;
+        button.addEventListener('click', () => {
+          const to = index + move;
+          [theme.now_playing.order[index], theme.now_playing.order[to]] =
+            [theme.now_playing.order[to], theme.now_playing.order[index]];
+          buildOrder(); schedulePreview();
+        });
+        row.append(button);
+      }
+      container.append(row);
+    });
+  }
+  function buildFields() {
+    for (const [section, definitions] of Object.entries(fields)) {
+      el(section).replaceChildren(...definitions.map(makeField));
+    }
+    buildPalette(); buildOrder();
+  }
+  function previewQuery(screen) {
+    const params = new URLSearchParams({
+      screen,
+      status: el('status').value,
+      height: el('height').value,
+      track: el('track').value,
+      position_ms: String(Math.floor(positionMs)),
+    });
+    return `/preview?${params}`;
+  }
+  async function renderScreen(screen, snapshot, animated = false) {
+    if (animated && pending[screen]) return;
+    const sequence = ++version[screen];
+    if (pending[screen]) pending[screen].abort();
+    const controller = new AbortController();
+    pending[screen] = controller;
+    try {
+      const result = await fetch(previewQuery(screen), {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:snapshot, signal:controller.signal,
+      });
+      if (!result.ok) throw new Error(await result.text());
+      const blob = await result.blob();
+      if (sequence !== version[screen]) return;
+      const url = URL.createObjectURL(blob);
+      const img = el(screen === 'tracks' ? 'tracks-img' : 'playing-img');
+      const old = imageURL[screen]; imageURL[screen] = url;
+      img.src = url;
+      img.height = Number(el('height').value);
+      if (old) URL.revokeObjectURL(old);
+      showFeedback('Preview is up to date.');
+    } catch (error) {
+      if (error.name !== 'AbortError' && sequence === version[screen]) {
+        showFeedback(error.message.trim(), true);
+      }
+    } finally {
+      if (pending[screen] === controller) pending[screen] = null;
+    }
+  }
+  function drawAll() {
+    if (!theme) return;
+    const snapshot = JSON.stringify(theme);
+    void renderScreen('tracks', snapshot);
+    void renderScreen('playing', snapshot);
+  }
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(drawAll, 140);
+  }
+  async function validateTheme(candidate) {
+    const result = await fetch('/validate', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(candidate),
+    });
+    if (!result.ok) throw new Error((await result.text()).trim());
+    return result.json();
+  }
+  el('reset').addEventListener('click', async () => {
+    try {
+      const result = await fetch('/default');
+      if (!result.ok) throw new Error('Could not load default theme');
+      theme = await result.json();
+      buildFields(); schedulePreview();
+    } catch (error) { showFeedback(error.message, true); }
+  });
+  el('import').addEventListener('click', () => el('file').click());
+  el('file').addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 65536) throw new Error('Theme exceeds 64 KiB');
+      const contents = await file.text();
+      const result = await fetch('/validate', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:contents,
+      });
+      if (!result.ok) throw new Error((await result.text()).trim());
+      theme = await result.json();
+      buildFields(); schedulePreview();
+    } catch (error) { showFeedback(`Import failed: ${error.message}`, true); }
+    event.target.value = '';
+  });
+  el('download').addEventListener('click', async () => {
+    try {
+      const normalized = await validateTheme(theme);
+      const json = JSON.stringify(normalized, null, 2) + '\n';
+      const blob = new Blob([json], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const slug = normalized.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+      link.download = (slug || 'my-theme') + '.json'; link.href = url;
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showFeedback('Theme JSON downloaded. Copy it to the phone’s Themes folder.');
+    } catch (error) { showFeedback(`Cannot export: ${error.message}`, true); }
+  });
+  el('add-color').addEventListener('click', () => {
+    if (theme.now_playing.vinyl_palette.length < 8) {
+      theme.now_playing.vinyl_palette.push('#4fd1c5');
+      buildPalette(); schedulePreview();
+    }
+  });
+  for (const id of ['height', 'status', 'track']) {
+    el(id).addEventListener('change', schedulePreview);
+  }
+  function updateTime() {
+    const total = Math.floor(positionMs / 1000);
+    el('time-label').textContent = `${String(Math.floor(total / 60)).padStart(2,'0')}:${String(total % 60).padStart(2,'0')}`;
+    el('position').value = String(total);
+  }
+  el('position').addEventListener('input', (event) => {
+    positionMs = Number(event.target.value) * 1000;
+    updateTime(); schedulePreview();
+  });
+  // When animated vinyl is enabled, position advances at 4 Hz in the same
+  // renderer used by the app. Skip a frame when an earlier PNG is pending.
+  setInterval(() => {
+    if (!theme || theme.now_playing.artwork !== 'vinyl' || !theme.now_playing.animate ||
+        el('status').value !== 'playing') return;
+    positionMs = (positionMs + 250) % (180001);
+    updateTime();
+    if (!pending.playing) void renderScreen('playing', JSON.stringify(theme), true);
+  }, 250);
+  el('reset').click();
+  </script>
+</body>
+</html>

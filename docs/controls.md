@@ -56,6 +56,13 @@ Repeat One applies to automatic completion, not manual Next/Previous. Manual
 navigation wraps in the current library/shuffled order. See
 [repeat and shuffle](repeat-shuffle.md) for the full behavior.
 
+## Themes
+
+Activate the Themes row in Settings to reload the JSON catalog and cycle
+through installed themes and Default. The selection is saved. The layout
+can move playback controls; their touch targets follow the visible buttons.
+See the [local editor and installation guide](themes.md).
+
 ## Status shade
 
 Swipe down from the top edge or tap the status bar to open quick controls.

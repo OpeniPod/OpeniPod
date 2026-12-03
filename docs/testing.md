@@ -169,3 +169,10 @@ local MP3 to check each of these on the phone:
   playback resumes or continues as expected.
 - Confirm one recovery path without a keyboard connected to the phone. Stop
   the session over USB SSH or return to lk2nd using the hardware buttons.
+
+## Theme acceptance
+
+Tests cover malformed and oversized JSON, catalog filtering and order,
+selection and restart, fallback, artwork decoding, scaled pixels, and
+shared layout/hit regions with error panels. For QEMU and the phone use
+the two-design [theme acceptance checklist](themes.md#acceptance).

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
+	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
 // Event is closed to this package so adapters can send only known application events.
@@ -62,6 +63,11 @@ type AudioOutputRestored struct{}
 
 type LibraryLoaded struct{ Tracks []music.Track }
 type LibraryLoadFailed struct{ Err error }
+type ThemesLoaded struct {
+	Entries []theme.Entry
+	Cycle   bool
+}
+
 type SettingsLoaded struct{ Settings SettingsState }
 
 func (Scroll) isEvent()                  {}
@@ -88,4 +94,5 @@ func (AudioOutputLost) isEvent()         {}
 func (AudioOutputRestored) isEvent()     {}
 func (LibraryLoaded) isEvent()           {}
 func (LibraryLoadFailed) isEvent()       {}
+func (ThemesLoaded) isEvent()            {}
 func (SettingsLoaded) isEvent()          {}

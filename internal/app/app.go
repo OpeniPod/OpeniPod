@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"log/slog"
 	"math/rand/v2"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
+	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
 type Player interface {
@@ -29,6 +31,9 @@ type Library interface {
 	Load(context.Context) ([]music.Track, error)
 	Refresh(context.Context) ([]music.Track, error)
 }
+
+// ErrInvalidSettings distinguishes malformed content from I/O failures.
+var ErrInvalidSettings = errors.New("invalid settings")
 
 type Storage interface {
 	LoadSettings(context.Context) (SettingsState, error)
@@ -64,6 +69,10 @@ type App struct {
 	systemVolume        func(context.Context, int) error
 	refreshResults      chan Event
 	refreshWorker       sync.WaitGroup
+	loadThemes          func() ([]theme.Entry, error)
+	loadArtwork         func(context.Context, music.Track) image.Image
+	artworkTrack        music.TrackID
+	artworkLoaded       bool
 }
 
 type Option func(*App)
@@ -88,6 +97,14 @@ func WithBacklight(backlight Backlight) Option {
 
 func WithSystemVolume(change func(context.Context, int) error) Option {
 	return func(a *App) { a.systemVolume = change }
+}
+
+func WithArtworkLoader(load func(context.Context, music.Track) image.Image) Option {
+	return func(a *App) { a.loadArtwork = load }
+}
+
+func WithThemeLoader(load func() ([]theme.Entry, error)) Option {
+	return func(a *App) { a.loadThemes = load; a.state.ThemesEnabled = load != nil }
 }
 
 func New(player Player, library Library, storage Storage, input Input, ui Renderer, options ...Option) *App {
@@ -155,7 +172,11 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 			stopReason = "cancelled"
 			return nil
 		}
-		return failed("storage", "load_settings", err)
+		if !errors.Is(err, ErrInvalidSettings) {
+			return failed("storage", "load_settings", err)
+		}
+		a.logger.Warn("invalid settings; using defaults", "component", "storage", "operation", "load_settings", "error", err)
+		settings = DefaultSettings()
 	}
 	a.logger.Debug("settings loaded", "component", "storage", "operation", "load_settings", "volume", settings.Volume)
 	if err := a.apply(runCtx, SettingsLoaded{Settings: settings}); err != nil {
@@ -174,6 +195,11 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		defer flushCancel()
 		runErr = errors.Join(runErr, a.flushSettings(flushCtx))
 	}()
+	if a.loadThemes != nil {
+		if err := a.reloadThemes(runCtx, false); err != nil {
+			return err
+		}
+	}
 	if err := a.player.SetVolume(runCtx, a.state.Settings.Volume); err != nil {
 		if runCtx.Err() != nil {
 			stopReason = "cancelled"
@@ -313,6 +339,7 @@ func (a *App) apply(ctx context.Context, event Event) error {
 	if ctx.Err() != nil {
 		return nil
 	}
+	a.updateArtwork(ctx)
 	return a.render()
 }
 
@@ -393,6 +420,8 @@ func (a *App) execute(ctx context.Context, command command) error {
 			a.settingsTimer.Reset(500 * time.Millisecond)
 			a.settingsSavePending = true
 		}
+	case cycleTheme:
+		return a.reloadThemes(ctx, true)
 	case refreshLibrary:
 		a.logger.Debug("refreshing library", "component", "library", "operation", "refresh")
 		a.refreshWorker.Add(1)
@@ -418,6 +447,35 @@ func (a *App) execute(ctx context.Context, command command) error {
 // restoreLastTrack runs once, after loading settings and the saved library.
 // The adapter confirms the decoder's actual duration and position without
 // starting playback. A stale index or unreadable track is recoverable.
+// Load at most once per track while a cover theme is active; UI never reads files.
+func (a *App) updateArtwork(ctx context.Context) {
+	t := a.state.SelectedTheme()
+	if t == nil || t.NowPlaying.Artwork != "cover" || !a.state.Player.HasTrack || a.loadArtwork == nil {
+		a.state.Artwork = nil
+		a.artworkLoaded = false
+		return
+	}
+	track := a.state.Player.Track
+	if a.artworkLoaded && a.artworkTrack == track.ID {
+		return
+	}
+	a.state.Artwork = a.loadArtwork(ctx, track)
+	a.artworkTrack = track.ID
+	a.artworkLoaded = true
+}
+
+func (a *App) reloadThemes(ctx context.Context, cycle bool) error {
+	if a.loadThemes == nil {
+		return nil
+	}
+	entries, err := a.loadThemes()
+	if err != nil {
+		a.logger.Warn("load themes failed", "component", "theme", "error", err)
+		entries = nil
+	}
+	return a.update(ctx, ThemesLoaded{Entries: entries, Cycle: cycle})
+}
+
 func (a *App) restoreLastTrack(ctx context.Context) error {
 	settings := a.state.Settings
 	if settings.LastTrackID == "" {

@@ -6,8 +6,6 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/music"
 )
 
-const settingsMenuItemCount = SettingsShuffle + 1
-
 type command interface{ isCommand() }
 
 type playTrack struct{ track music.Track }
@@ -19,6 +17,7 @@ type setBrightness struct{ percent int }
 type setEqualizer struct{ preset EqualizerPreset }
 type saveSettings struct{}
 type refreshLibrary struct{}
+type cycleTheme struct{}
 
 func (playTrack) isCommand()      {}
 func (pausePlayback) isCommand()  {}
@@ -28,6 +27,7 @@ func (setVolume) isCommand()      {}
 func (setBrightness) isCommand()  {}
 func (setEqualizer) isCommand()   {}
 func (saveSettings) isCommand()   {}
+func (cycleTheme) isCommand()     {}
 func (refreshLibrary) isCommand() {}
 
 // Reduce computes a state transition and its side effects without performing I/O.
@@ -48,7 +48,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		case ScreenTracks:
 			state.Navigation.TrackIndex = clamp(state.Navigation.TrackIndex+e.Delta, 0, max(0, len(state.Library.Tracks)-1))
 		case ScreenSettings:
-			state.Navigation.SettingsIndex = clamp(state.Navigation.SettingsIndex+e.Delta, 0, settingsMenuItemCount-1)
+			state.Navigation.SettingsIndex = clamp(state.Navigation.SettingsIndex+e.Delta, 0, state.SettingsItemCount()-1)
 		}
 	case ItemActivated:
 		if e.Screen != state.Screen {
@@ -71,7 +71,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			state.Navigation.TrackIndex = e.Index
 			valid = true
 		case ScreenSettings:
-			if e.Index < 0 || e.Index >= settingsMenuItemCount {
+			if e.Index < 0 || e.Index >= state.SettingsItemCount() {
 				break
 			}
 			state.Navigation.SettingsIndex = e.Index
@@ -122,6 +122,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				return Reduce(state, RepeatChanged{Mode: nextRepeat(state.Settings.Repeat)})
 			case SettingsShuffle:
 				return Reduce(state, ShuffleChanged{Enabled: !state.Settings.Shuffle})
+			case SettingsThemes:
+				if state.ThemesEnabled {
+					return state, []command{cycleTheme{}}
+				}
 			}
 		case ScreenTracks:
 			if len(state.Library.Tracks) > 0 {
@@ -174,6 +178,26 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		if e.Enabled != state.Settings.Shuffle {
 			state.Settings.Shuffle = e.Enabled
 			state = rebuildOrder(state, currentTrackID(state), "")
+			return state, []command{saveSettings{}}
+		}
+	case ThemesLoaded:
+		state.Themes = append(state.Themes[:0:0], e.Entries...)
+		previous := state.Settings.ThemeID
+		index := -1
+		for i, entry := range state.Themes {
+			if entry.ID == previous {
+				index = i
+				break
+			}
+		}
+		if e.Cycle {
+			index++
+		}
+		state.Settings.ThemeID = ""
+		if index >= 0 && index < len(state.Themes) {
+			state.Settings.ThemeID = state.Themes[index].ID
+		}
+		if state.Settings.ThemeID != previous {
 			return state, []command{saveSettings{}}
 		}
 	case SettingsLoaded:

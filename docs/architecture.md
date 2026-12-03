@@ -237,3 +237,15 @@ It publishes updated values through the normal render snapshot when a
 reading changes. Missing battery data does not affect playback or startup.
 The window maps top-bar and shade gestures to typed events. The shade owns
 pointer interaction while it is open.
+
+## Themes
+
+The pure `internal/theme` package validates versioned JSON and loads a sorted
+catalog. The composition root supplies the catalog loader to App. The App
+event loop owns the selected ID and publishes immutable theme snapshots;
+Storage persists only the ID. The UI derives rendering and hit regions from
+the same logical layout and rasterizes text at the backend's pixel scale.
+Embedded JPEG/PNG cover art is decoded and bounded by the library adapter
+when App selects a new track in a cover theme. UI reads no audio files.
+The loopback-only browser editor calls the same renderer with sample state
+and never receives filesystem paths from the browser.

@@ -11,6 +11,13 @@ The current Go app provides a graphical window, a local music library,
 MP3 and FLAC playback, and persistent volume, equalizer, repeat and shuffle
 settings. Use the keyboard to develop and test on a laptop or in QEMU.
 
+## Customize the design
+
+Run `go run ./cmd/theme-editor` and open <http://127.0.0.1:8765/>.
+Create or import a JSON theme, copy it to `~/Themes`, and select it in
+Settings → Themes. See the [theme guide](docs/themes.md) for USB transfer,
+preview and validation.
+
 ## Build and run
 
 Go 1.23 or newer is required. On Linux, building requires a C compiler, `pkg-config`, and ALSA development headers. Install the dependencies for your distribution:
