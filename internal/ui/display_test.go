@@ -662,3 +662,37 @@ func TestLibraryRefreshStatusVisibleAcrossScreens(t *testing.T) {
 		}
 	}
 }
+
+func TestContinueListeningRowAndHitArea(t *testing.T) {
+	display := newTestDisplay(t)
+	track := music.Track{ID: "saved", Title: "A very long saved track title to check clipping", Duration: time.Minute}
+	state, _ := app.Reduce(app.AppState{Library: app.LibraryState{Tracks: []music.Track{track}}}, app.PlaybackRestored{Track: track, Position: 15 * time.Second})
+	for _, size := range []image.Point{image.Pt(ScreenWidth, ScreenHeight), image.Pt(ScreenWidth, 427), image.Pt(569, ScreenHeight)} {
+		layout := layoutForSize(state, size.Y)
+		if len(layout.homeRows) != 4 {
+			t.Fatalf("home rows = %d, want four", len(layout.homeRows))
+		}
+		row := layout.homeRows[app.HomeContinueListening].Bounds
+		if row.Min.Y < layout.homeRows[2].Bounds.Max.Y || row.Max.Y > layout.contentBottom-20 {
+			t.Fatalf("continue row overlaps another row or track count: %v", row)
+		}
+		want := row.Add(image.Pt((size.X-ScreenWidth)/2, 0))
+		event := app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeContinueListening, TrackID: track.ID}
+		found := false
+		for _, control := range ControlsForSize(state, size) {
+			if control.Event == event {
+				found = control.Bounds == want
+			}
+		}
+		if !found {
+			t.Fatalf("no matching continue hit area for %v", size)
+		}
+		if img := display.RenderSize(state, size); img.Bounds().Size() != size {
+			t.Fatalf("wrong rendered size %v", img.Bounds())
+		}
+		stateWithoutTrack, _ := app.Reduce(state, app.LibraryLoaded{})
+		if hasControlEvent(ControlsForSize(stateWithoutTrack, size), event) || len(layoutForSize(stateWithoutTrack, size.Y).homeRows) != 3 {
+			t.Fatal("continue visible for missing track")
+		}
+	}
+}

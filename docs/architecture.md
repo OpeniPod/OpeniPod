@@ -190,7 +190,10 @@ restarting that timer on each event. Settings controls retain the 500 ms
 debounce. After library load, App looks up the saved ID and asks Player to
 prepare the decoder at a clamped position in the paused state. The adapter
 returns the actual decoded track and position without starting playback.
-An unavailable track clears the saved record and reports a recoverable error;
+Home selects Continue listening after successful restoration. The reducer
+and UI share its availability predicate: a paused, confirmed saved track
+still present in the library. One activation resumes the prepared decoder
+and opens Now Playing. An unavailable track clears the saved record and reports a recoverable error;
 a subsequent user selection can play normally.
 
 `Filesystem` implements the same Library interface and is selected by

@@ -376,3 +376,32 @@ func TestStaleProgressDoesNotOverwriteSavedTrack(t *testing.T) {
 		t.Fatalf("completed track should restore from its start: %+v", state.Settings)
 	}
 }
+
+func TestContinueListeningHomeAction(t *testing.T) {
+	track := music.Track{ID: "saved", Duration: time.Minute}
+	state, _ := Reduce(AppState{Library: LibraryState{Tracks: []music.Track{track}}}, PlaybackRestored{Track: track, Position: 15 * time.Second})
+	if state.Screen != ScreenHome || state.Navigation.HomeIndex != HomeContinueListening || !state.CanContinueListening() {
+		t.Fatalf("restore did not select Continue listening: %+v", state)
+	}
+	for _, event := range []Event{SelectPressed{}, ItemActivated{Screen: ScreenHome, Index: HomeContinueListening, TrackID: track.ID}} {
+		got, commands := Reduce(state, event)
+		if got.Screen != ScreenNowPlaying || got.Player.Position != state.Player.Position || len(commands) != 1 {
+			t.Fatalf("continue: state=%+v commands=%+v", got, commands)
+		}
+		if _, ok := commands[0].(resumePlayback); !ok {
+			t.Fatalf("continue should resume existing decoder, got %T", commands[0])
+		}
+	}
+	removed, _ := Reduce(state, LibraryLoaded{})
+	if removed.CanContinueListening() || removed.HomeItemCount() != 3 || removed.Navigation.HomeIndex > 2 {
+		t.Fatalf("removed track still offered: %+v", removed)
+	}
+	got, commands := Reduce(removed, ItemActivated{Screen: ScreenHome, Index: HomeContinueListening, TrackID: track.ID})
+	if got.Screen != ScreenHome || len(commands) != 0 {
+		t.Fatalf("stale click resumed removed track: %+v %v", got, commands)
+	}
+	got, commands = Reduce(state, ItemActivated{Screen: ScreenHome, Index: HomeContinueListening, TrackID: "other"})
+	if got.Screen != ScreenHome || len(commands) != 0 {
+		t.Fatalf("stale click resumed wrong track: %+v %v", got, commands)
+	}
+}

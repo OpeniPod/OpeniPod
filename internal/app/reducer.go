@@ -44,7 +44,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 	case Scroll:
 		switch state.Screen {
 		case ScreenHome:
-			state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex+e.Delta, 0, 2)
+			state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex+e.Delta, 0, state.HomeItemCount()-1)
 		case ScreenTracks:
 			state.Navigation.TrackIndex = clamp(state.Navigation.TrackIndex+e.Delta, 0, max(0, len(state.Library.Tracks)-1))
 		case ScreenSettings:
@@ -57,7 +57,8 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		valid := false
 		switch state.Screen {
 		case ScreenHome:
-			if e.Index < 0 || e.Index > 2 {
+			if e.Index < 0 || e.Index >= state.HomeItemCount() ||
+				(e.Index == HomeContinueListening && e.TrackID != state.Player.Track.ID) {
 				break
 			}
 			state.Navigation.HomeIndex = e.Index
@@ -90,6 +91,11 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				state.Screen = ScreenNowPlaying
 			case 2:
 				state.Screen = ScreenSettings
+			case HomeContinueListening:
+				if state.CanContinueListening() {
+					state.Screen = ScreenNowPlaying
+					return state, []command{resumePlayback{}}
+				}
 			}
 		case ScreenSettings:
 			switch state.Navigation.SettingsIndex {
@@ -132,6 +138,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			break
 		}
 		state.Screen = ScreenHome
+		state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex, 0, state.HomeItemCount()-1)
 	case PlayPausePressed:
 		switch state.Player.Status {
 		case StatusPlaying:
@@ -222,7 +229,8 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		state.Player.Position = max(0, e.Position)
 		state.Settings.LastTrackID = e.Track.ID
 		state.Settings.LastPosition = state.Player.Position
-		state.Screen = ScreenNowPlaying
+		state.Screen = ScreenHome
+		state.Navigation.HomeIndex = HomeContinueListening
 		if index := trackIndex(state.Library.Tracks, e.Track.ID); index >= 0 {
 			state.Navigation.TrackIndex = index
 		}
@@ -269,6 +277,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 	case AudioOutputRestored:
 		state.Player.OutputError = ""
 	}
+	state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex, 0, state.HomeItemCount()-1)
 	return state, nil
 }
 

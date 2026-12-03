@@ -169,7 +169,11 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 		volumeBottom:    volumeBottom,
 	}
 	homeStep := min(62, 39+max(0, height-ScreenHeight)/2)
-	for i := 0; i < 3; i++ {
+	homeCount := state.HomeItemCount()
+	if homeCount > 3 {
+		homeStep = min(homeStep, (contentBottom-20-57-34)/(homeCount-1))
+	}
+	for i := 0; i < homeCount; i++ {
 		y := 57 + i*homeStep
 		layout.homeRows = append(layout.homeRows, itemRegion{
 			Bounds: image.Rect(margin, y, contentRight, y+34), Index: i,
@@ -239,6 +243,8 @@ func controlsForSize(state app.AppState, size image.Point, showStatusBar bool) [
 			event := app.ItemActivated{Screen: screen, Index: row.Index}
 			if screen == app.ScreenTracks {
 				event.TrackID = state.Library.Tracks[row.Index].ID
+			} else if screen == app.ScreenHome && row.Index == app.HomeContinueListening {
+				event.TrackID = state.Player.Track.ID
 			}
 			controls = append(controls, Control{
 				Bounds: row.Bounds.Add(image.Pt(contentOffset, 0)),
@@ -457,10 +463,19 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 }
 
 func (d *Display) renderHome(img *image.RGBA, state app.AppState, layout screenLayout) {
-	for i, label := range []string{"Tracks", "Now Playing", "Settings"} {
-		row := layout.homeRows[i].Bounds
-		d.drawClickableRow(img, row, i == clamp(state.Navigation.HomeIndex, 0, 2))
-		d.drawText(img, d.bodyFace, label, row.Min.X+12, row.Min.Y+23, colorText)
+	labels := []string{"Tracks", "Now Playing", "Settings", "Continue listening"}
+	for _, region := range layout.homeRows {
+		i, row := region.Index, region.Bounds
+		d.drawClickableRow(img, row, i == clamp(state.Navigation.HomeIndex, 0, len(layout.homeRows)-1))
+		if i == app.HomeContinueListening {
+			d.drawText(img, d.bodyFace, labels[i], row.Min.X+12, row.Min.Y+15, colorText)
+			position := displayClock(state.Player.Position)
+			titleWidth := row.Dx() - 24 - measure(d.smallFace, position) - 8
+			d.drawText(img, d.smallFace, d.truncate(state.Player.Track.Title, titleWidth, d.smallFace), row.Min.X+12, row.Min.Y+28, colorMuted)
+			d.drawText(img, d.smallFace, position, row.Max.X-12-measure(d.smallFace, position), row.Min.Y+28, colorMuted)
+		} else {
+			d.drawText(img, d.bodyFace, labels[i], row.Min.X+12, row.Min.Y+23, colorText)
+		}
 	}
 	count := len(state.Library.Tracks)
 	label := "tracks"

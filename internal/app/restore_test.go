@@ -72,17 +72,17 @@ func TestLastTrackAndPositionPersistAcrossRestarts(t *testing.T) {
 		t.Fatalf("restored player = %+v", restoredPlayer)
 	}
 	s := view.states[len(view.states)-1]
-	if s.Screen != app.ScreenNowPlaying || !s.Player.HasTrack || s.Player.Status != app.StatusPaused || s.Player.Position != position {
+	if s.Screen != app.ScreenHome || s.Navigation.HomeIndex != app.HomeContinueListening || !s.CanContinueListening() || !s.Player.HasTrack || s.Player.Status != app.StatusPaused || s.Player.Position != position {
 		t.Fatalf("restored state = %+v", s)
 	}
 
 	// A user action, not startup, resumes at the restored position.
 	resumedPlayer := player.NewFake()
 	resumedView := &recordingUI{}
-	if err := app.New(resumedPlayer, lib, store, eventInput{events: []app.Event{app.PlayPausePressed{}}}, resumedView).Run(ctx); err != nil {
+	if err := app.New(resumedPlayer, lib, store, eventInput{events: []app.Event{app.SelectPressed{}}}, resumedView).Run(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !resumedPlayer.Playing || resumedPlayer.Position != position {
+	if !resumedPlayer.Playing || resumedPlayer.Position != position || resumedView.states[len(resumedView.states)-1].Screen != app.ScreenNowPlaying {
 		t.Fatalf("resumed player = %+v", resumedPlayer)
 	}
 }
@@ -119,7 +119,7 @@ func TestMissingSavedTrackDoesNotPreventPlayback(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := view.states[len(view.states)-1]
-			if s.Screen != app.ScreenHome || s.Player.HasTrack || s.Error == "" || s.Settings.LastTrackID != "" || s.Settings.LastPosition != 0 {
+			if s.Screen != app.ScreenHome || s.CanContinueListening() || s.Player.HasTrack || s.Error == "" || s.Settings.LastTrackID != "" || s.Settings.LastPosition != 0 {
 				t.Fatalf("invalid restore state = %+v", s)
 			}
 			saved, err := store.LoadSettings(ctx)

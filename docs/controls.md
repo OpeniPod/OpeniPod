@@ -2,6 +2,11 @@
 
 ## On-screen controls
 
+Home shows **Continue listening** when the saved track has been restored in
+pause. It is selected at startup; Enter or one tap resumes playback at the
+saved position and opens Now Playing. The row disappears when no paused,
+available saved track exists.
+
 Click a menu item to open it or a track to play it. In **Tracks**, **UP** and
 **DOWN** move between pages of tracks; the number of rows depends on the
 window height. **BACK** returns to Home.

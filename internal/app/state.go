@@ -24,6 +24,23 @@ const (
 	StatusPaused
 )
 
+const HomeContinueListening = 3
+
+// CanContinueListening requires a successfully prepared, paused decoder whose
+// track is still present in the library.
+func (s AppState) CanContinueListening() bool {
+	return s.Player.HasTrack && s.Player.Status == StatusPaused &&
+		s.Settings.LastTrackID != "" && s.Player.Track.ID == s.Settings.LastTrackID &&
+		trackIndex(s.Library.Tracks, s.Player.Track.ID) >= 0
+}
+
+func (s AppState) HomeItemCount() int {
+	if s.CanContinueListening() {
+		return HomeContinueListening + 1
+	}
+	return HomeContinueListening
+}
+
 type NavigationState struct {
 	HomeIndex     int
 	TrackIndex    int
