@@ -35,13 +35,14 @@ go run ./cmd/player
 ```
 
 `make run` starts the same graphical player. `--platform desktop` is the
-default and only supported platform; an unsupported value produces an error.
-On Linux, run from an X11 desktop session or a Wayland session with XWayland.
-On macOS, the app opens a separate native window. The terminal does not show
-the UI or print routine startup output; it remains occupied until the window
-is closed or `q` is pressed. The initial size is 480×640; `--scale` accepts
-1..4 and defaults to 2. Resizing keeps the 240×320 display's aspect ratio and
-adds black borders when needed.
+default; it uses X11 or XWayland on Linux and a native window on macOS.
+On Linux ARM64 and x86-64, use `--platform wayland` for native Wayland
+output with GTK 3 installed at runtime. See the [Nura guide](docs/phone.md)
+for native Phosh sessions.
+The terminal remains occupied until the window is closed or `q` is pressed.
+The initial size is 480×640; `--scale` accepts 1..4 and defaults to 2.
+The layout adapts to the window size; native Wayland renders at the scale
+reported by GTK.
 
 To load music from a directory and its subdirectories, or to set the initial
 window scale:

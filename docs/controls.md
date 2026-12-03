@@ -3,7 +3,8 @@
 ## On-screen controls
 
 Click a menu item to open it or a track to play it. In **Tracks**, **UP** and
-**DOWN** move between pages of four tracks. **BACK** returns to Home.
+**DOWN** move between pages of tracks; the number of rows depends on the
+window height. **BACK** returns to Home.
 **PREV**, **PLAY/PAUSE**, and **NEXT** control playback. The **−** and **+**
 buttons change the player's volume by 10 percentage points. In **Now Playing**,
 **-5s** and **+5s** seek by five seconds while playing or paused.
@@ -33,7 +34,7 @@ a keyboard connected to a phone.
 | `q` or Ctrl+C | Quit |
 
 The player's volume is saved between runs. Scroll input is reserved for menu
-navigation. Phone volume buttons are planned work.
+navigation. See the status shade section for phone volume controls.
 
 ## Playback settings
 
@@ -56,3 +57,6 @@ The dedicated Nura session maps phone volume keys to the system audio output.
 The on-screen volume controls and the `+` and `-` keyboard shortcuts adjust
 the player volume independently. The battery indicator shows `--%` when
 the system has no battery reading.
+
+In a native Phosh session with `OPENIPOD_NATIVE_PANEL=1`, the system panel
+provides status and quick controls instead of the player's shade.
