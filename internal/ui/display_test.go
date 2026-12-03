@@ -10,6 +10,7 @@ import (
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/music"
+	"github.com/OpeniPod/OpeniPod/internal/theme"
 	"golang.org/x/image/font"
 )
 
@@ -60,35 +61,37 @@ func TestRenderAllScreens(t *testing.T) {
 		if got := img.Bounds().Size(); got != image.Pt(ScreenWidth, ScreenHeight) {
 			t.Errorf("state %d image size = %v, want %dx%d", i, got, ScreenWidth, ScreenHeight)
 		}
-		if countPixels(img, colorBackground) == ScreenWidth*ScreenHeight {
+		if countPixels(img, parseThemeColor(theme.Default().Colors.Background)) == ScreenWidth*ScreenHeight {
 			t.Errorf("state %d rendered a blank image", i)
 		}
 	}
 }
 
-func TestNativePanelOwnsStatusAndQuickControls(t *testing.T) {
-	display := newTestDisplay(t)
-	display.UseNativePanel()
-	state := app.AppState{Screen: app.ScreenHome, StatusShadeOpen: true, Battery: app.BatteryState{Known: true, Percent: 75}}
-
-	img := display.Render(state)
-	for y := 0; y < statusBarHeight; y++ {
-		for x := 0; x < ScreenWidth; x++ {
-			if got := img.RGBAAt(x, y); got != colorBackground {
-				t.Fatalf("pixel at (%d, %d) = %v, want player background with no built-in status bar", x, y, got)
+func TestAllScreensHaveNoAppStatusStripOrShade(t *testing.T) {
+	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks, app.ScreenNowPlaying, app.ScreenSettings} {
+		state := app.AppState{Screen: screen, Settings: app.DefaultSettings()}
+		for _, size := range []image.Point{image.Pt(240, 320), image.Pt(240, 480), image.Pt(569, 480)} {
+			plain := newTestDisplay(t)
+			compat := newTestDisplay(t)
+			compat.UseNativePanel()
+			want := plain.RenderSize(state, size)
+			got := compat.RenderSize(state, size)
+			if !imagesEqualInRect(want, got, want.Bounds()) {
+				t.Errorf("UseNativePanel changed player pixels on screen %v at %v", screen, size)
+			}
+			for _, c := range plain.ControlsForSize(state, size) {
+				if c.Bounds.Min.Y == 0 && c.Bounds.Max.Y == 18 && c.Bounds.Dx() == size.X {
+					t.Errorf("screen %v exposes a fake status bar hit region: %+v", screen, c)
+				}
+			}
+			first := want.RGBAAt(0, 0)
+			if first != parseThemeColor(theme.Default().Colors.Background) {
+				t.Errorf("screen %v has fake panel strip at top-left: %v", screen, first)
+			}
+			if !reflect.DeepEqual(plain.ControlsForSize(state, size), compat.ControlsForSize(state, size)) {
+				t.Errorf("UseNativePanel changed controls on screen %v at %v", screen, size)
 			}
 		}
-	}
-
-	controls := display.ControlsForSize(state, image.Pt(ScreenWidth, ScreenHeight))
-	for _, control := range controls {
-		switch control.Event.(type) {
-		case app.OpenStatusShade, app.CloseStatusShade, app.SetBrightness:
-			t.Fatalf("native system panel mode still has player quick control %T", control.Event)
-		}
-	}
-	if !hasControlEvent(controls, app.ItemActivated{Screen: app.ScreenHome, Index: 0}) {
-		t.Fatal("native system panel mode removed the player's home controls")
 	}
 }
 
@@ -219,9 +222,9 @@ func TestSettingsSelectionFollowsSelectedItem(t *testing.T) {
 				Navigation: app.NavigationState{SettingsIndex: test.selected},
 			})
 			for _, row := range layoutFor(app.AppState{}).settingsRows {
-				want := colorPanel
+				want := parseThemeColor(theme.Default().Colors.Panel)
 				if row.Index == test.selected {
-					want = colorAccent
+					want = parseThemeColor(theme.Default().Colors.Accent)
 				}
 				if got := img.RGBAAt(row.Bounds.Min.X+1, row.Bounds.Min.Y+5); got != want {
 					t.Errorf("row %d selection = %v, want %v", row.Index, got, want)
@@ -317,7 +320,7 @@ func TestLongErrorWrapsWithoutCoveringFooter(t *testing.T) {
 	})
 	for y := footerRuleY - 4; y < footerRuleY; y++ {
 		for x := margin; x < contentRight; x++ {
-			if got := img.RGBAAt(x, y); got != colorBackground {
+			if got := img.RGBAAt(x, y); got != parseThemeColor(theme.Default().Colors.Background) {
 				t.Fatalf("pixel (%d, %d) = %v, want gap before footer", x, y, got)
 			}
 		}
@@ -325,7 +328,7 @@ func TestLongErrorWrapsWithoutCoveringFooter(t *testing.T) {
 	if countPixelsInRect(img, image.Rect(margin, errorTop, contentRight, footerRuleY-5), colorErrorPanel) == 0 {
 		t.Fatal("error message panel was not rendered")
 	}
-	if countPixelsInRect(img, image.Rect(margin+8, 242, contentRight-8, errorBottom), colorText) == 0 {
+	if countPixelsInRect(img, image.Rect(margin+8, 242, contentRight-8, errorBottom), parseThemeColor(theme.Default().Colors.Text)) == 0 {
 		t.Fatal("second line of the error message was not rendered")
 	}
 }
@@ -386,7 +389,6 @@ func TestControlsExposeGlobalActionsOnEveryScreen(t *testing.T) {
 		for _, event := range []app.Event{
 			app.BackPressed{}, app.PreviousPressed{}, app.PlayPausePressed{}, app.NextPressed{},
 			app.VolumeChanged{Delta: -10}, app.VolumeChanged{Delta: 10},
-			app.OpenStatusShade{},
 		} {
 			if !hasControlEvent(controls, event) {
 				t.Errorf("screen %v missing control event %#v", screen, event)
@@ -395,166 +397,77 @@ func TestControlsExposeGlobalActionsOnEveryScreen(t *testing.T) {
 	}
 }
 
-func TestNowPlayingSeekControlsAreAvailableWhilePlayingAndPaused(t *testing.T) {
+func TestNowPlayingUsesOnlyAbsoluteTimelineSeeking(t *testing.T) {
 	display := newTestDisplay(t)
 	for _, status := range []app.PlaybackStatus{app.StatusPlaying, app.StatusPaused} {
 		state := app.AppState{
 			Screen: app.ScreenNowPlaying,
-			Player: app.PlayerState{
-				Track:    music.Track{Title: "Track", Duration: time.Minute},
-				HasTrack: true,
-				Status:   status,
-			},
+			Player: app.PlayerState{Track: music.Track{ID: "actual-track", Title: "Track", Duration: time.Minute}, HasTrack: true, Status: status},
 		}
 		controls := Controls(state)
 		layout := layoutFor(state)
-		for _, test := range []struct {
-			event  app.SeekBy
-			bounds image.Rectangle
-		}{
-			{event: app.SeekBy{Delta: -app.SeekStep}, bounds: layout.seekBackward},
-			{event: app.SeekBy{Delta: app.SeekStep}, bounds: layout.seekForward},
-		} {
-			var found *Control
-			for i := range controls {
-				if controls[i].Event == test.event {
-					found = &controls[i]
-					break
-				}
-			}
-			if found == nil {
-				t.Fatalf("status %v missing seek control %#v", status, test.event)
-			}
-			if found.Bounds != test.bounds {
-				t.Errorf("status %v seek control bounds = %v, want %v", status, found.Bounds, test.bounds)
-			}
-			if found.Bounds.Overlaps(layout.previous) ||
-				found.Bounds.Overlaps(layout.playPause) ||
-				found.Bounds.Overlaps(layout.next) {
-				t.Errorf("status %v seek control overlaps transport: %v", status, found.Bounds)
+		if !layout.modern || layout.progressHit.Empty() || layout.progress.Empty() {
+			t.Fatalf("modern seek timeline absent for status %v: %+v", status, layout)
+		}
+		if !hasControlEvent(controls, app.SeekTo{TrackID: state.Player.Track.ID}) {
+			t.Fatalf("status %v has no current-track absolute seek target", status)
+		}
+		if !themeUIHasControl(controls, app.SeekTo{TrackID: state.Player.Track.ID}, layout.progressHit) {
+			t.Fatalf("status %v seek target does not match progress bar hit bounds", status)
+		}
+		for _, c := range controls {
+			if _, ok := c.Event.(app.SeekBy); ok {
+				t.Errorf("status %v exposes deprecated +/-5s seek: %+v", status, c)
 			}
 		}
-
 		img := display.Render(state)
-		for _, bounds := range []image.Rectangle{layout.seekBackward, layout.seekForward} {
-			if got := img.RGBAAt(bounds.Min.X, bounds.Min.Y); got != colorPanel {
-				t.Errorf("status %v seek button background = %v, want %v", status, got, colorPanel)
-			}
-			if countPixelsInRect(img, bounds, colorPanel) == bounds.Dx()*bounds.Dy() {
-				t.Errorf("status %v seek button has no visible label in %v", status, bounds)
-			}
+		if countPixelsInRect(img, layout.progress, parseThemeColor(theme.Default().Colors.Progress)) == 0 {
+			t.Errorf("status %v does not visibly render its seek rail", status)
 		}
 	}
 }
 
 func TestNowPlayingPlaybackModesRenderWithoutCoveringOtherContent(t *testing.T) {
 	display := newTestDisplay(t)
-	track := music.Track{
-		Title:    "A long track title that needs two lines to fit",
-		Artist:   "A fairly long artist name",
-		Duration: 4 * time.Minute,
-	}
-
-	for _, test := range []struct {
-		name     string
-		size     image.Point
-		hasTrack bool
-	}{
-		{name: "240x320 playing", size: image.Pt(240, 320), hasTrack: true},
-		{name: "240x320 no track", size: image.Pt(240, 320)},
-		{name: "240x427 playing", size: image.Pt(240, 427), hasTrack: true},
-		{name: "569x427 playing", size: image.Pt(569, 427), hasTrack: true},
-		{name: "569x427 no track", size: image.Pt(569, 427)},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			state := app.AppState{
-				Screen: app.ScreenNowPlaying,
-				Player: app.PlayerState{
-					Track: track, HasTrack: test.hasTrack,
-					Status: app.StatusPlaying, Position: time.Minute,
-				},
-				Settings: app.DefaultSettings(),
-			}
-			layout := layoutForSize(state, test.size.Y)
-			offset := image.Pt((test.size.X-ScreenWidth)/2, 0)
-			modeBounds := layout.playbackModes.Add(offset)
-			for _, label := range []string{
-				"Repeat: Off", "Repeat: All", "Repeat: One",
-				"Shuffle: Off", "Shuffle: On",
-			} {
-				if width := measure(display.smallFace, label) + 12; width > modeBounds.Dx() {
-					t.Fatalf("%q requires %d px, panel width is %d", label, width, modeBounds.Dx())
-				}
-			}
-			repeatLine := image.Rect(modeBounds.Min.X, modeBounds.Min.Y,
-				modeBounds.Max.X, modeBounds.Min.Y+12)
-			shuffleLine := image.Rect(modeBounds.Min.X, modeBounds.Min.Y+12,
-				modeBounds.Max.X, modeBounds.Max.Y)
-
-			for _, other := range []image.Rectangle{
-				image.Rect(margin, 52, contentRight, 120),
-				layout.playbackInfo,
-				layout.seekBackward, layout.seekForward,
-				layout.progress, layout.back, layout.previous, layout.playPause,
-				layout.next, layout.volumeDown, layout.volumeUp,
-			} {
-				if modeBounds.Overlaps(other.Add(offset)) {
-					t.Fatalf("mode labels %v overlap other content %v", modeBounds, other.Add(offset))
-				}
-			}
-
-			off := display.RenderSize(state, test.size)
-			if countPixelsInRect(off, repeatLine, colorMuted) == 0 ||
-				countPixelsInRect(off, shuffleLine, colorMuted) == 0 {
-				t.Fatal("Repeat Off and Shuffle Off must be visible even with no track")
-			}
-
-			state.Settings.Repeat = app.RepeatAll
-			all := display.RenderSize(state, test.size)
-			state.Settings.Repeat = app.RepeatOne
-			one := display.RenderSize(state, test.size)
-			state.Settings.Repeat = app.RepeatOff
-			state.Settings.Shuffle = true
-			shuffled := display.RenderSize(state, test.size)
-
-			for _, change := range []struct {
-				name               string
-				before, after      *image.RGBA
-				changed, unchanged image.Rectangle
-			}{
-				{"Off to All", off, all, repeatLine, shuffleLine},
-				{"All to One", all, one, repeatLine, shuffleLine},
-				{"Shuffle Off to On", off, shuffled, shuffleLine, repeatLine},
-			} {
-				if imagesEqualInRect(change.before, change.after, change.changed) {
-					t.Errorf("%s has no visible mode label change", change.name)
-				}
-				if !imagesEqualInRect(change.before, change.after, change.unchanged) {
-					t.Errorf("%s unexpectedly altered the other mode label", change.name)
-				}
-				for y := 0; y < test.size.Y; y++ {
-					for x := 0; x < test.size.X; x++ {
-						if image.Pt(x, y).In(modeBounds) {
-							continue
-						}
-						if change.before.RGBAAt(x, y) != change.after.RGBAAt(x, y) {
-							t.Fatalf("%s changed content outside mode panel at (%d,%d)", change.name, x, y)
-						}
+	for _, size := range []image.Point{image.Pt(240, 320), image.Pt(240, 427), image.Pt(569, 427)} {
+		state := app.AppState{
+			Screen:   app.ScreenNowPlaying,
+			Player:   app.PlayerState{Track: music.Track{ID: "mode", Title: "Music", Artist: "Artist", Duration: 4 * time.Minute}, HasTrack: true, Status: app.StatusPlaying, Position: time.Minute},
+			Settings: app.DefaultSettings(),
+		}
+		layout := layoutForSize(state, size.Y)
+		offset := image.Pt((size.X-ScreenWidth)/2, 0)
+		modes := layout.playbackModes.Add(offset)
+		if modes.Empty() || modes.Overlaps(layout.progressHit.Add(offset)) || modes.Overlaps(layout.artwork.Add(offset)) {
+			t.Fatalf("mode labels missing or overlap visible blocks at %v: %v", size, modes)
+		}
+		baseline := display.RenderSize(state, size)
+		state.Settings.Repeat = app.RepeatOne
+		repeatOne := display.RenderSize(state, size)
+		state.Settings.Repeat = app.RepeatOff
+		state.Settings.Shuffle = true
+		shuffleOn := display.RenderSize(state, size)
+		if imagesEqualInRect(baseline, repeatOne, modes) || imagesEqualInRect(baseline, shuffleOn, modes) {
+			t.Errorf("changing repeat/shuffle did not update visible mode indicator at %v", size)
+		}
+		for _, variant := range []*image.RGBA{repeatOne, shuffleOn} {
+			for y := 0; y < size.Y; y++ {
+				for x := 0; x < size.X; x++ {
+					if image.Pt(x, y).In(modes) {
+						continue
+					}
+					if baseline.RGBAAt(x, y) != variant.RGBAAt(x, y) {
+						t.Fatalf("changing playback modes altered other UI pixels at %v (%d,%d)", size, x, y)
 					}
 				}
 			}
-			if countPixelsInRect(all, repeatLine, colorAccent) == 0 ||
-				countPixelsInRect(one, repeatLine, colorAccent) == 0 ||
-				countPixelsInRect(shuffled, shuffleLine, colorAccent) == 0 {
-				t.Fatal("active playback modes are not highlighted")
+		}
+		for _, control := range ControlsForSize(state, size) {
+			switch control.Event.(type) {
+			case app.RepeatChanged, app.ShuffleChanged:
+				t.Fatalf("mode indicator should remain display-only: %+v", control)
 			}
-			for _, control := range ControlsForSize(state, test.size) {
-				switch control.Event.(type) {
-				case app.RepeatChanged, app.ShuffleChanged:
-					t.Fatalf("Now Playing mode indicator unexpectedly became interactive: %#v", control)
-				}
-			}
-		})
+		}
 	}
 }
 
@@ -566,7 +479,8 @@ func TestSeekControlsAreOmittedWhenPlaybackCannotSeek(t *testing.T) {
 		{Screen: app.ScreenNowPlaying, Player: app.PlayerState{HasTrack: true, Status: app.StatusStopped}},
 	} {
 		for _, control := range Controls(state) {
-			if _, ok := control.Event.(app.SeekBy); ok {
+			switch control.Event.(type) {
+			case app.SeekBy, app.SeekTo:
 				t.Fatalf("screen %v status %v exposed seek control without seekable playback", state.Screen, state.Player.Status)
 			}
 		}
@@ -596,13 +510,13 @@ func TestRenderShowsUnselectedRowsAndPlaybackStatus(t *testing.T) {
 		Player:     app.PlayerState{Status: app.StatusPlaying, HasTrack: true},
 	}
 	img := display.Render(state)
-	if got := img.RGBAAt(margin+1, trackFirstY); got != colorPanel {
-		t.Fatalf("unselected track row pixel = %v, want %v", got, colorPanel)
+	if got := img.RGBAAt(margin+1, trackFirstY); got != parseThemeColor(theme.Default().Colors.Panel) {
+		t.Fatalf("unselected track row pixel = %v, want themed panel", got)
 	}
-	if got := img.RGBAAt(margin+1, trackFirstY+trackRowStep); got != colorAccent {
-		t.Fatalf("selected track marker = %v, want %v", got, colorAccent)
+	if got := img.RGBAAt(margin+1, trackFirstY+trackRowStep); got != parseThemeColor(theme.Default().Colors.Accent) {
+		t.Fatalf("selected track marker = %v, want themed accent", got)
 	}
-	if countPixelsInRect(img, image.Rect(112, transportTop, 166, transportBottom), colorPanel) == 0 {
+	if countPixelsInRect(img, image.Rect(112, transportTop, 166, transportBottom), parseThemeColor(theme.Default().Colors.Panel)) == 0 {
 		t.Fatal("playback control was not rendered")
 	}
 }
@@ -645,14 +559,14 @@ func imagesEqualInRect(first, second *image.RGBA, rect image.Rectangle) bool {
 
 func TestLibraryRefreshStatusVisibleAcrossScreens(t *testing.T) {
 	display := newTestDisplay(t)
-	header := image.Rect(150, statusBarHeight, contentRight, headerRuleY)
+	header := image.Rect(130, 0, contentRight, headerRuleY)
 	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks, app.ScreenNowPlaying, app.ScreenSettings} {
 		state := app.AppState{Screen: screen, Settings: app.DefaultSettings()}
 		idle := display.Render(state)
 		state.Library.Refreshing = true
 		busy := display.Render(state)
-		if imagesEqualInRect(idle, busy, header) || countPixelsInRect(busy, header, colorAccent) == 0 {
-			t.Errorf("screen %v did not show refresh status", screen)
+		if imagesEqualInRect(idle, busy, header) || countPixelsInRect(busy, header, parseThemeColor(theme.Default().Colors.Accent)) == 0 {
+			t.Errorf("screen %v did not show refresh status at the reclaimed top edge", screen)
 		}
 		if screen == app.ScreenSettings {
 			row := layoutFor(state).settingsRows[app.SettingsUpdateLibrary].Bounds

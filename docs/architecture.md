@@ -231,12 +231,11 @@ checks. Phone sessions that deliver taps as pointer clicks use the same
 window adapter. A future adapter for physical phone buttons can emit typed
 events at the `app.Input` boundary.
 
-The composition root supplies a battery reader backed by Linux
-`power_supply`. The App loop reads it at startup and every ten seconds.
-It publishes updated values through the normal render snapshot when a
-reading changes. Missing battery data does not affect playback or startup.
-The window maps top-bar and shade gestures to typed events. The shade owns
-pointer interaction while it is open.
+The system shell owns battery and charging indication, brightness and
+quick settings. OpeniPod draws no imitation system panel and reserves no
+touch regions for it. In Phosh, native Wayland maximization leaves the
+system work area and gestures to Phosh. Dedicated sessions without a system
+panel do not display a battery indicator in OpeniPod.
 
 ## Themes
 

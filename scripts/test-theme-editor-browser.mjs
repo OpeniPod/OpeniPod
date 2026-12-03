@@ -174,9 +174,7 @@ async function setControl(selector, value, eventName = 'input') {
   assert.ok(applied, `could not set ${selector}=${value}`);
 }
 
-// A rendered PNG's selected track row begins at logical y=53. Its default
-// height is 33, so (25,90) is background until track_row_height exceeds 37.
-// This samples actual PNG pixels via canvas, not just JavaScript model values.
+// Sample real Go-rendered preview pixels through Chromium's canvas.
 async function pixel(screen, x, y) {
   return evaluate(`(() => {
     const img = document.getElementById(${JSON.stringify(screen+'-img')});
@@ -187,21 +185,81 @@ async function pixel(screen, x, y) {
   })()`);
 }
 
-// Find a uniquely colored vinyl disc's pixel center so alignment is verified
-// against the real Go-rendered preview, not merely the HTML select value.
-async function vinylCenter(rgb) {
+// Locate a distinctive color in the rendered image, independent of layout.
+async function colorRegion(screen, rgb) {
   return evaluate(`(() => {
-    const img = document.getElementById('playing-img');
+    const img = document.getElementById(${JSON.stringify(screen+'-img')});
     const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
     const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(img,0,0);
     const d=context.getImageData(0,0,canvas.width,canvas.height).data;
-    let total=0,sum=0;
-    for (let y=45;y<180;y++) for(let x=0;x<240;x++) {
-      const i=(y*240+x)*4;
-      if(d[i]===${rgb[0]} && d[i+1]===${rgb[1]} && d[i+2]===${rgb[2]}) {sum+=x;total++;}
+    let count=0,xsum=0,ysum=0;
+    for (let y=0;y<canvas.height;y++) for(let x=0;x<canvas.width;x++) {
+      const i=(y*canvas.width+x)*4;
+      if(d[i]===${rgb[0]} && d[i+1]===${rgb[1]} && d[i+2]===${rgb[2]}) {xsum+=x;ysum+=y;count++;}
     }
-    return total>25 ? {center:sum/total,count:total}:null;
+    return count>25 ? {center:xsum/count,y:ysum/count,count}:null;
   })()`);
+}
+
+async function vinylCenter(rgb) {
+  return colorRegion('playing', rgb);
+}
+
+async function firstTrackHeight() {
+  return evaluate(`(() => {
+    const img=document.getElementById('tracks-img');
+    const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
+    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
+    const col=ctx.getImageData(20,0,1,160).data;
+    let run=0,longest=0;
+    for(let i=0;i<col.length;i+=4) {
+      if(col[i]===32 && col[i+1]===32 && col[i+2]===57) {run++;longest=Math.max(longest,run);}
+      else run=0;
+    }
+    return longest;
+  })()`);
+}
+
+async function checkContrast() {
+  const values = await evaluate(`(() => {
+    const pairs = [
+      ['header h1','header'], ['.muted','header'],
+      ['#identity .field','#identity'], ['#identity input','#identity input'],
+      ['#editor-theme','#editor-theme'], ['#download','#download'],
+      ['#feedback','.preview-area section'], ['figcaption','.preview-area section']
+    ];
+    const rgb = s => s.match(/[0-9]+(?:[.][0-9]+)?/g).slice(0,3).map(Number);
+    const l = c => rgb(c).map(x=>x/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4)
+      .reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+    const background = node => {
+      for(let e=node;e;e=e.parentElement) {
+        const color=getComputedStyle(e).backgroundColor;
+        if(color!=='rgba(0, 0, 0, 0)' && color!=='transparent') return color;
+      }
+      return 'rgb(255,255,255)';
+    };
+    return pairs.map(([a,b])=>{
+      const text=l(getComputedStyle(document.querySelector(a)).color), bg=l(background(document.querySelector(b)));
+      return {field:a, ratio:(Math.max(text,bg)+.05)/(Math.min(text,bg)+.05)};
+    });
+  })()`);
+  for (const {field,ratio} of values) assert.ok(ratio>=4.5,`low contrast for ${field}: ${ratio}`);
+}
+
+async function checkResponsive() {
+  for (const [width,height] of [[1440,900],[1280,720],[1024,768],[768,1024],[375,812]]) {
+    await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    const fits = await evaluate(`(() => {
+      const doc=document.documentElement;
+      return doc.scrollWidth<=doc.clientWidth+1 &&
+        ['tracks-img','playing-img'].every(id=>{
+          const r=document.getElementById(id).getBoundingClientRect();
+          return r.width>0 && r.left>=0 && r.right<=doc.clientWidth+1;
+        });
+    })()`);
+    assert.ok(fits, `horizontal overflow at ${width}x${height}`);
+  }
+  await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
 }
 
 // A small hash of artwork region pixels excludes changing progress/clock text
@@ -290,11 +348,15 @@ async function main() {
     const result = await cdp('Page.captureScreenshot', {format:'png'});
     await writeFile(path.join(screenshotDir, name), Buffer.from(result.data,'base64'));
   }
+  await checkContrast();
+  await checkResponsive();
   await screenshot('editor-light.png');
   await evaluate("document.getElementById('editor-theme').click()");
   assert.deepEqual(await appearance(), {mode:'dark',background:'rgb(10, 18, 32)'});
   assert.equal(await evaluate('JSON.stringify(theme)'), originalTheme);
   assert.deepEqual(await pixel('playing', 0, 0), previewBackground);
+  await checkContrast();
+  await checkResponsive();
   await screenshot('editor-dark.png');
   await cdp('Page.reload', {});
   await waitFor('dark appearance restored after reload', `document.documentElement.dataset.editorTheme==='dark' && document.getElementById('playing-img')?.naturalHeight===480`);
@@ -303,21 +365,73 @@ async function main() {
   assert.equal(await evaluate('JSON.stringify(theme)'), originalTheme);
   assert.equal(await evaluate("document.querySelectorAll('#order .order-row').length"), 5);
   assert.equal(await evaluate("document.querySelector('#artwork').textContent.includes('Seek buttons')"), false);
-  console.log('PASS: light/dark switch persists, player palette is independent, native preview has no extra panel');
+  console.log('PASS: light/dark switch persists, text contrast >=4.5:1, responsive at 375–1440px, player palette independent, no extra panel');
   const beforeHeight = await images();
   await setControl('#height', 320, 'change');
   await waitImages(beforeHeight);
 
 
-  // Track row geometry: inspect actual pixels just below the old row bottom.
+  // Geometry changes in the real renderer, including on the shorter screen.
   const before = await images();
-  const oldPixel = await pixel('tracks', 25, 90);
-  await setControl('#layout .field:nth-child(5) input', 42);
+  assert.equal(await firstTrackHeight(), 33, 'default row height');
+  await setControl('[data-path="track_row_height"]', 42);
   await waitImages(before);
-  const newPixel = await pixel('tracks', 25, 90);
-  assert.notDeepEqual(newPixel, oldPixel, 'track-row-height control did not move the rendered row boundary');
+  assert.equal(await firstTrackHeight(), 42, 'edited row height');
   console.log('PASS: track row height moves a pixel-verified row boundary');
 
+  // Cover/none and block order must change actual rendered pixels.
+  await setControl('#status','paused','change');
+  await setControl('#height',480,'change');
+  await waitFor('tall paused preview',`document.getElementById('playing-img').naturalHeight===480`);
+  const cover = await ready('sample album cover pixels',()=>colorRegion('playing',[195,94,75]));
+  assert.ok(cover.count>1000,'expected a large sample cover');
+  const coverImages=await images();
+  await setControl('[data-path="now_playing.artwork"]','none');
+  await waitImages(coverImages,['playing'],480);
+  assert.equal(await colorRegion('playing',[195,94,75]),null,'none must hide cover');
+  const noneImages=await images();
+  await setControl('[data-path="now_playing.artwork"]','cover');
+  await waitImages(noneImages,['playing'],480);
+  const oldCover=await colorRegion('playing',[195,94,75]);
+  const orderedImages=await images();
+  await evaluate("document.querySelector('[aria-label=\"Move down: artwork\"]').click()");
+  await waitImages(orderedImages,['playing'],480);
+  const movedCover=await colorRegion('playing',[195,94,75]);
+  assert.ok(movedCover.y>oldCover.y+20,'reordering artwork must move actual cover down');
+  const oldColors=await images();
+  await setControl('[data-path="colors.background"]','#112233');
+  await waitImages(oldColors,['tracks','playing'],480);
+  assert.deepEqual(await pixel('tracks',0,0),[17,34,51]);
+  assert.deepEqual(await pixel('playing',0,0),[17,34,51]);
+  console.log('PASS: cover/none visibility, real reordered artwork and both preview background colors');
+
+  // Exercise an actual Chromium download and file-input import round trip.
+  const downloadDir=path.join(chromeProfile,'downloads');
+  await mkdir(downloadDir,{recursive:true});
+  await cdp('Page.setDownloadBehavior',{behavior:'allow',downloadPath:downloadDir});
+  await setControl('[data-path="name"]','Browser Roundtrip','change');
+  const savedTheme=JSON.parse(await evaluate('JSON.stringify(theme)'));
+  await evaluate("document.getElementById('download').click()");
+  const downloadPath=path.join(downloadDir,'browser-roundtrip.json');
+  const exported=await ready('downloaded JSON file',async()=>JSON.parse(await readFile(downloadPath,'utf8')));
+  assert.deepEqual(exported,savedTheme);
+  await evaluate("document.getElementById('reset').click()");
+  await waitFor('reset before import',`theme.name==='Default'`);
+  const {root}=await cdp('DOM.getDocument');
+  const {nodeId}=await cdp('DOM.querySelector',{nodeId:root.nodeId,selector:'#file'});
+  await cdp('DOM.setFileInputFiles',{nodeId,files:[downloadPath]});
+  await waitFor('imported custom theme',`theme.name==='Browser Roundtrip' && document.querySelector('[data-path="name"]').value==='Browser Roundtrip'`);
+  assert.deepEqual(JSON.parse(await evaluate('JSON.stringify(theme)')),exported);
+  await ready('imported Go preview colors',async()=>JSON.stringify(await pixel('playing',0,0))==='[17,34,51]');
+  console.log('PASS: actual downloaded JSON reopens via file input with order, geometry and colors intact');
+  if (screenshotDir) await writeFile(path.join(screenshotDir,'browser-roundtrip.json'),JSON.stringify(exported,null,2)+'\n');
+
+  await evaluate("document.getElementById('reset').click()");
+  await waitFor('reset before vinyl',`theme.name==='Default'`);
+  const beforeShort=await images();
+  await setControl('#height',320,'change');
+  await waitImages(beforeShort);
+  await setControl('#status','playing','change');
   await setControl('#artwork select', 'vinyl');
   await setControl('#artwork .field:nth-child(3) input', 64);
   await setControl('#vinyl input[type=color]', '#fa04b0');

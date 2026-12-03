@@ -285,6 +285,9 @@ installation does not establish that the image boots on the phone.
 ### Dedicated image versus existing Phosh session
 
 The packaged dedicated systemd session uses KWin/XWayland, as above.
+It has no system panel; OpeniPod does not draw a replacement. For the
+Redmi 4X user-facing deployment, prefer the existing Phosh session below
+to keep the normal battery indicator and quick settings.
 The native Wayland launch in an existing Phosh session is a different
 deployment path. It leaves Phosh and its system panel in place; it does not
 enable the dedicated system session. When a working Nura phone
@@ -333,7 +336,7 @@ source in ARM64 Nura for the phones.
 For native Wayland output on ARM64 or x86-64, launch the same player with
 `--platform wayland`. This mode uses the session's `WAYLAND_DISPLAY` and GTK 3
 at runtime. Set `OPENIPOD_NATIVE_PANEL=1` in a dedicated Phosh session to use
-the shell's controls and prefer the native window automatically. An X11 or
+native Wayland automatically and maximize within the shell's work area. An X11 or
 XWayland launch uses `DISPLAY`.
 
 The player tries to open the default ALSA playback device on startup. If the

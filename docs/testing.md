@@ -162,8 +162,10 @@ Record the OpeniPod commit, Nura version, and lk2nd version. Use the same
 local MP3 to check each of these on the phone:
 
 - Cold boot and reboot open the fullscreen player directly.
-- Taps select tracks and operate playback. A downward swipe opens the status
-  shade. Connect and disconnect power to check the live charging indicator.
+- Taps select tracks and operate playback, including the progress bar and
+  previous/next controls. In Phosh, verify the existing system shade and
+  battery/charging display; connect and disconnect power. In the dedicated
+  KWin session no app-owned bar or shade should appear.
 - Physical volume keys adjust audible playback. Playback uses the lower
   speaker with headphones unplugged and routes to headphones when connected.
 - Turn the screen off and wake the phone. Check that controls respond and

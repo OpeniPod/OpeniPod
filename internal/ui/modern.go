@@ -13,11 +13,10 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
-// A normal app session uses the editor's modern Now Playing. Tests and older
-// embedded integrations that never enabled the theme catalog retain their
-// established legacy layout, including the dedicated-session status shade.
+// Now Playing always uses the same modern layout, including before themes
+// have loaded and in zero-value application states.
 func modernNowPlaying(s app.AppState) bool {
-	return s.Screen == app.ScreenNowPlaying && (s.ThemesEnabled || s.SelectedTheme() != nil)
+	return s.Screen == app.ScreenNowPlaying
 }
 
 func activeTheme(s app.AppState) theme.Theme {
@@ -28,27 +27,21 @@ func activeTheme(s app.AppState) theme.Theme {
 }
 
 func themeForRender(s app.AppState) *theme.Theme {
-	if s.ThemesEnabled || s.SelectedTheme() != nil {
-		t := activeTheme(s)
-		return &t
-	}
-	return nil
+	t := activeTheme(s)
+	return &t
 }
 
 // applyModernLayout is the single source of modern artwork and control bounds.
 // The historical "seek" block remains in version-1 JSON for compatibility,
 // but has no rendered row or +/-5s buttons: the progress rail is seekable.
-func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Theme, nativePanel bool) {
+func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Theme) {
 	l.modern, l.themed = true, true
 	left, right := t.Margin, ScreenWidth-t.Margin
 	if left < 8 || left > 24 {
 		left, right = 16, ScreenWidth-16
 	}
-	headerY := 21
-	if nativePanel {
-		// Without the app-owned 18px status strip, the content starts higher.
-		headerY -= statusBarHeight
-	}
+	// Every session leaves the system top edge free; no app-owned strip exists.
+	headerY := 3
 	l.back = image.Rect(left, headerY, left+48, headerY+27)
 	l.headerTextY = headerY + 18
 	l.volumeTop, l.volumeBottom = height-33, height-3
@@ -165,7 +158,6 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 		}
 		top += size + gap
 	}
-	l.seekBackward, l.seekForward = image.Rectangle{}, image.Rectangle{}
 }
 
 func (d *Display) renderModernPlaying(img *image.RGBA, s app.AppState, l screenLayout, t theme.Theme) {
@@ -243,8 +235,11 @@ func (d *Display) renderModernControls(img *image.RGBA, s app.AppState, l screen
 	// Header back is always available without consuming the cover's height.
 	d.roundedRect(img, l.back, 9, colorPanel)
 	d.drawText(img, d.smallFace, "BACK", l.back.Min.X+6, l.back.Min.Y+18, colorText)
-	label := "NOW PLAYING"
-	d.drawText(img, d.smallFace, label, contentRight-measure(d.smallFace, label), l.headerTextY, colorMuted)
+	label, tint := "NOW PLAYING", colorMuted
+	if s.Library.Refreshing {
+		label, tint = "UPDATING...", colorAccent
+	}
+	d.drawText(img, d.smallFace, label, contentRight-measure(d.smallFace, label), l.headerTextY, tint)
 
 	if !l.previous.Empty() {
 		d.modernCircle(img, (l.previous.Min.X+l.previous.Max.X)/2, (l.previous.Min.Y+l.previous.Max.Y)/2, l.previous.Dx()/2, colorPanel)

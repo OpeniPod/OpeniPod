@@ -21,14 +21,14 @@ func TestTapUsesRenderedPixelAtSmallSize(t *testing.T) {
 	}
 	receive(t, native.frames)
 	frame := receive(t, native.frames)
-	if frame.RGBAAt(12, 28) == frame.RGBAAt(12, 27) || frame.RGBAAt(12, 28) != frame.RGBAAt(12, 29) {
-		t.Fatal("expected the first visible row to start at y=28")
+	if frame.RGBAAt(12, 19) == frame.RGBAAt(12, 18) || frame.RGBAAt(12, 19) != frame.RGBAAt(12, 20) {
+		t.Fatal("expected the first visible row to start at y=19")
 	}
 
-	// The center of destination pixel (12, 28) maps to logical pixel (25, 57).
+	// The center of destination pixel (12, 19) maps to logical pixel (25, 39).
 	// That is the visible top edge of the first Home control. Mapping the
-	// destination edge instead would produce y=56 and miss it.
-	press := mouse.Event{X: 12, Y: 28, Button: mouse.ButtonLeft, Direction: mouse.DirPress}
+	// destination edge instead would produce y=38 and miss it.
+	press := mouse.Event{X: 12, Y: 19, Button: mouse.ButtonLeft, Direction: mouse.DirPress}
 	if got := window.pointerEvent(press); got != nil {
 		t.Fatalf("press emitted %#v before release", got)
 	}
@@ -44,12 +44,12 @@ func TestTapNeedsMatchingPressAndRelease(t *testing.T) {
 	if err := window.Render(app.AppState{Screen: app.ScreenHome}); err != nil {
 		t.Fatal(err)
 	}
-	first := logicalMouseEvent(image.Pt(50, 74), mouse.DirRelease)
+	first := logicalMouseEvent(image.Pt(50, 55), mouse.DirRelease)
 	if got := window.pointerEvent(first); got != nil {
 		t.Fatalf("unpaired release activated %#v", got)
 	}
 
-	press := logicalMouseEvent(image.Pt(50, 74), mouse.DirPress)
+	press := logicalMouseEvent(image.Pt(50, 55), mouse.DirPress)
 	window.pointerEvent(press)
 	if got := window.pointerEvent(logicalMouseEvent(image.Pt(50, 110), mouse.DirRelease)); got != nil {
 		t.Fatalf("release on another control activated %#v", got)
@@ -61,10 +61,10 @@ func TestTapCancelsAfterDragEvenWhenPointerReturns(t *testing.T) {
 	if err := window.Render(app.AppState{Screen: app.ScreenHome}); err != nil {
 		t.Fatal(err)
 	}
-	window.pointerEvent(logicalMouseEvent(image.Pt(50, 74), mouse.DirPress))
-	window.pointerEvent(logicalMouseEvent(image.Pt(70, 74), mouse.DirNone))
-	window.pointerEvent(logicalMouseEvent(image.Pt(50, 74), mouse.DirNone))
-	if got := window.pointerEvent(logicalMouseEvent(image.Pt(50, 74), mouse.DirRelease)); got != nil {
+	window.pointerEvent(logicalMouseEvent(image.Pt(50, 55), mouse.DirPress))
+	window.pointerEvent(logicalMouseEvent(image.Pt(70, 55), mouse.DirNone))
+	window.pointerEvent(logicalMouseEvent(image.Pt(50, 55), mouse.DirNone))
+	if got := window.pointerEvent(logicalMouseEvent(image.Pt(50, 55), mouse.DirRelease)); got != nil {
 		t.Fatalf("drag back to the pressed control activated %#v", got)
 	}
 }
@@ -75,12 +75,12 @@ func TestTapSurvivesRepaintAndAllowsSmallPointerJitter(t *testing.T) {
 	if err := window.Render(state); err != nil {
 		t.Fatal(err)
 	}
-	window.pointerEvent(logicalMouseEvent(image.Pt(50, 74), mouse.DirPress))
+	window.pointerEvent(logicalMouseEvent(image.Pt(50, 55), mouse.DirPress))
 	if err := window.Render(state); err != nil {
 		t.Fatal(err)
 	}
 	want := app.ItemActivated{Screen: app.ScreenHome, Index: 0}
-	if got := window.pointerEvent(logicalMouseEvent(image.Pt(53, 76), mouse.DirRelease)); got != want {
+	if got := window.pointerEvent(logicalMouseEvent(image.Pt(53, 57), mouse.DirRelease)); got != want {
 		t.Fatalf("tap after repaint and small jitter = %#v, want %#v", got, want)
 	}
 }
@@ -90,11 +90,11 @@ func TestResizeCancelsPendingTap(t *testing.T) {
 	if err := window.Render(app.AppState{Screen: app.ScreenHome}); err != nil {
 		t.Fatal(err)
 	}
-	window.pointerEvent(logicalMouseEvent(image.Pt(50, 74), mouse.DirPress))
+	window.pointerEvent(logicalMouseEvent(image.Pt(50, 55), mouse.DirPress))
 	if err := window.resize(image.Pt(480, 640)); err != nil {
 		t.Fatal(err)
 	}
-	if got := window.pointerEvent(logicalMouseEvent(image.Pt(100, 148), mouse.DirRelease)); got != nil {
+	if got := window.pointerEvent(logicalMouseEvent(image.Pt(100, 110), mouse.DirRelease)); got != nil {
 		t.Fatalf("tap after resize activated %#v", got)
 	}
 }
@@ -104,7 +104,7 @@ func TestFocusLossCancelsPendingTap(t *testing.T) {
 	if err := window.Render(app.AppState{Screen: app.ScreenHome}); err != nil {
 		t.Fatal(err)
 	}
-	press := logicalMouseEvent(image.Pt(50, 74), mouse.DirPress)
+	press := logicalMouseEvent(image.Pt(50, 55), mouse.DirPress)
 	release := press
 	release.Direction = mouse.DirRelease
 	native.Send(press)

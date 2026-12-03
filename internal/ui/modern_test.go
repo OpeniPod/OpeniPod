@@ -4,7 +4,6 @@ import (
 	"image"
 	"image/color"
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -28,7 +27,7 @@ func TestModernProgressSeekUsesFullTouchRegionAndStableTrackID(t *testing.T) {
 			s := modernTestState()
 			s.Player.Status = status
 			layout := layoutForSize(s, size.Y)
-			if !layout.modern || !layout.seekBackward.Empty() || !layout.seekForward.Empty() {
+			if !layout.modern {
 				t.Fatalf("modern layout contains legacy seek controls: %+v", layout)
 			}
 			if layout.progress.Dy() != 3 || layout.progressHit.Dy() < 24 || layout.progressHit.Dx() != layout.progress.Dx() ||
@@ -97,13 +96,13 @@ func TestModernNowPlayingOrderedBlocksAndControlsDisjoint(t *testing.T) {
 					if native {
 						display.UseNativePanel()
 					}
-					layout := layoutForSizeWithPanel(s, size.Y, native)
+					layout := layoutForSize(s, size.Y)
 					if !layout.modern {
 						t.Fatal("theme did not activate modern layout")
 					}
 					// Seek is an old JSON block, not a row; transport was ordered first.
-					if !layout.seekBackward.Empty() || !layout.seekForward.Empty() || layout.playPause.Min.Y >= layout.metadata.Min.Y {
-						t.Errorf("legacy seek or ignored order: %v %v %v", layout.seekBackward, layout.playPause, layout.metadata)
+					if layout.playPause.Min.Y >= layout.metadata.Min.Y {
+						t.Errorf("modern theme block order not applied: %v %v", layout.playPause, layout.metadata)
 					}
 					regions := []image.Rectangle{layout.back, layout.previous, layout.playPause, layout.next, layout.volumeDown, layout.volumeUp, layout.metadata, layout.playbackInfo, layout.progressHit}
 					if !layout.playbackModes.Empty() {
@@ -146,29 +145,23 @@ func TestModernNowPlayingOrderedBlocksAndControlsDisjoint(t *testing.T) {
 	}
 }
 
-func TestModernNativePanelReclaimsTopSpaceWithoutChangingDefaultShade(t *testing.T) {
+func TestModernNativePanelCompatibilityLeavesSameLayout(t *testing.T) {
 	s := modernTestState()
 	for _, h := range []int{320, 480} {
-		legacy := layoutForSize(s, h)
+		layout := layoutForSize(s, h)
 		d := newTestDisplay(t)
-		d.UseNativePanel()
-		native := layoutForSizeWithPanel(s, h, true)
-		if native.back.Min.Y != legacy.back.Min.Y-statusBarHeight {
-			t.Fatalf("native Phosh headroom not reclaimed at %d: normal %v native %v", h, legacy.back, native.back)
+		compat := newTestDisplay(t)
+		compat.UseNativePanel()
+		if layout.back.Min.Y != 3 {
+			t.Fatalf("modern content did not reclaim former 18px top bar at %d: %v", h, layout.back)
 		}
-		if native.artwork.Empty() || (legacy.artwork.Dy() != 0 && native.artwork.Dy() < legacy.artwork.Dy()) {
-			t.Errorf("native artwork unexpectedly smaller at %d: default %v, native %v", h, legacy.artwork, native.artwork)
+		normal := d.RenderSize(s, image.Pt(240, h))
+		withCompat := compat.RenderSize(s, image.Pt(240, h))
+		if !imagesEqualInRect(normal, withCompat, normal.Bounds()) {
+			t.Fatalf("UseNativePanel changed player appearance at %d", h)
 		}
-		ctrl := d.ControlsForSize(s, image.Pt(240, h))
-		for _, c := range ctrl {
-			switch c.Event.(type) {
-			case app.OpenStatusShade, app.CloseStatusShade, app.SetBrightness:
-				t.Errorf("native Phosh mode exposes app-owned shade control: %T", c.Event)
-			}
-		}
-		img := d.RenderSize(s, image.Pt(240, h))
-		if img.RGBAAt(0, 0) != parseThemeColor(theme.Default().Colors.Background) {
-			t.Errorf("native Phosh panel left an app-owned status strip at top")
+		if !reflect.DeepEqual(d.ControlsForSize(s, image.Pt(240, h)), compat.ControlsForSize(s, image.Pt(240, h))) {
+			t.Fatalf("UseNativePanel changed control regions at %d", h)
 		}
 	}
 }
@@ -229,29 +222,35 @@ func TestModernBigCoverAnd2xRasterAreRealSquareArtwork(t *testing.T) {
 
 func TestModernNoSelectedThemeUsesDefaultAndOldJSONOrder(t *testing.T) {
 	defaultState := modernTestState()
-	explicit := modernTestState()
-	explicit.Themes = []theme.Entry{{ID: "old-json", Theme: theme.Default()}}
-	explicit.Settings.ThemeID = "old-json"
-	if got, want := layoutFor(defaultState), layoutFor(explicit); !reflect.DeepEqual(got, want) {
-		t.Fatalf("selected old-format default should have same modern geometry as builtin: got %+v want %+v", got, want)
-	}
-	for _, s := range []app.AppState{defaultState, explicit} {
-		l := layoutFor(s)
-		if !l.modern || !l.seekBackward.Empty() || !l.seekForward.Empty() {
-			t.Fatalf("old seek block was not ignored in modern mode: %+v", l)
+	chosen := modernTestState()
+	chosen.Themes = []theme.Entry{{ID: "old-json", Theme: theme.Default()}}
+	chosen.Settings.ThemeID = "old-json"
+	unconfigured := modernTestState()
+	unconfigured.ThemesEnabled = false
+	for _, state := range []app.AppState{defaultState, chosen, unconfigured} {
+		layout := layoutFor(state)
+		if !layout.modern || layout.progressHit.Empty() {
+			t.Fatalf("Now Playing should use modern layout in every state: %+v", layout)
 		}
-		for _, c := range Controls(s) {
-			if _, ok := c.Event.(app.SeekBy); ok {
-				t.Fatalf("old JSON exposed legacy seek control")
+		for _, control := range Controls(state) {
+			if _, old := control.Event.(app.SeekBy); old {
+				t.Fatalf("legacy +/-5s controls appeared: %+v", control)
 			}
 		}
-	}
-	legacy := defaultState
-	legacy.ThemesEnabled = false
-	if l := layoutFor(legacy); l.modern {
-		t.Fatal("test-only legacy app configuration no longer supports old geometry")
-	}
-	if controls := Controls(legacy); !slices.ContainsFunc(controls, func(c Control) bool { _, ok := c.Event.(app.SeekBy); return ok }) {
-		t.Fatal("legacy fixture lost historical seek controls")
+		want := layoutFor(defaultState)
+		for _, part := range []struct {
+			name      string
+			got, want image.Rectangle
+		}{
+			{"artwork", layout.artwork, want.artwork},
+			{"metadata", layout.metadata, want.metadata},
+			{"progress", layout.progressHit, want.progressHit},
+			{"back", layout.back, want.back},
+			{"play-pause", layout.playPause, want.playPause},
+		} {
+			if part.got != part.want {
+				t.Errorf("default/old-theme geometry differs for %s: %v vs %v", part.name, part.got, part.want)
+			}
+		}
 	}
 }

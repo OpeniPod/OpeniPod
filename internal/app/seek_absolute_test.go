@@ -39,7 +39,6 @@ func TestAbsoluteSeekRejectsStaleAndInvalid(t *testing.T) {
 	}
 	for _, mutate := range []func(*AppState){
 		func(s *AppState) { s.Screen = ScreenHome },
-		func(s *AppState) { s.StatusShadeOpen = true },
 		func(s *AppState) { s.Player.HasTrack = false },
 		func(s *AppState) { s.Player.Status = StatusStarting },
 		func(s *AppState) { s.Player.Status = StatusStopped },
@@ -81,7 +80,7 @@ func TestDefaultCoverArtworkLoading(t *testing.T) {
 	}
 	a.state.ThemesEnabled = false
 	a.updateArtwork(context.Background())
-	if a.state.Artwork != nil || calls != 3 {
-		t.Fatal("disabled themes loaded cover")
+	if a.state.Artwork != cover || calls != 3 {
+		t.Fatal("default cover lost when catalog disabled")
 	}
 }

@@ -49,11 +49,6 @@ type Renderer interface {
 	Render(AppState) error
 }
 
-type Backlight interface {
-	Read() BrightnessState
-	Set(context.Context, int) error
-}
-
 type App struct {
 	state               AppState
 	player              Player
@@ -65,8 +60,6 @@ type App struct {
 	settingsSavePending bool
 	savedSettings       SettingsState
 	logger              *slog.Logger
-	readBattery         func() BatteryState
-	backlight           Backlight
 	systemVolume        func(context.Context, int) error
 	refreshResults      chan Event
 	refreshWorker       sync.WaitGroup
@@ -85,15 +78,6 @@ func WithLogger(logger *slog.Logger) Option {
 			a.logger = logger
 		}
 	}
-}
-
-// WithBatteryReader supplies a quick snapshot of the device's battery.
-func WithBatteryReader(read func() BatteryState) Option {
-	return func(a *App) { a.readBattery = read }
-}
-
-func WithBacklight(backlight Backlight) Option {
-	return func(a *App) { a.backlight = backlight }
 }
 
 func WithSystemVolume(change func(context.Context, int) error) Option {
@@ -157,13 +141,6 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		}
 	}()
 
-	var statusTicks <-chan time.Time
-	if a.readBattery != nil || a.backlight != nil {
-		a.readStatus()
-		ticker := time.NewTicker(10 * time.Second)
-		defer ticker.Stop()
-		statusTicks = ticker.C
-	}
 	if err := a.render(); err != nil {
 		return err
 	}
@@ -280,14 +257,6 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 			if err := a.apply(runCtx, event); err != nil {
 				return err
 			}
-		case <-statusTicks:
-			battery, brightness := a.state.Battery, a.state.Brightness
-			a.readStatus()
-			if battery != a.state.Battery || brightness != a.state.Brightness {
-				if err := a.render(); err != nil {
-					return err
-				}
-			}
 		case <-a.settingsTimer.C:
 			a.settingsSavePending = false
 			if err := a.flushSettings(runCtx); err != nil {
@@ -321,15 +290,6 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 				return err
 			}
 		}
-	}
-}
-
-func (a *App) readStatus() {
-	if a.readBattery != nil {
-		a.state.Battery = a.readBattery()
-	}
-	if a.backlight != nil {
-		a.state.Brightness = a.backlight.Read()
 	}
 }
 
@@ -404,16 +364,6 @@ func (a *App) execute(ctx context.Context, command command) error {
 			return failed("player", "set_volume", err, "volume", c.volume)
 		}
 		a.logger.Info("volume changed", "component", "player", "operation", "set_volume", "volume", c.volume)
-	case setBrightness:
-		if a.backlight == nil {
-			return nil
-		}
-		err := a.backlight.Set(ctx, c.percent)
-		a.state.BrightnessError = err != nil
-		if err != nil && ctx.Err() == nil {
-			a.logger.Warn("brightness adjustment failed", "error", err)
-		}
-		a.state.Brightness = a.backlight.Read()
 	case setEqualizer:
 		if err := a.player.SetEqualizer(ctx, c.preset); err != nil {
 			return failed("player", "set_equalizer", fmt.Errorf("set equalizer: %w", err), "preset", c.preset)
@@ -455,11 +405,11 @@ func (a *App) execute(ctx context.Context, command command) error {
 // Load at most once per track while a cover theme is active; UI never reads files.
 func (a *App) updateArtwork(ctx context.Context) {
 	t := a.state.SelectedTheme()
-	if t == nil && a.state.ThemesEnabled {
+	if t == nil {
 		defaultTheme := theme.Default()
 		t = &defaultTheme
 	}
-	if t == nil || t.NowPlaying.Artwork != "cover" || !a.state.Player.HasTrack || a.loadArtwork == nil {
+	if t.NowPlaying.Artwork != "cover" || !a.state.Player.HasTrack || a.loadArtwork == nil {
 		a.state.Artwork = nil
 		a.artworkLoaded = false
 		return

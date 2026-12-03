@@ -17,7 +17,6 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/library"
 	"github.com/OpeniPod/OpeniPod/internal/logging"
 	"github.com/OpeniPod/OpeniPod/internal/player"
-	"github.com/OpeniPod/OpeniPod/internal/power"
 	"github.com/OpeniPod/OpeniPod/internal/storage"
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
@@ -132,16 +131,13 @@ func launchDesktop(ctx context.Context, opts options, logger *slog.Logger) error
 		logger.Warn("using the X11 window backend", "reason", err)
 	}
 	return desktop.Run(opts.scale, func(window *desktop.Window) error {
-		if opts.nativePanel {
-			window.UseNativePanel()
-		}
 		return runApplication(ctx, opts, player.NewPlayer(), window, window, logger)
 	})
 }
 
 // App.Run owns player shutdown. Tests supply a fake player and frontend.
 func runApplication(ctx context.Context, opts options, audio app.Player, input app.Input, renderer app.Renderer, logger *slog.Logger) error {
-	controls := []app.Option{app.WithLogger(logger), app.WithBatteryReader(power.ReadBattery), app.WithArtworkLoader(library.ReadArtwork)}
+	controls := []app.Option{app.WithLogger(logger), app.WithArtworkLoader(library.ReadArtwork)}
 	if opts.themesDir != "" {
 		controls = append(controls, app.WithThemeLoader(func() ([]theme.Entry, error) {
 			if err := os.MkdirAll(opts.themesDir, 0700); err != nil {
@@ -151,7 +147,7 @@ func runApplication(ctx context.Context, opts options, audio app.Player, input a
 		}))
 	}
 	if os.Getenv("OPENIPOD_SYSTEM_CONTROLS") == "1" {
-		controls = append(controls, app.WithBacklight(power.NewBacklight()), app.WithSystemVolume(changeSystemVolume))
+		controls = append(controls, app.WithSystemVolume(changeSystemVolume))
 	}
 	application := app.New(audio, library.NewFilesystem(opts.musicDir),
 		storage.NewFile(opts.settingsFile), input, renderer, controls...)
