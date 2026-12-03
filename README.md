@@ -13,7 +13,8 @@ settings. Use the keyboard to develop and test on a laptop or in QEMU.
 
 ## Customize the design
 
-Run `go run ./cmd/theme-editor` and open <http://127.0.0.1:8765/>.
+Run `make theme-editor` and open <http://127.0.0.1:8765/>.
+If the port is occupied, use `make theme-editor PORT=8766` instead.
 Create or import a JSON theme, copy it to `~/Themes`, and select it in
 Settings → Themes. See the [theme guide](docs/themes.md) for USB transfer,
 preview and validation.

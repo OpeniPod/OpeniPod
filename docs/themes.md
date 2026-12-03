@@ -3,11 +3,14 @@
 Run the browser editor on the development computer (Go 1.23 or newer):
 
 ```sh
-go run ./cmd/theme-editor
+make theme-editor
 ```
 
-Open <http://127.0.0.1:8765/>. The editor uses the player's Go renderer,
-not a separate mockup. Tracks and Now Playing show sample music; use the
+Open <http://127.0.0.1:8765/>. If the port is in use, run
+`make theme-editor PORT=8766` and open <http://127.0.0.1:8766/> instead.
+Without Make, use `go run ./cmd/theme-editor -port 8766`.
+Stop the editor with Ctrl+C in its terminal. The editor uses the player's
+Go renderer, not a separate mockup. Tracks and Now Playing show sample music; use the
 height, track, playback status and position controls to preview different
 states. The real title, cover, battery, system panel and output dimensions
 depend on the device. Phosh owns its panel in native-panel mode.
@@ -17,6 +20,7 @@ track row geometry, Now Playing block order and sizes. Optional album art,
 artist, repeat/shuffle labels and the vinyl needle can be hidden. Vinyl
 colors can be fixed or selected deterministically from a palette by track
 ID; position changes rotate the record and pausing freezes its rotation.
+Selecting another sample track resets the preview position to zero.
 Disable animation for a stationary record. The needle parks during track
 changes and moves into place at the start of playback. On small displays,
 artwork and gaps shrink before essential playback controls.
@@ -52,6 +56,11 @@ The same editor and player work on the development computer. Use
 settings location is unchanged; `--settings-file` can isolate a test.
 
 ## Acceptance
+
+On a development host with Chromium and Node.js 20 or newer, run
+`node --experimental-websocket scripts/test-theme-editor-browser.mjs` to
+check live rendering and controls in a private headless browser. No npm
+packages are required. The script starts and stops its own local editor.
 
 Export two distinctly different designs, for example an album cover above
 metadata and a vinyl record below large playback buttons. Import both
