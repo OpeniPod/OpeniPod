@@ -63,7 +63,8 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			state.Navigation.HomeIndex = e.Index
 			valid = true
 		case ScreenTracks:
-			if e.Index < 0 || e.Index >= len(state.Library.Tracks) {
+			if e.Index < 0 || e.Index >= len(state.Library.Tracks) ||
+				state.Library.Tracks[e.Index].ID != e.TrackID {
 				break
 			}
 			state.Navigation.TrackIndex = e.Index
@@ -93,6 +94,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		case ScreenSettings:
 			switch state.Navigation.SettingsIndex {
 			case SettingsUpdateLibrary:
+				if state.Library.Refreshing {
+					break
+				}
+				state.Library.Refreshing = true
 				state.Error = ""
 				return state, []command{refreshLibrary{}}
 			case SettingsEqualizer:
@@ -176,11 +181,15 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		state.Settings = settings
 		state = rebuildOrder(state, currentTrackID(state), "")
 	case LibraryLoaded:
+		if !state.Library.Refreshing {
+			state.Error = ""
+		}
+		state.Library.Refreshing = false
 		state.Library.Tracks = append([]music.Track(nil), e.Tracks...)
 		state.Navigation.TrackIndex = clamp(state.Navigation.TrackIndex, 0, max(0, len(e.Tracks)-1))
-		state.Error = ""
 		state = rebuildOrder(state, currentTrackID(state), "")
 	case LibraryLoadFailed:
+		state.Library.Refreshing = false
 		state.Error = e.Err.Error()
 	case PlaybackStarted:
 		if state.Player.Status == StatusStarting && state.Player.HasTrack && state.Player.Track.ID != e.Track.ID {

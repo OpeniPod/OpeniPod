@@ -280,7 +280,7 @@ func TestSelectingUpdateLibraryRequestsRefresh(t *testing.T) {
 		Error:      "previous failure",
 	}
 	got, commands := Reduce(state, SelectPressed{})
-	if got.Error != "" || got.Screen != ScreenSettings || len(got.Library.Tracks) != 1 {
+	if got.Error != "" || got.Screen != ScreenSettings || len(got.Library.Tracks) != 1 || !got.Library.Refreshing {
 		t.Fatalf("refresh request state = %+v", got)
 	}
 	if len(commands) != 1 {
@@ -288,6 +288,10 @@ func TestSelectingUpdateLibraryRequestsRefresh(t *testing.T) {
 	}
 	if _, ok := commands[0].(refreshLibrary); !ok {
 		t.Fatalf("command = %#v, want library refresh", commands[0])
+	}
+	duplicate, commands := Reduce(got, SelectPressed{})
+	if !duplicate.Library.Refreshing || len(commands) != 0 {
+		t.Fatalf("duplicate refresh request = %+v, commands=%v", duplicate.Library, commands)
 	}
 }
 
@@ -316,12 +320,12 @@ func TestSettingsNavigationSelectsAndCyclesEqualizer(t *testing.T) {
 func TestLibraryRefreshResults(t *testing.T) {
 	oldTrack := music.Track{ID: "old", Title: "Old"}
 	state := AppState{
-		Library:    LibraryState{Tracks: []music.Track{oldTrack, {ID: "second"}}},
+		Library:    LibraryState{Tracks: []music.Track{oldTrack, {ID: "second"}}, Refreshing: true},
 		Navigation: NavigationState{TrackIndex: 1},
 		Player:     PlayerState{Track: oldTrack, HasTrack: true, Status: StatusPlaying},
 	}
 	failed, _ := Reduce(state, LibraryLoadFailed{Err: errors.New("scan failed")})
-	if len(failed.Library.Tracks) != 2 || failed.Error != "scan failed" || failed.Navigation.TrackIndex != 1 {
+	if len(failed.Library.Tracks) != 2 || failed.Error != "scan failed" || failed.Navigation.TrackIndex != 1 || failed.Library.Refreshing {
 		t.Fatalf("failed refresh state = %+v", failed)
 	}
 
@@ -335,5 +339,14 @@ func TestLibraryRefreshResults(t *testing.T) {
 	loaded, _ = Reduce(loaded, LibraryLoaded{})
 	if len(loaded.Library.Tracks) != 0 || loaded.Navigation.TrackIndex != 0 {
 		t.Fatalf("empty refresh state = %+v", loaded)
+	}
+}
+
+func TestRefreshSuccessPreservesConcurrentPlaybackError(t *testing.T) {
+	state := AppState{Library: LibraryState{Refreshing: true}}
+	state, _ = Reduce(state, PlaybackError{Err: errors.New("decoder failed")})
+	state, _ = Reduce(state, LibraryLoaded{Tracks: []music.Track{{ID: "new"}}})
+	if state.Library.Refreshing || len(state.Library.Tracks) != 1 || state.Error != "decoder failed" {
+		t.Fatalf("refresh replaced unrelated playback error: %+v", state)
 	}
 }

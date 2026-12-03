@@ -48,18 +48,20 @@ type Backlight interface {
 }
 
 type App struct {
-	state         AppState
-	player        Player
-	library       Library
-	storage       Storage
-	input         Input
-	ui            Renderer
-	settingsTimer *time.Timer
-	savedSettings SettingsState
-	logger        *slog.Logger
-	readBattery   func() BatteryState
-	backlight     Backlight
-	systemVolume  func(context.Context, int) error
+	state          AppState
+	player         Player
+	library        Library
+	storage        Storage
+	input          Input
+	ui             Renderer
+	settingsTimer  *time.Timer
+	savedSettings  SettingsState
+	logger         *slog.Logger
+	readBattery    func() BatteryState
+	backlight      Backlight
+	systemVolume   func(context.Context, int) error
+	refreshResults chan Event
+	refreshWorker  sync.WaitGroup
 }
 
 type Option func(*App)
@@ -102,7 +104,8 @@ func New(player Player, library Library, storage Storage, input Input, ui Render
 	return a
 }
 
-// Run owns all state mutations. Only input collection runs in a separate goroutine.
+// Run owns all state mutations. Input collection and explicit library refreshes
+// run in separate, cancellable workers.
 func (a *App) Run(ctx context.Context) (runErr error) {
 	a.logger.Info("application started", "component", "app", "operation", "start")
 	stopReason := "input_eof"
@@ -123,10 +126,12 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		a.logger.Info("application stopped", "component", "app", "operation", "stop", "reason", stopReason)
 	}()
 	runCtx, cancel := context.WithCancel(ctx)
+	a.refreshResults = make(chan Event, 1)
 	var inputWorker sync.WaitGroup
 	defer func() {
 		cancel()
 		inputWorker.Wait()
+		a.refreshWorker.Wait()
 		if err := a.player.Close(); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("close player: %w", err))
 		}
@@ -158,6 +163,7 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 	a.settingsTimer = time.NewTimer(time.Hour)
 	a.settingsTimer.Stop()
 	defer func() {
+		cancel()
 		a.settingsTimer.Stop()
 		// Flush the current state even if executing its player command failed.
 		// The run context may already be cancelled when shutdown starts.
@@ -207,8 +213,9 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 	var inputEventStream <-chan Event = inputEvents
 	var inputResultStream <-chan error = inputResult
 	for {
-		// A pipe may reach EOF with input and player events still buffered.
-		if inputEventStream == nil && inputResultStream == nil {
+		// EOF drains buffered events and an in-flight explicit refresh.
+		// Quit or cancellation can still stop the worker.
+		if inputEventStream == nil && inputResultStream == nil && !a.state.Library.Refreshing {
 			select {
 			case event, ok := <-playerEvents:
 				if !ok {
@@ -226,6 +233,14 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		case <-runCtx.Done():
 			stopReason = "cancelled"
 			return nil
+		case event := <-a.refreshResults:
+			if runCtx.Err() != nil {
+				stopReason = "cancelled"
+				return nil
+			}
+			if err := a.apply(runCtx, event); err != nil {
+				return err
+			}
 		case <-statusTicks:
 			battery, brightness := a.state.Battery, a.state.Brightness
 			a.readStatus()
@@ -361,14 +376,22 @@ func (a *App) execute(ctx context.Context, command command) error {
 		}
 	case refreshLibrary:
 		a.logger.Debug("refreshing library", "component", "library", "operation", "refresh")
-		tracks, err := a.library.Refresh(ctx)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil {
-			return a.update(ctx, LibraryLoadFailed{Err: fmt.Errorf("update library: %w", err)})
-		}
-		return a.update(ctx, LibraryLoaded{Tracks: tracks})
+		a.refreshWorker.Add(1)
+		go func() {
+			defer a.refreshWorker.Done()
+			tracks, err := a.library.Refresh(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			var result Event = LibraryLoaded{Tracks: tracks}
+			if err != nil {
+				result = LibraryLoadFailed{Err: fmt.Errorf("update library: %w", err)}
+			}
+			select {
+			case a.refreshResults <- result:
+			case <-ctx.Done():
+			}
+		}()
 	}
 	return nil
 }

@@ -197,7 +197,7 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	click(app.Scroll{Delta: 4})
 	waitFor("second screen of tracks", func(s app.AppState) bool { return s.Navigation.TrackIndex == 4 })
 	// The last track on the second page must be reachable in one page turn.
-	click(app.ItemActivated{Screen: app.ScreenTracks, Index: 7})
+	click(app.ItemActivated{Screen: app.ScreenTracks, Index: 7, TrackID: tracks[7].ID})
 	waitFor("play clicked track", func(s app.AppState) bool {
 		return s.Screen == app.ScreenNowPlaying && s.Player.Status == app.StatusPlaying && s.Player.Track.ID == tracks[7].ID
 	})
@@ -273,5 +273,25 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	saved, err := settings.LoadSettings(context.Background())
 	if err != nil || saved.Volume != 60 || saved.Repeat != app.RepeatOne || !saved.Shuffle {
 		t.Fatalf("saved settings = %+v, error = %v", saved, err)
+	}
+}
+
+func TestTrackClickIsCancelledWhenRefreshReplacesRow(t *testing.T) {
+	window, _ := newTestWindow(t)
+	state := app.AppState{Screen: app.ScreenTracks, Library: app.LibraryState{
+		Tracks: []music.Track{{ID: "old", Title: "Old"}},
+	}}
+	if err := window.Render(state); err != nil {
+		t.Fatal(err)
+	}
+	press := clickControl(t, state, app.ItemActivated{Screen: app.ScreenTracks, Index: 0, TrackID: "old"}, window.size)
+	window.pointerEvent(press)
+	state.Library.Tracks = []music.Track{{ID: "new", Title: "New"}}
+	if err := window.Render(state); err != nil {
+		t.Fatal(err)
+	}
+	press.Direction = mouse.DirRelease
+	if got := window.pointerEvent(press); got != nil {
+		t.Fatalf("release activated a different track after refresh: %#v", got)
 	}
 }

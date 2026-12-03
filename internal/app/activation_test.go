@@ -34,7 +34,7 @@ func TestItemActivatedStartsSelectedTrack(t *testing.T) {
 		Screen:     ScreenTracks,
 		Navigation: NavigationState{TrackIndex: 0},
 		Library:    LibraryState{Tracks: tracks},
-	}, ItemActivated{Screen: ScreenTracks, Index: 2})
+	}, ItemActivated{Screen: ScreenTracks, Index: 2, TrackID: "third"})
 
 	if state.Navigation.TrackIndex != 2 || state.Screen != ScreenNowPlaying || state.Player.Track.ID != "third" || state.Player.Status != StatusStarting {
 		t.Fatalf("track activation state = %+v", state)
@@ -54,6 +54,7 @@ func TestItemActivatedIgnoresInvalidOrStaleRows(t *testing.T) {
 	for _, event := range []ItemActivated{
 		{Screen: ScreenTracks, Index: -1},
 		{Screen: ScreenTracks, Index: 2},
+		{Screen: ScreenTracks, Index: 0, TrackID: "removed-track"},
 		{Screen: ScreenSettings, Index: 0},
 		{Screen: ScreenNowPlaying, Index: 0},
 	} {
