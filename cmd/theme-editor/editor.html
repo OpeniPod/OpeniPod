@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OpeniPod Theme Studio</title>
+  <link rel="icon" href="data:,">
   <style>
     :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; background: #0a1220; color: #eff5fa; }
     * { box-sizing: border-box; }
@@ -326,9 +327,16 @@
       buildPalette(); schedulePreview();
     }
   });
-  for (const id of ['height', 'status', 'track']) {
+  for (const id of ['height', 'status']) {
     el(id).addEventListener('change', schedulePreview);
   }
+  el('track').addEventListener('change', () => {
+    // Match a new track in the player: start at zero so the needle parks
+    // and returns during the opening animation, rather than inheriting time.
+    positionMs = 0;
+    updateTime();
+    schedulePreview();
+  });
   function updateTime() {
     const total = Math.floor(positionMs / 1000);
     el('time-label').textContent = `${String(Math.floor(total / 60)).padStart(2,'0')}:${String(total % 60).padStart(2,'0')}`;

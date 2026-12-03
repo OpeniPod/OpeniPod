@@ -1,7 +1,12 @@
-.PHONY: all run test race vet fmt check
+.PHONY: all run theme-editor test race vet fmt check
+
+PORT ?= 8765
 
 run:
 	go run ./cmd/player
+
+theme-editor:
+	go run ./cmd/theme-editor -port $(PORT)
 
 test:
 	go test ./...
