@@ -20,6 +20,9 @@ jobs:
       - name: Check issue coordination
         run: bash scripts/test-claim-issue.sh
 
+      - name: Check optional Phosh autostart
+        run: sh scripts/test-phosh-autostart.sh
+
       - name: Install audio dependencies
         run: |
           sudo apt-get update
