@@ -66,6 +66,32 @@ func TestRenderAllScreens(t *testing.T) {
 	}
 }
 
+func TestNativePanelOwnsStatusAndQuickControls(t *testing.T) {
+	display := newTestDisplay(t)
+	display.UseNativePanel()
+	state := app.AppState{Screen: app.ScreenHome, StatusShadeOpen: true, Battery: app.BatteryState{Known: true, Percent: 75}}
+
+	img := display.Render(state)
+	for y := 0; y < statusBarHeight; y++ {
+		for x := 0; x < ScreenWidth; x++ {
+			if got := img.RGBAAt(x, y); got != colorBackground {
+				t.Fatalf("pixel at (%d, %d) = %v, want player background with no built-in status bar", x, y, got)
+			}
+		}
+	}
+
+	controls := display.ControlsForSize(state, image.Pt(ScreenWidth, ScreenHeight))
+	for _, control := range controls {
+		switch control.Event.(type) {
+		case app.OpenStatusShade, app.CloseStatusShade, app.SetBrightness:
+			t.Fatalf("native system panel mode still has player quick control %T", control.Event)
+		}
+	}
+	if !hasControlEvent(controls, app.ItemActivated{Screen: app.ScreenHome, Index: 0}) {
+		t.Fatal("native system panel mode removed the player's home controls")
+	}
+}
+
 func TestRenderSizeAndControlsUseResponsiveCanvas(t *testing.T) {
 	display := newTestDisplay(t)
 	tall := image.Pt(ScreenWidth, 427)
@@ -113,6 +139,43 @@ func TestRenderSizeAndControlsUseResponsiveCanvas(t *testing.T) {
 		}
 	}
 	t.Fatal("wide canvas has no centered Home control")
+}
+
+func TestRenderPixelsRasterizesFontsAtOutputResolution(t *testing.T) {
+	display := newTestDisplay(t)
+	state := app.AppState{
+		Screen: app.ScreenTracks,
+		Library: app.LibraryState{Tracks: []music.Track{
+			{Title: "A track with readable text", Artist: "An artist"},
+		}},
+	}
+	logicalSize := image.Pt(ScreenWidth, ScreenHeight)
+	pixelSize := image.Pt(ScreenWidth*2, ScreenHeight*2)
+
+	lowResolution := display.RenderSize(state, logicalSize)
+	highResolution := display.RenderPixels(state, logicalSize, pixelSize)
+	if got := highResolution.Bounds().Size(); got != pixelSize {
+		t.Fatalf("pixel render size = %v, want %v", got, pixelSize)
+	}
+
+	// Native-size vector text has different edge pixels from a nearest-neighbor
+	// enlargement of the reference frame.
+	differences := 0
+	for y := 36 * 2; y < 100*2; y++ {
+		for x := 16 * 2; x < 224*2; x++ {
+			if highResolution.RGBAAt(x, y) != lowResolution.RGBAAt(x/2, y/2) {
+				differences++
+			}
+		}
+	}
+	if differences == 0 {
+		t.Fatal("high-resolution text matches nearest-neighbor enlargement")
+	}
+
+	oneX := display.RenderPixels(state, logicalSize, logicalSize)
+	if !imagesEqualInRect(oneX, lowResolution, lowResolution.Bounds()) {
+		t.Fatal("1x pixel rendering changed RenderSize output")
+	}
 }
 
 func TestRenderDoesNotMutateState(t *testing.T) {

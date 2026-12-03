@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"strings"
 	"time"
 
@@ -47,9 +48,22 @@ var (
 )
 
 type Display struct {
-	titleFace font.Face
-	bodyFace  font.Face
-	smallFace font.Face
+	titleFace   font.Face
+	bodyFace    font.Face
+	smallFace   font.Face
+	nativePanel bool
+	parsedFont  *opentype.Font
+	scaledFaces *displayFaces
+	scaleX      float64
+	scaleY      float64
+	canvasSize  image.Point
+}
+
+type displayFaces struct {
+	scale float64
+	title font.Face
+	body  font.Face
+	small font.Face
 }
 
 // Control describes an actionable region in the 240x320 display coordinate
@@ -202,10 +216,18 @@ func Controls(state app.AppState) []Control {
 // used by RenderSize. The content stays at the reference width and is centered
 // when the canvas is wider.
 func ControlsForSize(state app.AppState, size image.Point) []Control {
+	return controlsForSize(state, size, true)
+}
+
+func (d *Display) ControlsForSize(state app.AppState, size image.Point) []Control {
+	return controlsForSize(state, size, !d.nativePanel)
+}
+
+func controlsForSize(state app.AppState, size image.Point, showStatusBar bool) []Control {
 	size.X = max(1, size.X)
 	size.Y = max(ScreenHeight, size.Y)
 	contentOffset := (size.X - ScreenWidth) / 2
-	if state.StatusShadeOpen {
+	if showStatusBar && state.StatusShadeOpen {
 		return statusControls(state, size)
 	}
 	layout := layoutForSize(state, size.Y)
@@ -250,8 +272,16 @@ func ControlsForSize(state app.AppState, size image.Point) []Control {
 		Control{Bounds: layout.volumeDown.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: -10}},
 		Control{Bounds: layout.volumeUp.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: 10}},
 	)
-	controls = append(controls, statusControls(state, size)...)
+	if showStatusBar {
+		controls = append(controls, statusControls(state, size)...)
+	}
 	return controls
+}
+
+// UseNativePanel leaves status information and quick controls to the phone's
+// system panel instead of drawing a second status bar in the player.
+func (d *Display) UseNativePanel() {
+	d.nativePanel = true
 }
 
 func seekControlsAvailable(state app.AppState) bool {
@@ -267,45 +297,56 @@ func NewDisplay() (*Display, error) {
 		return nil, fmt.Errorf("parse embedded display font: %w", err)
 	}
 
-	newFace := func(size float64) (font.Face, error) {
+	faces, err := newDisplayFaces(parsed, 1)
+	if err != nil {
+		return nil, err
+	}
+	return &Display{
+		titleFace: faces.title, bodyFace: faces.body, smallFace: faces.small,
+		parsedFont: parsed,
+	}, nil
+}
+
+func newDisplayFaces(parsed *opentype.Font, scale float64) (*displayFaces, error) {
+	faces := &displayFaces{scale: scale}
+	sizes := []struct {
+		pointSize float64
+		face      *font.Face
+	}{
+		{19, &faces.title},
+		{13, &faces.body},
+		{10, &faces.small},
+	}
+	for _, entry := range sizes {
 		face, err := opentype.NewFace(parsed, &opentype.FaceOptions{
-			Size:    size,
-			DPI:     72,
-			Hinting: font.HintingFull,
+			Size: entry.pointSize * scale, DPI: 72, Hinting: font.HintingFull,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("create display font face at %g points: %w", size, err)
+			_ = faces.close()
+			return nil, fmt.Errorf("create display font face at %g points: %w", entry.pointSize*scale, err)
 		}
-		return face, nil
+		*entry.face = face
 	}
+	return faces, nil
+}
 
-	titleFace, err := newFace(19)
-	if err != nil {
-		return nil, err
+func (f *displayFaces) close() error {
+	var result error
+	for _, face := range []font.Face{f.title, f.body, f.small} {
+		if face != nil {
+			result = errors.Join(result, face.Close())
+		}
 	}
-	bodyFace, err := newFace(13)
-	if err != nil {
-		titleFace.Close()
-		return nil, err
-	}
-	smallFace, err := newFace(10)
-	if err != nil {
-		titleFace.Close()
-		bodyFace.Close()
-		return nil, err
-	}
-
-	return &Display{titleFace: titleFace, bodyFace: bodyFace, smallFace: smallFace}, nil
+	return result
 }
 
 func (d *Display) Close() error {
-	var closeErrs []error
-	for _, face := range []font.Face{d.titleFace, d.bodyFace, d.smallFace} {
-		if err := face.Close(); err != nil {
-			closeErrs = append(closeErrs, err)
-		}
+	result := errors.Join(d.titleFace.Close(), d.bodyFace.Close(), d.smallFace.Close())
+	if d.scaledFaces != nil {
+		result = errors.Join(result, d.scaledFaces.close())
+		d.scaledFaces = nil
 	}
-	return errors.Join(closeErrs...)
+	return result
 }
 
 func (d *Display) Render(state app.AppState) *image.RGBA {
@@ -318,11 +359,61 @@ func (d *Display) Render(state app.AppState) *image.RGBA {
 func (d *Display) RenderSize(state app.AppState, size image.Point) *image.RGBA {
 	size.X = max(1, size.X)
 	size.Y = max(ScreenHeight, size.Y)
-	img := image.NewRGBA(image.Rectangle{Max: size})
-	d.fillRect(img, img.Bounds(), colorBackground)
-	content := image.NewRGBA(image.Rect(0, 0, ScreenWidth, size.Y))
-	d.fillRect(content, content.Bounds(), colorBackground)
-	layout := layoutForSize(state, size.Y)
+	return d.renderPixels(state, size, size, 1, 1, nil)
+}
+
+// RenderPixels draws the logical layout directly at pixelSize. Vector fonts
+// and geometry are rasterized at the output resolution instead of enlarging a
+// low-resolution frame. Controls remain in logicalSize coordinates.
+func (d *Display) RenderPixels(state app.AppState, logicalSize, pixelSize image.Point) *image.RGBA {
+	logicalSize.X = max(1, logicalSize.X)
+	logicalSize.Y = max(ScreenHeight, logicalSize.Y)
+	pixelSize.X = max(1, pixelSize.X)
+	pixelSize.Y = max(1, pixelSize.Y)
+	scaleX := float64(pixelSize.X) / float64(logicalSize.X)
+	scaleY := float64(pixelSize.Y) / float64(logicalSize.Y)
+	scale := math.Sqrt(scaleX * scaleY)
+
+	faces := d.facesForScale(scale)
+	return d.renderPixels(state, logicalSize, pixelSize, scaleX, scaleY, faces)
+}
+
+func (d *Display) facesForScale(scale float64) *displayFaces {
+	if scale == 1 {
+		if d.scaledFaces != nil {
+			_ = d.scaledFaces.close()
+			d.scaledFaces = nil
+		}
+		return nil
+	}
+	if d.scaledFaces != nil && d.scaledFaces.scale == scale {
+		return d.scaledFaces
+	}
+	faces, err := newDisplayFaces(d.parsedFont, scale)
+	if err != nil {
+		return nil
+	}
+	if d.scaledFaces != nil {
+		_ = d.scaledFaces.close()
+	}
+	d.scaledFaces = faces
+	return faces
+}
+
+func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.Point, scaleX, scaleY float64, faces *displayFaces) *image.RGBA {
+	renderer := *d
+	renderer.scaleX = scaleX
+	renderer.scaleY = scaleY
+	renderer.canvasSize = logicalSize
+	renderer.scaledFaces = faces
+	d = &renderer
+
+	img := image.NewRGBA(image.Rectangle{Max: pixelSize})
+	draw.Draw(img, img.Bounds(), image.NewUniform(colorBackground), image.Point{}, draw.Src)
+	contentBounds := scaleRect(image.Rect(0, 0, ScreenWidth, logicalSize.Y), scaleX, scaleY)
+	content := image.NewRGBA(image.Rectangle{Max: contentBounds.Size()})
+	draw.Draw(content, content.Bounds(), image.NewUniform(colorBackground), image.Point{}, draw.Src)
+	layout := layoutForSize(state, logicalSize.Y)
 
 	d.drawText(content, d.titleFace, screenTitle(state.Screen), margin, 38, colorText)
 	d.fillRect(content, image.Rect(margin, headerRuleY, contentRight, headerRuleY+1), colorPanel)
@@ -346,10 +437,12 @@ func (d *Display) RenderSize(state app.AppState, size image.Point) *image.RGBA {
 		d.renderError(content, errorMessage, layout)
 	}
 	d.renderGlobalControls(content, state, layout)
-	contentX := (size.X - ScreenWidth) / 2
-	d.fillRect(img, image.Rect(contentX, 0, contentX+ScreenWidth, size.Y), colorBackground)
-	draw.Draw(img, image.Rect(contentX, 0, contentX+ScreenWidth, size.Y), content, image.Point{}, draw.Src)
-	d.renderStatus(img, state)
+	contentX := (logicalSize.X - ScreenWidth) / 2
+	contentRect := scaleRect(image.Rect(contentX, 0, contentX+ScreenWidth, logicalSize.Y), scaleX, scaleY)
+	draw.Draw(img, contentRect, content, image.Point{}, draw.Src)
+	if !d.nativePanel {
+		d.renderStatus(img, state)
+	}
 	return img
 }
 
@@ -540,17 +633,45 @@ func (d *Display) drawSelection(img *image.RGBA, row image.Rectangle) {
 }
 
 func (d *Display) drawText(img *image.RGBA, face font.Face, text string, x, baseline int, c color.Color) {
+	drawFace := face
+	if d.scaledFaces != nil {
+		switch face {
+		case d.titleFace:
+			drawFace = d.scaledFaces.title
+		case d.bodyFace:
+			drawFace = d.scaledFaces.body
+		case d.smallFace:
+			drawFace = d.scaledFaces.small
+		}
+	}
 	drawer := font.Drawer{
 		Dst:  img,
 		Src:  image.NewUniform(c),
-		Face: face,
-		Dot:  fixed.P(x, baseline),
+		Face: drawFace,
+		Dot: fixed.Point26_6{
+			X: fixed.Int26_6(math.Round(float64(x) * d.scaleX * 64)),
+			Y: fixed.Int26_6(math.Round(float64(baseline) * d.scaleY * 64)),
+		},
 	}
 	drawer.DrawString(text)
 }
 
 func (d *Display) fillRect(img *image.RGBA, rect image.Rectangle, c color.Color) {
+	if d.scaleX != 0 && d.scaleY != 0 {
+		rect = scaleRect(rect, d.scaleX, d.scaleY)
+	}
 	draw.Draw(img, rect, &image.Uniform{C: c}, image.Point{}, draw.Src)
+}
+
+func scaleRect(rect image.Rectangle, scaleX, scaleY float64) image.Rectangle {
+	// Select pixels whose centers fall inside the scaled rectangle. Hit
+	// testing uses the same pixel centers, including at fractional scales.
+	return image.Rect(
+		int(math.Ceil(float64(rect.Min.X)*scaleX-0.5)),
+		int(math.Ceil(float64(rect.Min.Y)*scaleY-0.5)),
+		int(math.Ceil(float64(rect.Max.X)*scaleX-0.5)),
+		int(math.Ceil(float64(rect.Max.Y)*scaleY-0.5)),
+	)
 }
 
 func (d *Display) drawWrapped(

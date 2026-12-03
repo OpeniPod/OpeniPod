@@ -1,0 +1,201 @@
+//go:build linux && (amd64 || arm64)
+
+package desktop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"runtime"
+
+	"github.com/OpeniPod/OpeniPod/internal/app"
+	"github.com/OpeniPod/OpeniPod/internal/ui"
+	"golang.org/x/mobile/event/key"
+	"golang.org/x/mobile/event/mouse"
+)
+
+// RunWayland opens a native Wayland window and supplies its app adapters.
+func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(context.Context, app.Input, app.Renderer) error) (runErr error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	display, err := ui.NewDisplay()
+	if err != nil {
+		return err
+	}
+	defer func() { runErr = errors.Join(runErr, display.Close()) }()
+	if nativePanel {
+		display.UseNativePanel()
+	}
+
+	size := image.Pt(ui.ScreenWidth*scale, ui.ScreenHeight*scale)
+	window := &Window{display: display, size: size, pixelScale: 1}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	input := make(waylandInput, 64)
+	send := func(event app.Event) bool {
+		if _, quit := event.(app.QuitRequested); quit {
+			cancel()
+			return true
+		}
+		if event == nil {
+			return false
+		}
+		select {
+		case input <- event:
+		default:
+		}
+		return true
+	}
+
+	var gtk *gtkWindow
+	var previousFrame *image.RGBA
+	var pixels []byte
+	gtk, err = openGTK(size.X, size.Y, nativePanel, gtkCallbacks{
+		Size: func(width, height, scale int) {
+			_ = window.resizeWithScale(image.Pt(width, height), scale)
+		},
+		Key: func(keyval, state uint32) bool {
+			event, _ := keyEvent(waylandKeyEvent(keyval, state))
+			return send(event)
+		},
+		Pointer: func(x, y float64, kind int) bool {
+			event := mouse.Event{X: float32(x), Y: float32(y)}
+			switch kind {
+			case 1:
+				event.Button, event.Direction = mouse.ButtonLeft, mouse.DirPress
+			case 2:
+				event.Button, event.Direction = mouse.ButtonLeft, mouse.DirRelease
+			}
+			send(window.pointerEvent(event))
+			return true
+		},
+		Scroll: func(delta int) bool { return send(app.Scroll{Delta: delta}) },
+		Blur:   window.cancelPointer,
+		Close:  cancel,
+		Draw: func(cr uintptr) {
+			window.mu.Lock()
+			frame, scale := window.frame, window.pixelScale
+			window.mu.Unlock()
+			if frame == nil || gtk == nil {
+				return
+			}
+			if frame != previousFrame {
+				pixels = cairoPixels(pixels, frame)
+				previousFrame = frame
+			}
+			gtk.paint(cr, pixels, frame.Bounds().Dx(), frame.Bounds().Dy(), frame.Stride, scale)
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrWaylandUnavailable, err)
+	}
+	defer gtk.close()
+
+	redraw := make(chan struct{}, 1)
+	window.frameReady = func() {
+		select {
+		case redraw <- struct{}{}:
+			gtk.wake()
+		default:
+		}
+	}
+	result := make(chan error, 1)
+	wakeDone := make(chan struct{})
+	go func() {
+		defer close(wakeDone)
+		result <- run(runCtx, input, window)
+		gtk.wake()
+	}()
+	for {
+		select {
+		case err := <-result:
+			<-wakeDone
+			return err
+		default:
+		}
+		select {
+		case <-redraw:
+			gtk.queueDraw()
+		default:
+		}
+		gtk.iterate()
+	}
+}
+
+type waylandInput chan app.Event
+
+func (input waylandInput) Run(ctx context.Context, events chan<- app.Event) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case event := <-input:
+			select {
+			case <-ctx.Done():
+				return nil
+			case events <- event:
+			}
+		}
+	}
+}
+
+func cairoPixels(dst []byte, frame *image.RGBA) []byte {
+	if cap(dst) < len(frame.Pix) {
+		dst = make([]byte, len(frame.Pix))
+	}
+	dst = dst[:len(frame.Pix)]
+	for i := 0; i < len(dst); i += 4 {
+		dst[i+0] = frame.Pix[i+2]
+		dst[i+1] = frame.Pix[i+1]
+		dst[i+2] = frame.Pix[i+0]
+		dst[i+3] = frame.Pix[i+3]
+	}
+	return dst
+}
+
+// GDK uses XKB key symbols on Wayland and passes the modifier bits separately.
+func waylandKeyEvent(keyval, state uint32) key.Event {
+	var modifiers key.Modifiers
+	if state&1 != 0 {
+		modifiers |= key.ModShift
+	}
+	if state&(1<<2) != 0 {
+		modifiers |= key.ModControl
+	}
+	if state&(1<<3) != 0 {
+		modifiers |= key.ModAlt
+	}
+	if state&((1<<6)|(1<<26)|(1<<28)) != 0 {
+		modifiers |= key.ModMeta
+	}
+	var code key.Code
+	switch {
+	case keyval >= 'a' && keyval <= 'z':
+		code = key.CodeA + key.Code(keyval-'a')
+	case keyval >= 'A' && keyval <= 'Z':
+		code = key.CodeA + key.Code(keyval-'A')
+	default:
+		code = waylandKeyCodes[keyval]
+	}
+	return key.Event{Code: code, Modifiers: modifiers, Direction: key.DirPress}
+}
+
+var waylandKeyCodes = map[uint32]key.Code{
+	' ':        key.CodeSpacebar,
+	'=':        key.CodeEqualSign,
+	'+':        key.CodeEqualSign,
+	'-':        key.CodeHyphenMinus,
+	0xff0d:     key.CodeReturnEnter,
+	0xff1b:     key.CodeEscape,
+	0xff51:     key.CodeLeftArrow,
+	0xff52:     key.CodeUpArrow,
+	0xff53:     key.CodeRightArrow,
+	0xff54:     key.CodeDownArrow,
+	0xff8d:     key.CodeKeypadEnter,
+	0xffab:     key.CodeKeypadPlusSign,
+	0xffad:     key.CodeKeypadHyphenMinus,
+	0x1008ff11: key.CodeVolumeDown,
+	0x1008ff13: key.CodeVolumeUp,
+}

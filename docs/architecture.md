@@ -36,13 +36,16 @@ fake players; `storage` supplies file and memory adapters. `cmd/player` is the
 player entry point and wires the window with the real player and filesystem
 library. The application core imports no window-system or audio package.
 
-`internal/desktop` implements both `app.Input` and `app.Renderer`. Shiny owns
-native window events. The adapter retains an immutable render snapshot and control rectangles.
-It projects the image and maps input through the same logical canvas.
-Expose reuses the image. Resize uses the snapshot to reflow the layout.
-Linux uses Shiny's X11 driver on both the desktop and a Linux phone with an
-X11 or XWayland session. The window uses a logical canvas that matches
-the available aspect ratio. On wide screens, it centers the main content.
+`internal/desktop` implements both `app.Input` and `app.Renderer`. The
+adapter retains an immutable render snapshot and control rectangles. It
+maps input through the same logical canvas used to draw the UI. Repainting
+reuses the frame, and resizing reflows the layout from the latest snapshot.
+
+Shiny supplies the X11 window backend. On Linux ARM64 and x86-64 the Wayland
+backend uses GTK 3, loaded at runtime. The native Phosh session uses Wayland
+when available. GTK reports the window size in logical units and its output
+scale. OpeniPod rasterizes the layout and embedded fonts at the buffer's pixel size.
+Touch and pointer events use logical coordinates. Wide layouts keep the main content centered.
 
 ## State and event flow
 

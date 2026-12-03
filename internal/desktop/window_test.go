@@ -172,7 +172,7 @@ func TestWindowResizeUsesTallCanvasAndPinsBottomControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	frame := receive(t, native.frames)
-	if got, want := window.frame.Bounds().Size(), image.Pt(240, 427); got != want {
+	if got, want := window.logicalSize, image.Pt(240, 427); got != want {
 		t.Fatalf("tall logical canvas = %v, want %v", got, want)
 	}
 	if got := frame.Bounds().Size(); got != image.Pt(720, 1280) {

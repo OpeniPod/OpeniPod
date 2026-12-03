@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	"sync"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/ui"
 	"golang.org/x/exp/shiny/driver"
 	"golang.org/x/exp/shiny/screen"
-	"golang.org/x/image/draw"
 	"golang.org/x/mobile/event/key"
 	"golang.org/x/mobile/event/lifecycle"
 	"golang.org/x/mobile/event/mouse"
@@ -27,15 +27,19 @@ type Window struct {
 	native  screen.Window
 	display *ui.Display
 
+	frameReady func()
+
 	// Render runs in App's loop; resize and expose run in its input worker.
-	mu        sync.Mutex
-	buffer    screen.Buffer
-	frame     *image.RGBA
-	size      image.Point
-	controls  []ui.Control
-	lastState app.AppState
-	haveState bool
-	press     *pointerPress
+	mu          sync.Mutex
+	buffer      screen.Buffer
+	frame       *image.RGBA
+	size        image.Point
+	logicalSize image.Point
+	pixelScale  int
+	controls    []ui.Control
+	lastState   app.AppState
+	haveState   bool
+	press       *pointerPress
 }
 
 type pointerPress struct {
@@ -100,10 +104,24 @@ func (w *Window) Render(state app.AppState) error {
 	return w.present()
 }
 
+// UseNativePanel lets the phone system panel own status and quick controls.
+func (w *Window) UseNativePanel() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.display.UseNativePanel()
+	if w.haveState {
+		w.renderLastState()
+	}
+}
+
 func (w *Window) renderLastState() {
-	canvas := responsiveCanvas(w.size)
-	w.frame = w.display.RenderSize(w.lastState, canvas)
-	w.controls = ui.ControlsForSize(w.lastState, canvas)
+	if w.size.X <= 0 || w.size.Y <= 0 {
+		w.frame = nil
+		return
+	}
+	w.logicalSize = responsiveCanvas(w.size)
+	w.frame = w.display.RenderPixels(w.lastState, w.logicalSize, w.size.Mul(max(1, w.pixelScale)))
+	w.controls = w.display.ControlsForSize(w.lastState, w.logicalSize)
 }
 
 type wakeup struct{}
@@ -249,9 +267,8 @@ func shadeSwipe(press *pointerPress, end image.Point) bool {
 	return delta.Y >= shadeSwipeDistance && delta.Y > delta.X && delta.Y > -delta.X
 }
 
-// logicalPoint maps the center of the destination pixel under the pointer to
-// the source pixel selected by draw.NearestNeighbor.Scale. This keeps hit
-// testing aligned with the displayed image, including fractional scaling.
+// logicalPoint maps the center of the pixel under the pointer to the layout
+// coordinate system used for hit testing.
 func (w *Window) logicalPoint(event mouse.Event) (image.Point, bool) {
 	viewport := fit(w.size)
 	if viewport.Empty() || event.X < float32(viewport.Min.X) || event.X >= float32(viewport.Max.X) ||
@@ -263,7 +280,7 @@ func (w *Window) logicalPoint(event mouse.Event) (image.Point, bool) {
 	}
 	destX := int(event.X) - viewport.Min.X
 	destY := int(event.Y) - viewport.Min.Y
-	logicalSize := w.frame.Bounds().Size()
+	logicalSize := w.logicalSize
 	return image.Pt(
 		(2*destX+1)*logicalSize.X/(2*viewport.Dx()),
 		(2*destY+1)*logicalSize.Y/(2*viewport.Dy()),
@@ -295,11 +312,16 @@ func (w *Window) cancelPointer() {
 }
 
 func (w *Window) resize(size image.Point) error {
+	return w.resizeWithScale(size, 1)
+}
+
+func (w *Window) resizeWithScale(size image.Point, pixelScale int) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if size != w.size {
+	if size != w.size || pixelScale != w.pixelScale {
 		w.press = nil
 		w.size = size
+		w.pixelScale = pixelScale
 		if w.haveState {
 			w.renderLastState()
 		}
@@ -318,6 +340,10 @@ func (w *Window) present() error {
 	if w.frame == nil || w.size.X <= 0 || w.size.Y <= 0 {
 		return nil
 	}
+	if w.frameReady != nil {
+		w.frameReady()
+		return nil
+	}
 	if w.buffer == nil || w.buffer.Size() != w.size {
 		buffer, err := w.screen.NewBuffer(w.size)
 		if err != nil {
@@ -329,7 +355,7 @@ func (w *Window) present() error {
 		w.buffer = buffer
 	}
 	dst := w.buffer.RGBA()
-	draw.NearestNeighbor.Scale(dst, dst.Bounds(), w.frame, w.frame.Bounds(), draw.Src, nil)
+	draw.Draw(dst, dst.Bounds(), w.frame, image.Point{}, draw.Src)
 	w.native.Upload(image.Point{}, w.buffer, w.buffer.Bounds())
 	w.native.Publish()
 	return nil
