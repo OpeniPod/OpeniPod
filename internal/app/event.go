@@ -38,19 +38,12 @@ const SeekFractionMax = 10000
 
 type VolumeChanged struct{ Delta int }
 type SystemVolumeChanged struct{ Delta int }
-type SetBrightness struct{ Percent int }
 
 func (SystemVolumeChanged) isEvent() {}
-func (SetBrightness) isEvent()       {}
 
 type RepeatChanged struct{ Mode RepeatMode }
 type ShuffleChanged struct{ Enabled bool }
 type QuitRequested struct{}
-type OpenStatusShade struct{}
-type CloseStatusShade struct{}
-
-func (OpenStatusShade) isEvent()  {}
-func (CloseStatusShade) isEvent() {}
 
 const SeekStep = 5 * time.Second
 

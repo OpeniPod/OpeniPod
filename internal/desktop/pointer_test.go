@@ -98,7 +98,7 @@ func TestPointerIgnoresBordersAndNonPresses(t *testing.T) {
 		{X: -0.1, Y: valid.Y, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
 		{X: 240, Y: valid.Y, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
 		{X: valid.X, Y: 320, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
-		{X: 120, Y: 46, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
+		{X: 120, Y: 30, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
 	} {
 		if got := window.pointerEvent(event); got != nil {
 			t.Errorf("event %+v activated %#v", event, got)

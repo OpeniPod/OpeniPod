@@ -45,12 +45,10 @@ type Window struct {
 type pointerPress struct {
 	control ui.Control
 	point   image.Point
-	dragged bool
 }
 
 const (
-	dragTolerance      = 6
-	shadeSwipeDistance = 32
+	dragTolerance = 6
 )
 
 var (
@@ -104,7 +102,7 @@ func (w *Window) Render(state app.AppState) error {
 	return w.present()
 }
 
-// UseNativePanel lets the phone system panel own status and quick controls.
+// UseNativePanel is retained for compatibility; the system owns its panel.
 func (w *Window) UseNativePanel() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -212,8 +210,6 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 				if abs(delta.Y) > max(abs(delta.X), dragTolerance) {
 					w.press = nil
 				}
-			case app.OpenStatusShade, app.CloseStatusShade, app.SetBrightness:
-				w.press.dragged = true
 			default:
 				w.press = nil
 			}
@@ -240,27 +236,7 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 			marker.Fraction = app.SeekFractionMax * (point.X - control.Bounds.Min.X) / (control.Bounds.Dx() - 1)
 			return marker
 		}
-		if _, adjust := press.control.Event.(app.SetBrightness); adjust {
-			control, ok := controlAt(w.controls, press.point)
-			if !ok || control != press.control {
-				return nil
-			}
-			delta := point.Sub(press.point)
-			if abs(delta.Y) > max(abs(delta.X), dragTolerance) {
-				if delta.Y <= -shadeSwipeDistance {
-					return app.CloseStatusShade{}
-				}
-				return nil
-			}
-			left, right := control.Bounds.Min.X+6, control.Bounds.Max.X-6
-			x := min(right, max(left, point.X))
-			return app.SetBrightness{Percent: 100 * (x - left) / max(1, right-left)}
-		}
-		if press.dragged || dragged(press.point, point) {
-			control, ok := controlAt(w.controls, press.point)
-			if ok && control == press.control && shadeSwipe(press, point) {
-				return control.Event
-			}
+		if dragged(press.point, point) {
 			return nil
 		}
 		control, ok := controlAt(w.controls, point)
@@ -270,18 +246,6 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		}
 	}
 	return nil
-}
-
-func shadeSwipe(press *pointerPress, end image.Point) bool {
-	delta := end.Sub(press.point)
-	switch press.control.Event.(type) {
-	case app.OpenStatusShade:
-	case app.CloseStatusShade:
-		delta.Y = -delta.Y
-	default:
-		return false
-	}
-	return delta.Y >= shadeSwipeDistance && delta.Y > delta.X && delta.Y > -delta.X
 }
 
 // logicalPoint maps the center of the pixel under the pointer to the layout

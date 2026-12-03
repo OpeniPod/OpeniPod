@@ -44,7 +44,7 @@ a keyboard connected to a phone.
 | `q` or Ctrl+C | Quit |
 
 The player's volume is saved between runs. Scroll input is reserved for menu
-navigation. See the status shade section for phone volume controls.
+navigation. See the system controls section for phone volume controls.
 
 ## Playback settings
 
@@ -65,18 +65,16 @@ through installed themes and Default. The selection is saved. The layout
 can move playback controls; their touch targets follow the visible buttons.
 See the [local editor and installation guide](themes.md).
 
-## Status shade
+## System controls
 
-In the dedicated session without Phosh, swipe down from the top edge
-or tap the app status bar to open quick controls.
-Use the brightness slider to adjust the system backlight on Nura. The
-volume buttons in the shade adjust the player volume. Swipe up, tap below
-the controls, or use Back to close the shade.
+OpeniPod does not draw a status bar, battery indicator or quick-settings
+shade in any mode. In Phosh, swipe down from the system top edge to use
+the existing Phosh panel, including its battery and charging indication
+and brightness controls. OpeniPod does not intercept that system gesture.
 
-The dedicated Nura session maps phone volume keys to the system audio output.
-The on-screen volume controls and the `+` and `-` keyboard shortcuts adjust
-the player volume independently. The battery indicator shows `--%` when
-the system has no battery reading.
-
-In a native Phosh session with `OPENIPOD_NATIVE_PANEL=1`, the system panel
-provides status and quick controls instead of the player's shade.
+The dedicated Nura session maps phone volume keys to the system audio output
+when system controls are enabled. The on-screen volume buttons and the
+`+` and `-` keyboard shortcuts adjust player volume independently.
+In the native Phosh session, system volume keys and brightness are handled
+by the shell. A session without a system panel does not display a battery
+indicator in OpeniPod.

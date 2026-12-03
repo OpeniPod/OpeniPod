@@ -325,7 +325,6 @@ func servePreview(w http.ResponseWriter, t theme.Theme, opt previewOptions) erro
 		return err
 	}
 	defer display.Close()
-	display.UseNativePanel()
 	frame := display.RenderSize(previewState(t, opt), image.Pt(ui.ScreenWidth, opt.height))
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, frame); err != nil {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"image/color"
 	"image/draw"
 	"reflect"
 	"sync"
@@ -148,11 +147,11 @@ func TestWindowResizeFillsSurfaceAndCentersWideContent(t *testing.T) {
 	if resized.Bounds() != image.Rect(0, 0, 640, 320) {
 		t.Fatalf("resized bounds = %v", resized.Bounds())
 	}
-	background := color.RGBA{R: 10, G: 18, B: 32, A: 255}
+	background := original.RGBAAt(0, 200)
 	if resized.RGBAAt(0, 200) != background || resized.RGBAAt(639, 319) != background {
 		t.Fatal("resize did not fill the full surface background")
 	}
-	for y := 18; y < ui.ScreenHeight; y++ {
+	for y := 0; y < ui.ScreenHeight; y++ {
 		for x := 0; x < ui.ScreenWidth; x++ {
 			if resized.RGBAAt(x+200, y) != original.RGBAAt(x, y) {
 				t.Fatal("wide resize changed the reference-width content")

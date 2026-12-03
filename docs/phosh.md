@@ -6,7 +6,7 @@ not install, configure, stop, replace or imitate the system Phosh status bar,
 quick-settings shade, lock screen or compositor.
 
 The Redmi 4X user has approved **keeping the normal Phosh pull-down panel**.
-The OpeniPod-owned alternative shade is intentionally disabled in this mode.
+OpeniPod no longer draws an alternative status bar or shade in any mode.
 Do not replace Phosh's panel or change its gestures for this integration.
 
 ## Requirements

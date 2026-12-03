@@ -17,7 +17,6 @@ type seekAbsolute struct {
 	position time.Duration
 }
 type setVolume struct{ volume int }
-type setBrightness struct{ percent int }
 type setEqualizer struct{ preset EqualizerPreset }
 type saveSettings struct{}
 type refreshLibrary struct{}
@@ -29,7 +28,6 @@ func (resumePlayback) isCommand() {}
 func (seekAbsolute) isCommand()   {}
 func (seekPlayback) isCommand()   {}
 func (setVolume) isCommand()      {}
-func (setBrightness) isCommand()  {}
 func (setEqualizer) isCommand()   {}
 func (saveSettings) isCommand()   {}
 func (cycleTheme) isCommand()     {}
@@ -38,14 +36,6 @@ func (refreshLibrary) isCommand() {}
 // Reduce computes a state transition and its side effects without performing I/O.
 func Reduce(state AppState, event Event) (AppState, []command) {
 	switch e := event.(type) {
-	case OpenStatusShade:
-		state.StatusShadeOpen = true
-	case CloseStatusShade:
-		state.StatusShadeOpen = false
-	case SetBrightness:
-		if state.StatusShadeOpen && state.Brightness.Known {
-			return state, []command{setBrightness{percent: clamp(e.Percent, 1, 100)}}
-		}
 	case Scroll:
 		switch state.Screen {
 		case ScreenHome:
@@ -142,10 +132,6 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			}
 		}
 	case BackPressed:
-		if state.StatusShadeOpen {
-			state.StatusShadeOpen = false
-			break
-		}
 		state.Screen = ScreenHome
 		state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex, 0, state.HomeItemCount()-1)
 	case PlayPausePressed:
@@ -167,7 +153,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 	case PreviousPressed:
 		return stepTrack(state, -1)
 	case SeekTo:
-		if state.Screen != ScreenNowPlaying || state.StatusShadeOpen ||
+		if state.Screen != ScreenNowPlaying ||
 			!state.Player.HasTrack || e.TrackID == "" || e.TrackID != state.Player.Track.ID ||
 			state.Player.Track.Duration <= 0 ||
 			(state.Player.Status != StatusPlaying && state.Player.Status != StatusPaused) ||

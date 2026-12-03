@@ -24,7 +24,7 @@ const (
 
 	margin          = 16
 	contentRight    = ScreenWidth - margin
-	headerRuleY     = 44
+	headerRuleY     = 27
 	contentBottom   = 219
 	errorTop        = 220
 	errorBottom     = 250
@@ -52,7 +52,6 @@ type Display struct {
 	titleFace   font.Face
 	bodyFace    font.Face
 	smallFace   font.Face
-	nativePanel bool
 	parsedFont  *opentype.Font
 	scaledFaces *displayFaces
 	scaleX      float64
@@ -97,8 +96,6 @@ type screenLayout struct {
 	canPageUp     bool
 	canPageDown   bool
 
-	seekBackward    image.Rectangle
-	seekForward     image.Rectangle
 	playbackInfo    image.Rectangle
 	playbackModes   image.Rectangle
 	progress        image.Rectangle
@@ -130,7 +127,7 @@ type screenLayout struct {
 }
 
 const (
-	trackFirstY    = 53
+	trackFirstY    = 35
 	trackRowStep   = 35
 	trackRowHeight = 33
 	trackMaxRows   = 4
@@ -141,10 +138,6 @@ func layoutFor(state app.AppState) screenLayout {
 }
 
 func layoutForSize(state app.AppState, height int) screenLayout {
-	return layoutForSizeWithPanel(state, height, false)
-}
-
-func layoutForSizeWithPanel(state app.AppState, height int, nativePanel bool) screenLayout {
 	height = max(ScreenHeight, height)
 	contentBottom := height - 101
 	errorTop := height - 100
@@ -154,16 +147,13 @@ func layoutForSizeWithPanel(state app.AppState, height int, nativePanel bool) sc
 	volumeTop := height - 32
 	volumeBottom := height - 2
 	rowHeight, rowStep, rowMargin := trackRowHeight, trackRowStep, margin
-	if t := state.SelectedTheme(); t != nil {
-		rowHeight, rowStep, rowMargin = t.TrackRowHeight, t.TrackRowHeight+t.TrackGap, t.Margin
-	}
+	defaultTheme := activeTheme(state)
+	rowHeight, rowStep, rowMargin = defaultTheme.TrackRowHeight, defaultTheme.TrackRowHeight+defaultTheme.TrackGap, defaultTheme.Margin
 	trackPageRows := max(1, 1+(contentBottom-25-trackFirstY-rowHeight)/rowStep)
 	trackPageRows = min(trackPageRows, 12)
 
 	layout := screenLayout{
 		trackPageRows:   trackPageRows,
-		seekBackward:    image.Rect(margin, contentBottom-56, 110, contentBottom-32),
-		seekForward:     image.Rect(130, contentBottom-56, contentRight, contentBottom-32),
 		playbackInfo:    image.Rect(margin, contentBottom-82, margin+97, contentBottom-59),
 		playbackModes:   image.Rect(margin+105, contentBottom-82, contentRight, contentBottom-59),
 		progress:        image.Rect(margin, contentBottom-29, contentRight, contentBottom-21),
@@ -190,27 +180,27 @@ func layoutForSizeWithPanel(state app.AppState, height int, nativePanel bool) sc
 	homeStep := min(62, 39+max(0, height-ScreenHeight)/2)
 	homeCount := state.HomeItemCount()
 	if homeCount > 3 {
-		homeStep = min(homeStep, (contentBottom-20-57-34)/(homeCount-1))
+		homeStep = min(homeStep, (contentBottom-20-39-34)/(homeCount-1))
 	}
 	for i := 0; i < homeCount; i++ {
-		y := 57 + i*homeStep
+		y := 39 + i*homeStep
 		layout.homeRows = append(layout.homeRows, itemRegion{
 			Bounds: image.Rect(margin, y, contentRight, y+34), Index: i,
 		})
 	}
 	settingsCount := state.SettingsItemCount()
-	settingsHeight := min(29, (contentBottom-13-53)/settingsCount)
-	settingsAvailable := max(settingsCount*settingsHeight, contentBottom-13-53)
+	settingsHeight := min(29, (contentBottom-13-35)/settingsCount)
+	settingsAvailable := max(settingsCount*settingsHeight, contentBottom-13-35)
 	settingsGap := (settingsAvailable - settingsCount*settingsHeight) / max(1, settingsCount-1)
 	for i := 0; i < settingsCount; i++ {
-		y := 53 + i*(settingsHeight+settingsGap)
+		y := 35 + i*(settingsHeight+settingsGap)
 		layout.settingsRows = append(layout.settingsRows, itemRegion{
 			Bounds: image.Rect(margin, y, contentRight, y+settingsHeight), Index: i,
 		})
 	}
 
 	if modernNowPlaying(state) {
-		applyModernLayout(&layout, state, height, activeTheme(state), nativePanel)
+		applyModernLayout(&layout, state, height, activeTheme(state))
 	}
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
@@ -245,21 +235,18 @@ func Controls(state app.AppState) []Control {
 // used by RenderSize. The content stays at the reference width and is centered
 // when the canvas is wider.
 func ControlsForSize(state app.AppState, size image.Point) []Control {
-	return controlsForSize(state, size, true)
+	return controlsForSize(state, size)
 }
 
 func (d *Display) ControlsForSize(state app.AppState, size image.Point) []Control {
-	return controlsForSize(state, size, !d.nativePanel)
+	return controlsForSize(state, size)
 }
 
-func controlsForSize(state app.AppState, size image.Point, showStatusBar bool) []Control {
+func controlsForSize(state app.AppState, size image.Point) []Control {
 	size.X = max(1, size.X)
 	size.Y = max(ScreenHeight, size.Y)
 	contentOffset := (size.X - ScreenWidth) / 2
-	if showStatusBar && state.StatusShadeOpen {
-		return statusControls(state, size)
-	}
-	layout := layoutForSizeWithPanel(state, size.Y, !showStatusBar)
+	layout := layoutForSize(state, size.Y)
 	controls := make([]Control, 0, 13)
 	appendItems := func(rows []itemRegion, screen app.Screen) {
 		for _, row := range rows {
@@ -292,22 +279,12 @@ func controlsForSize(state app.AppState, size image.Point, showStatusBar bool) [
 		appendItems(layout.settingsRows, app.ScreenSettings)
 	}
 
-	if seekControlsAvailable(state) {
-		if layout.modern {
-			if state.Player.Track.Duration > 0 && !layout.progressHit.Empty() {
-				// The adapter maps the pressed X position along layout.progress
-				// to a fraction; Fraction=0 is the seek-target marker.
-				controls = append(controls, Control{
-					Bounds: layout.progressHit.Add(image.Pt(contentOffset, 0)),
-					Event:  app.SeekTo{TrackID: state.Player.Track.ID, Fraction: 0},
-				})
-			}
-		} else {
-			controls = append(controls,
-				Control{Bounds: layout.seekBackward.Add(image.Pt(contentOffset, 0)), Event: app.SeekBy{Delta: -app.SeekStep}},
-				Control{Bounds: layout.seekForward.Add(image.Pt(contentOffset, 0)), Event: app.SeekBy{Delta: app.SeekStep}},
-			)
-		}
+	if seekControlsAvailable(state) && state.Player.Track.Duration > 0 && !layout.progressHit.Empty() {
+		// The desktop adapter maps pointer position to Fraction on release.
+		controls = append(controls, Control{
+			Bounds: layout.progressHit.Add(image.Pt(contentOffset, 0)),
+			Event:  app.SeekTo{TrackID: state.Player.Track.ID},
+		})
 	}
 
 	controls = append(controls,
@@ -318,17 +295,12 @@ func controlsForSize(state app.AppState, size image.Point, showStatusBar bool) [
 		Control{Bounds: layout.volumeDown.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: -10}},
 		Control{Bounds: layout.volumeUp.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: 10}},
 	)
-	if showStatusBar {
-		controls = append(controls, statusControls(state, size)...)
-	}
 	return controls
 }
 
-// UseNativePanel leaves status information and quick controls to the phone's
-// system panel instead of drawing a second status bar in the player.
-func (d *Display) UseNativePanel() {
-	d.nativePanel = true
-}
+// UseNativePanel is retained for existing call sites. OpeniPod never draws
+// its own system panel or shade, regardless of desktop/session type.
+func (d *Display) UseNativePanel() {}
 
 func seekControlsAvailable(state app.AppState) bool {
 	if state.Screen != app.ScreenNowPlaying || !state.Player.HasTrack {
@@ -484,13 +456,13 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 	contentBounds := scaleRect(image.Rect(0, 0, ScreenWidth, logicalSize.Y), scaleX, scaleY)
 	content := image.NewRGBA(image.Rectangle{Max: contentBounds.Size()})
 	draw.Draw(content, content.Bounds(), image.NewUniform(d.themeColor(colorBackground)), image.Point{}, draw.Src)
-	layout := layoutForSizeWithPanel(state, logicalSize.Y, d.nativePanel)
+	layout := layoutForSize(state, logicalSize.Y)
 
 	if !layout.modern {
-		d.drawText(content, d.titleFace, screenTitle(state.Screen), margin, 38, colorText)
+		d.drawText(content, d.titleFace, screenTitle(state.Screen), margin, 22, colorText)
 		if state.Library.Refreshing {
 			const label = "Updating..."
-			d.drawText(content, d.smallFace, label, contentRight-measure(d.smallFace, label), 38, colorAccent)
+			d.drawText(content, d.smallFace, label, contentRight-measure(d.smallFace, label), 22, colorAccent)
 		}
 		d.fillRect(content, image.Rect(margin, headerRuleY, contentRight, headerRuleY+1), colorPanel)
 	}
@@ -517,9 +489,6 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 	contentX := (logicalSize.X - ScreenWidth) / 2
 	contentRect := scaleRect(image.Rect(contentX, 0, contentX+ScreenWidth, logicalSize.Y), scaleX, scaleY)
 	draw.Draw(img, contentRect, content, image.Point{}, draw.Src)
-	if !d.nativePanel {
-		d.renderStatus(img, state)
-	}
 	return img
 }
 
@@ -549,9 +518,9 @@ func (d *Display) renderHome(img *image.RGBA, state app.AppState, layout screenL
 func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout screenLayout) {
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
-		d.drawText(img, d.bodyFace, "No tracks in library", margin, 92, colorText)
+		d.drawText(img, d.bodyFace, "No tracks in library", margin, 74, colorText)
 		d.drawWrapped(img, "Add music, then update the library.", d.smallFace,
-			margin, 115, contentRight-margin, 2, colorMuted, 14)
+			margin, 97, contentRight-margin, 2, colorMuted, 14)
 		return
 	}
 
@@ -590,70 +559,7 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 }
 
 func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout screenLayout) {
-	if layout.modern {
-		d.renderModernPlaying(img, state, layout, activeTheme(state))
-		return
-	}
-	d.renderPlaybackModes(img, state.Settings, layout.playbackModes)
-	if !state.Player.HasTrack {
-		d.drawText(img, d.bodyFace, "Select a track to start", margin, 91, colorText)
-		d.drawText(img, d.smallFace, "Choose one from Tracks.", margin, 113, colorMuted)
-		return
-	}
-
-	track := state.Player.Track
-	titleLines := d.drawWrapped(img, track.Title, d.bodyFace, margin, 69,
-		contentRight-margin, 2, colorText, 18)
-	artist := track.Artist
-	if artist == "" {
-		artist = "Unknown artist"
-	}
-	artistBaseline := 76 + max(1, titleLines)*20
-	d.drawWrapped(img, artist, d.smallFace, margin, artistBaseline,
-		contentRight-margin, 1, colorMuted, 13)
-
-	status, statusColor := playbackStatus(state.Player.Status)
-	statusRect := layout.playbackInfo
-	d.fillRect(img, statusRect, colorPanel)
-	d.drawText(img, d.smallFace, status, statusRect.Min.X+8, statusRect.Min.Y+15, statusColor)
-
-	if seekControlsAvailable(state) {
-		d.drawButton(img, layout.seekBackward, "-5s", colorText)
-		d.drawButton(img, layout.seekForward, "+5s", colorText)
-	}
-
-	bar := layout.progress
-	d.fillRect(img, bar, colorProgress)
-	progress := 0.0
-	if track.Duration > 0 {
-		progress = float64(state.Player.Position) / float64(track.Duration)
-	}
-	progress = max(0, min(progress, 1))
-	if filled := int(float64(bar.Dx()) * progress); filled > 0 {
-		d.fillRect(img, image.Rect(bar.Min.X, bar.Min.Y, bar.Min.X+filled, bar.Max.Y), colorAccent)
-	}
-	d.drawText(img, d.smallFace, displayClock(state.Player.Position), bar.Min.X, layout.positionText, colorText)
-	d.drawText(img, d.smallFace, displayClock(track.Duration), bar.Max.X-31, layout.durationText, colorMuted)
-}
-
-// renderPlaybackModes displays the saved playback options without exposing
-// controls on Now Playing. Settings owns changes to these options.
-func (d *Display) renderPlaybackModes(img *image.RGBA, settings app.SettingsState, bounds image.Rectangle) {
-	d.fillRect(img, bounds, colorPanel)
-	repeatColor := colorMuted
-	if settings.Repeat == app.RepeatAll || settings.Repeat == app.RepeatOne {
-		repeatColor = colorAccent
-	}
-	shuffleColor := colorMuted
-	shuffle := "Off"
-	if settings.Shuffle {
-		shuffle = "On"
-		shuffleColor = colorAccent
-	}
-	d.drawText(img, d.smallFace, "Repeat: "+settings.Repeat.String(),
-		bounds.Min.X+6, bounds.Min.Y+9, repeatColor)
-	d.drawText(img, d.smallFace, "Shuffle: "+shuffle,
-		bounds.Min.X+6, bounds.Min.Y+20, shuffleColor)
+	d.renderModernPlaying(img, state, layout, activeTheme(state))
 }
 
 func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout screenLayout) {
@@ -949,4 +855,18 @@ func displayClock(value time.Duration) string {
 
 func clamp(value, low, high int) int {
 	return max(low, min(value, high))
+}
+
+func (d *Display) roundedRect(img *image.RGBA, rect image.Rectangle, radius int, c color.Color) {
+	if d.scaleX != 0 && d.scaleY != 0 {
+		rect = scaleRect(rect, d.scaleX, d.scaleY)
+		radius = int(math.Round(float64(radius) * math.Sqrt(d.scaleX*d.scaleY)))
+	}
+	radius = min(radius, rect.Dx()/2, rect.Dy()/2)
+	for y := 0; y < rect.Dy(); y++ {
+		edge := max(radius-y-1, y-(rect.Dy()-radius), 0)
+		inset := radius - int(math.Sqrt(float64(radius*radius-edge*edge)))
+		row := image.Rect(rect.Min.X+inset, rect.Min.Y+y, rect.Max.X-inset, rect.Min.Y+y+1)
+		draw.Draw(img, row, image.NewUniform(d.themeColor(c)), image.Point{}, draw.Src)
+	}
 }

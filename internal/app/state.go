@@ -127,19 +127,15 @@ func (s AppState) SettingsItemCount() int {
 
 type AppState struct {
 	// Artwork is an immutable decoded image owned by the application snapshot.
-	Artwork         image.Image
-	ThemesEnabled   bool
-	Themes          []theme.Entry
-	Brightness      BrightnessState
-	BrightnessError bool
-	Battery         BatteryState
-	StatusShadeOpen bool
-	Screen          Screen
-	Navigation      NavigationState
-	Player          PlayerState
-	Library         LibraryState
-	Settings        SettingsState
-	Error           string
+	Artwork       image.Image
+	ThemesEnabled bool
+	Themes        []theme.Entry
+	Screen        Screen
+	Navigation    NavigationState
+	Player        PlayerState
+	Library       LibraryState
+	Settings      SettingsState
+	Error         string
 
 	// Session state, not persisted settings. PRNG inputs keep Reduce deterministic.
 	playbackOrder     []music.TrackID

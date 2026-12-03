@@ -221,9 +221,6 @@ func TestThemeBlockOrderAndVisibility(t *testing.T) {
 		{"artwork", layout.artwork},
 		{"status", layout.playbackInfo},
 	}
-	if !layout.seekBackward.Empty() || !layout.seekForward.Empty() {
-		t.Fatal("modern layout unexpectedly includes legacy -5s/+5s buttons")
-	}
 	for i := 1; i < len(blocks); i++ {
 		if blocks[i-1].rect.Max.Y >= blocks[i].rect.Min.Y {
 			t.Errorf("custom order wrong: %s %v precedes %s %v", blocks[i-1].name, blocks[i-1].rect,
