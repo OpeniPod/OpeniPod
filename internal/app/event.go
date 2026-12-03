@@ -46,7 +46,15 @@ const SeekStep = 5 * time.Second
 type PlaybackStarted struct{ Track music.Track }
 type PlaybackPaused struct{}
 type PlaybackResumed struct{}
-type PlaybackPositionChanged struct{ Position time.Duration }
+type PlaybackPositionChanged struct {
+	TrackID  music.TrackID
+	Position time.Duration
+}
+type PlaybackRestored struct {
+	Track    music.Track
+	Position time.Duration
+}
+type PlaybackRestoreFailed struct{ Err error }
 type TrackFinished struct{}
 type PlaybackError struct{ Err error }
 type AudioOutputLost struct{ Err error }
@@ -72,6 +80,8 @@ func (PlaybackStarted) isEvent()         {}
 func (PlaybackPaused) isEvent()          {}
 func (PlaybackResumed) isEvent()         {}
 func (PlaybackPositionChanged) isEvent() {}
+func (PlaybackRestored) isEvent()        {}
+func (PlaybackRestoreFailed) isEvent()   {}
 func (TrackFinished) isEvent()           {}
 func (PlaybackError) isEvent()           {}
 func (AudioOutputLost) isEvent()         {}

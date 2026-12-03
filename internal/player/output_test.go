@@ -51,7 +51,7 @@ func TestPlayerRetriesUnavailableOutputOnPlay(t *testing.T) {
 		}
 	})
 
-	startupErr := awaitPlaybackEvent[app.PlaybackError](t, p)
+	startupErr := awaitPlaybackEvent[app.AudioOutputLost](t, p)
 	if !errors.Is(startupErr.Err, openErr) {
 		t.Fatalf("startup error = %v, want it to wrap %v", startupErr.Err, openErr)
 	}
@@ -71,7 +71,7 @@ func TestPlayerRetriesUnavailableOutputOnPlay(t *testing.T) {
 	if err := p.Play(ctx, track); err != nil {
 		t.Fatalf("play after restoring output: %v", err)
 	}
-
+	awaitPlaybackEvent[app.AudioOutputRestored](t, p)
 	started := awaitPlaybackEvent[app.PlaybackStarted](t, p)
 	if started.Track.ID != track.ID {
 		t.Fatalf("started track ID = %q, want %q", started.Track.ID, track.ID)

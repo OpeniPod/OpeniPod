@@ -143,8 +143,8 @@ can exit. The window and display font resources are released only after
 sends `QuitRequested`, allowing App to flush pending settings before exit.
 
 The player opens the default ALSA playback device through its output adapter.
-If opening fails, it emits a playback error and retries on the next track
-selection. The library and settings stay available. One player-owned worker
+If opening fails, it emits an output error and retries on the next track
+selection or resume of a restored paused track. The library and settings stay available. One player-owned worker
 writes samples and closes the device. The player's audio mutex protects the
 mixer and the active effects while that worker reads them. ALSA writes happen
 outside the mutex so that the worker can stop without blocking controls.
@@ -181,6 +181,17 @@ rapid changes are combined into one write after changes stop. Returning to the
 last saved values cancels the pending write. Navigation and rendering do not
 save settings. The reducer emits a save command; App schedules it and calls
 Storage when the timer fires or pending changes need flushing on shutdown.
+
+The settings file also stores the last confirmed track ID and position
+(`last_track_id` and `last_position_ns`). Position events are tagged with
+the track ID so late progress from another track cannot overwrite the saved
+position. Progress changes schedule a five-second checkpoint without
+restarting that timer on each event. Settings controls retain the 500 ms
+debounce. After library load, App looks up the saved ID and asks Player to
+prepare the decoder at a clamped position in the paused state. The adapter
+returns the actual decoded track and position without starting playback.
+An unavailable track clears the saved record and reports a recoverable error;
+a subsequent user selection can play normally.
 
 `Filesystem` implements the same Library interface and is selected by
 `--music-dir`. It stores a versioned, root-specific index at

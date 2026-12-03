@@ -183,7 +183,7 @@ func TestRecoverableErrorsAndNoRenderNoise(t *testing.T) {
 			t.Fatalf("unexpected failure: %v", record)
 		}
 	}
-	if failures != 2 || len(logs) != 7 {
+	if failures != 2 || len(logs) != 8 {
 		t.Fatalf("errors duplicated or redraw/progress logged: %v", logs)
 	}
 }

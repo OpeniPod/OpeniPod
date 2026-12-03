@@ -178,6 +178,9 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		if !validRepeat(settings.Repeat) {
 			settings.Repeat = RepeatOff
 		}
+		if settings.LastTrackID == "" || settings.LastPosition < 0 {
+			settings.LastPosition = 0
+		}
 		state.Settings = settings
 		state = rebuildOrder(state, currentTrackID(state), "")
 	case LibraryLoaded:
@@ -209,7 +212,27 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		state.Player.HasTrack = true
 		state.Player.Status = StatusPlaying
 		state.Player.Position = 0
+		state.Settings.LastTrackID = e.Track.ID
+		state.Settings.LastPosition = 0
 		state.Error = ""
+	case PlaybackRestored:
+		state.Player.Track = e.Track
+		state.Player.HasTrack = true
+		state.Player.Status = StatusPaused
+		state.Player.Position = max(0, e.Position)
+		state.Settings.LastTrackID = e.Track.ID
+		state.Settings.LastPosition = state.Player.Position
+		state.Screen = ScreenNowPlaying
+		if index := trackIndex(state.Library.Tracks, e.Track.ID); index >= 0 {
+			state.Navigation.TrackIndex = index
+		}
+		state = rebuildOrder(state, e.Track.ID, "")
+		state.Error = ""
+	case PlaybackRestoreFailed:
+		state.Player = PlayerState{OutputError: state.Player.OutputError}
+		state.Settings.LastTrackID = ""
+		state.Settings.LastPosition = 0
+		state.Error = e.Err.Error()
 	case PlaybackPaused:
 		if state.Player.Status == StatusStarting {
 			break
@@ -221,8 +244,22 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		}
 		state.Player.Status = StatusPlaying
 	case PlaybackPositionChanged:
-		state.Player.Position = e.Position
+		if state.Player.Status == StatusStarting ||
+			(e.TrackID != "" && (!state.Player.HasTrack || e.TrackID != state.Player.Track.ID)) {
+			break
+		}
+		state.Player.Position = max(0, e.Position)
+		if state.Player.HasTrack && state.Settings.LastTrackID != "" &&
+			state.Player.Track.ID == state.Settings.LastTrackID &&
+			(state.Player.Status == StatusPlaying || state.Player.Status == StatusPaused) {
+			state.Settings.LastPosition = state.Player.Position
+		}
 	case TrackFinished:
+		if state.Player.Status == StatusPlaying && state.Player.HasTrack &&
+			state.Player.Track.ID == state.Settings.LastTrackID {
+			// A completed track can be played again from its beginning.
+			state.Settings.LastPosition = 0
+		}
 		return finishTrack(state)
 	case PlaybackError:
 		state.Player.Status = StatusStopped

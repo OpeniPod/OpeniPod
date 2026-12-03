@@ -61,10 +61,12 @@ const (
 )
 
 type SettingsState struct {
-	Volume    int             `json:"volume"`
-	Equalizer EqualizerPreset `json:"equalizer,omitempty"`
-	Repeat    RepeatMode      `json:"repeat,omitempty"`
-	Shuffle   bool            `json:"shuffle,omitempty"`
+	Volume       int             `json:"volume"`
+	Equalizer    EqualizerPreset `json:"equalizer,omitempty"`
+	Repeat       RepeatMode      `json:"repeat,omitempty"`
+	Shuffle      bool            `json:"shuffle,omitempty"`
+	LastTrackID  music.TrackID   `json:"last_track_id,omitempty"`
+	LastPosition time.Duration   `json:"last_position_ns,omitempty"`
 }
 
 // DefaultSettings supplies defaults, including fields absent from older files.

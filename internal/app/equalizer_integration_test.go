@@ -46,7 +46,7 @@ func TestEqualizerPersistsAndAppliesAcrossAppRestarts(t *testing.T) {
 				t.Fatalf("player after equalizer selection = %+v", firstPlayer)
 			}
 			settings, err := storage.NewFile(path).LoadSettings(ctx)
-			if err != nil || settings != (app.SettingsState{Volume: 70, Equalizer: test.want}) {
+			if err != nil || settings.Volume != 70 || settings.Equalizer != test.want {
 				t.Fatalf("saved settings = %+v, %v", settings, err)
 			}
 			secondPlayer := player.NewFake()
