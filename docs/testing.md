@@ -89,7 +89,7 @@ Repeat/Shuffle through real scaled hit regions. See the
 [research and manual playback checks](repeat-shuffle.md#verification).
 
 `internal/desktop` tests exercise key translation, clicks, frame updates, expose,
-resize and aspect ratio, native driver errors, cancellation during input,
+resize and responsive layout, native driver errors, cancellation during input,
 and concurrent rendering. A test driver replaces the native window, while
 rendering uses the existing `ui.Display`. Command integration tests supply
 FakePlayer, typed App input, and a capturing renderer to check filesystem
@@ -103,25 +103,32 @@ FLAC; change volume and equalizer; select Update Library. On a laptop or in
 QEMU, verify Left and Right seek by five seconds, Shift+Left and Shift+Right
 switch tracks, and `h` and `n` work as
 previous/next aliases. Scroll remains menu navigation. Resize and cover/uncover
-the window, checking that the image retains its aspect ratio and redraws. Close
-using the window manager and restart to check settings persistence. Also check
+the window, checking that the layout reflows and redraws without distortion.
+Close using the window manager and restart to check settings persistence. Also check
 `q`, Ctrl+C, and SIGTERM shutdown. GUI smoke tests require a display and audio
 device and are not part of `make check`.
 
 Repeat the flow using the [on-screen controls](controls.md#on-screen-controls).
-Load at least nine tracks, page down twice, select a track on the final page,
-pause and resume, change volume and return Home. On **Now Playing**, check
+Load enough tracks for at least three pages at the current window size.
+Page down twice, select a track, pause and resume, change volume and return Home. On **Now Playing**, check
 **-5s** and **+5s** while playing and paused; the displayed time and progress
-bar should move. After resizing the window, check the edges of a button and the
-black borders. A drag should leave the playing track unchanged.
+bar should move. After resizing the window, check the edges of a button and
+the unused space beside the centered content. A drag should leave the playing
+track unchanged.
+
+On Linux ARM64 or x86-64 with GTK 3 installed, repeat the native-window
+checks with `--platform wayland`. On outputs with different integer scales,
+verify that the text and geometry remain sharp and that the same logical
+controls respond to pointer input. For a Phosh session, use
+`OPENIPOD_NATIVE_PANEL=1` and check that the system panel stays accessible.
 
 ## Runtime test matrix
 
 | Target | Checks |
 | --- | --- |
-| Laptop | Run `make check`, then do the native-window and listening checks above. Verify keyboard navigation, an X11 or XWayland session, and ALSA playback. |
-| Nura in QEMU (x86-64) | Build and run inside the [VM](phone.md#nura-in-qemu). Check XWayland, keyboard and mouse navigation, playback through the virtual audio device, and persistence across app restarts. Verify the on-screen controls select and play a track without a keyboard. Enable kiosk autostart, log out and back in to verify the fullscreen window, then disable autostart and verify the normal desktop returns. |
-| Redmi 4X (`santoni`) and Pixel 4a (`sunfish`) | Build for ARM64 in [Nura](phone.md#build-and-launch-in-nura). Check X11/XWayland, a connected keyboard, playback on the available audio outputs, and recovery after screen lock. Record each model and Nura version tested. |
+| Laptop | Run `make check`, then do the native-window and listening checks above. Verify keyboard navigation, X11 or XWayland, native Wayland where available, and ALSA playback. |
+| Nura in QEMU (x86-64) | Build and run inside the [VM](phone.md#nura-in-qemu). Check XWayland and native Wayland where available, keyboard and mouse navigation, playback through the virtual audio device, and persistence across app restarts. Verify the on-screen controls select and play a track without a keyboard. Enable kiosk autostart, log out and back in to verify the fullscreen window, then disable autostart and verify the normal desktop returns. |
+| Redmi 4X (`santoni`) and Pixel 4a (`sunfish`) | Build for ARM64 in [Nura](phone.md#build-and-launch-in-nura). Check X11/XWayland and native Wayland where available, a connected keyboard, playback on the available audio outputs, and recovery after screen lock. Record each model and Nura version tested. |
 
 Check touch delivery on the phone. The VM uses virtual hardware. Audio
 routing, physical inputs, and suspend behavior depend on the device.

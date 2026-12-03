@@ -41,8 +41,9 @@ when a decision changes the project's direction, principles, or constraints.
 
 The application is a Go graphical player with a filesystem music library,
 MP3 and FLAC playback, and persistent volume, equalizer, repeat and shuffle
-settings. Its desktop window supports keyboard and pointer input. Nura uses an
-X11 or XWayland graphical session with ALSA audio.
+settings. Its desktop window supports keyboard and pointer input. Nura uses
+ALSA audio and supports X11, XWayland and native Wayland (with GTK 3 on Linux
+ARM64 and x86-64).
 
 Feature availability can change as Issues are completed and merged. The
 [architecture guide](architecture.md) describes the current implementation.
