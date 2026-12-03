@@ -13,9 +13,15 @@ Stop the editor with Ctrl+C in its terminal. The editor uses the player's
 Go renderer, not a separate mockup. Tracks and Now Playing show sample music; use the
 height, track, playback status and position controls to preview different
 states. The real title, cover, battery, system panel and output dimensions
-depend on the device. Phosh owns its panel in native-panel mode.
+depend on the device. The preview shows the player content without the
+system Phosh panel, as on a native Wayland phone. The editor itself starts
+in Light mode; use Dark mode / Light mode to switch its appearance.
+The browser remembers that preference independently of the phone theme.
 
-Start from Default or import a saved JSON file. Edit colors, text sizes,
+Default is a cover-first design with a dark navy palette, large artwork,
+track details, a touch-seek progress bar and icon playback controls.
+Choose Cover, Vinyl or None for artwork. Start from Default or import a
+saved JSON file. Edit colors, text sizes,
 track row geometry, Now Playing block order and sizes. Optional album art,
 artist, repeat/shuffle labels and the vinyl needle can be hidden. Vinyl
 colors can be fixed or selected deterministically from a palette by track
@@ -28,6 +34,9 @@ artwork and gaps shrink before essential playback controls.
 Click Download JSON and give the file a unique basename and theme name.
 The player supports version 1 JSON files up to 64 KiB, with validated ranges,
 colors and block order. The editor validates imports before applying them.
+Older v1 files still load; the legacy seek block and seek_height field
+are retained for compatibility but no longer produce on-screen buttons.
+Artwork sizes up to 208 logical pixels are supported in the new player.
 No theme can run code, load external images or replace the player logic.
 
 ## Install on a phone
@@ -65,8 +74,8 @@ packages are required. The script starts and stops its own local editor.
 Export two distinctly different designs, for example an album cover above
 metadata and a vinyl record below large playback buttons. Import both
 files again, check the previews and copy them over USB. Compare the
-screens with the chosen preview height, tap the moved playback and seek
-buttons, and test pause/resume and track switching. Restart the player
+screens with the chosen preview height, tap the moved playback controls
+and tap or drag the progress bar, then test pause/resume and track switching. Restart the player
 and verify the chosen theme persists. Remove the selected JSON and restart
 again to check Default fallback. Verify native Wayland scaling and Phosh
 panel access on the physical phone. Host rendering tests do not replace

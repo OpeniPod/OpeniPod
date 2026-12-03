@@ -12,13 +12,15 @@ Click a menu item to open it or a track to play it. In **Tracks**, **UP** and
 window height. **BACK** returns to Home.
 **PREV**, **PLAY/PAUSE**, and **NEXT** control playback. The **−** and **+**
 buttons change the player's volume by 10 percentage points. In **Now Playing**,
-**-5s** and **+5s** seek by five seconds while playing or paused.
+tap the progress bar to seek directly to a position, or drag horizontally
+along it and release. Previous, play/pause and next use icon controls.
+The five-second seek shortcuts remain available on a keyboard.
 **Now Playing** also shows the current Repeat (Off/All/One) and Shuffle
 (Off/On) modes next to the playback status, including when no track is
 selected. These indicators are read-only; change the modes in Settings.
 
 A click activates a control when the primary button is released on it.
-Dragging across the screen cancels the action. A touchscreen can use these
+Dragging across ordinary buttons cancels the action; a horizontal progress-bar gesture seeks on release. A touchscreen can use these
 controls if the graphical session delivers taps as primary pointer clicks.
 Use the [Nura guide](phone.md) to set up a test session.
 
@@ -65,7 +67,8 @@ See the [local editor and installation guide](themes.md).
 
 ## Status shade
 
-Swipe down from the top edge or tap the status bar to open quick controls.
+In the dedicated session without Phosh, swipe down from the top edge
+or tap the app status bar to open quick controls.
 Use the brightness slider to adjust the system backlight on Nura. The
 volume buttons in the shade adjust the player volume. Swipe up, tap below
 the controls, or use Back to close the shade.

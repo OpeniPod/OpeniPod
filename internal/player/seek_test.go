@@ -106,3 +106,40 @@ func TestSeekWhileTrackFinishedIsIgnored(t *testing.T) {
 		t.Fatalf("Seek before handling TrackFinished = %v, want ignored", err)
 	}
 }
+
+func TestAbsoluteSeekRealDecoderAndStaleTrack(t *testing.T) {
+	file, err := os.Open("../library/testdata/valid_48k.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	stream, format, err := mp3.Decode(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	resampled := beep.Resample(4, format.SampleRate, sampleRate, stream)
+	eq := newEqualizer(resampled, app.EqualizerOff)
+	p := &Player{events: make(chan app.Event, 16), eventReady: make(chan struct{}, 1), shutdown: make(chan struct{}), streamer: stream, streamRate: format.SampleRate, resampler: resampled, ctrl: &beep.Ctrl{Streamer: eq, Paused: true}, equalizer: eq, track: music.Track{ID: "current", Duration: format.SampleRate.D(stream.Len())}}
+	ctx := context.Background()
+	if err := stream.Seek(stream.Len() / 3); err != nil {
+		t.Fatal(err)
+	}
+	before := stream.Position()
+	if err := p.SeekTo(ctx, "stale", 0); err != nil || stream.Position() != before {
+		t.Fatalf("stale seek position=%d err=%v", stream.Position(), err)
+	}
+	target := format.SampleRate.D(stream.Len() / 2)
+	if err := p.SeekTo(ctx, "current", target); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stream.Position(), format.SampleRate.N(target); got != want || !p.ctrl.Paused {
+		t.Fatalf("absolute seek=%d want %d paused=%t", got, want, p.ctrl.Paused)
+	}
+	if err := p.SeekTo(ctx, "current", p.track.Duration); err != nil || stream.Position() != stream.Len()-1 {
+		t.Fatalf("end seek=%d err=%v", stream.Position(), err)
+	}
+	if err := p.SeekTo(ctx, "current", 0); err != nil || stream.Position() != 0 {
+		t.Fatalf("start seek=%d err=%v", stream.Position(), err)
+	}
+}

@@ -12,6 +12,10 @@ type playTrack struct{ track music.Track }
 type pausePlayback struct{}
 type resumePlayback struct{}
 type seekPlayback struct{ delta time.Duration }
+type seekAbsolute struct {
+	trackID  music.TrackID
+	position time.Duration
+}
 type setVolume struct{ volume int }
 type setBrightness struct{ percent int }
 type setEqualizer struct{ preset EqualizerPreset }
@@ -22,6 +26,7 @@ type cycleTheme struct{}
 func (playTrack) isCommand()      {}
 func (pausePlayback) isCommand()  {}
 func (resumePlayback) isCommand() {}
+func (seekAbsolute) isCommand()   {}
 func (seekPlayback) isCommand()   {}
 func (setVolume) isCommand()      {}
 func (setBrightness) isCommand()  {}
@@ -161,6 +166,19 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		return stepTrack(state, 1)
 	case PreviousPressed:
 		return stepTrack(state, -1)
+	case SeekTo:
+		if state.Screen != ScreenNowPlaying || state.StatusShadeOpen ||
+			!state.Player.HasTrack || e.TrackID == "" || e.TrackID != state.Player.Track.ID ||
+			state.Player.Track.Duration <= 0 ||
+			(state.Player.Status != StatusPlaying && state.Player.Status != StatusPaused) ||
+			e.Fraction < 0 || e.Fraction > SeekFractionMax {
+			break
+		}
+		// Split the multiplication to avoid overflowing time.Duration.
+		d := state.Player.Track.Duration
+		f := time.Duration(e.Fraction)
+		target := (d/SeekFractionMax)*f + (d%SeekFractionMax)*f/SeekFractionMax
+		return state, []command{seekAbsolute{trackID: e.TrackID, position: target}}
 	case SeekBy:
 		return seek(state, e.Delta)
 	case VolumeChanged:
