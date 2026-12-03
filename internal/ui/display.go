@@ -95,6 +95,7 @@ type screenLayout struct {
 	seekBackward    image.Rectangle
 	seekForward     image.Rectangle
 	playbackInfo    image.Rectangle
+	playbackModes   image.Rectangle
 	progress        image.Rectangle
 	positionText    int
 	durationText    int
@@ -145,6 +146,7 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 		seekBackward:    image.Rect(margin, contentBottom-56, 110, contentBottom-32),
 		seekForward:     image.Rect(130, contentBottom-56, contentRight, contentBottom-32),
 		playbackInfo:    image.Rect(margin, contentBottom-82, margin+97, contentBottom-59),
+		playbackModes:   image.Rect(margin+105, contentBottom-82, contentRight, contentBottom-59),
 		progress:        image.Rect(margin, contentBottom-29, contentRight, contentBottom-21),
 		positionText:    contentBottom - 4,
 		durationText:    contentBottom - 4,
@@ -512,6 +514,7 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 }
 
 func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout screenLayout) {
+	d.renderPlaybackModes(img, state.Settings, layout.playbackModes)
 	if !state.Player.HasTrack {
 		d.drawText(img, d.bodyFace, "Select a track to start", margin, 91, colorText)
 		d.drawText(img, d.smallFace, "Choose one from Tracks.", margin, 113, colorMuted)
@@ -551,6 +554,26 @@ func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout s
 	}
 	d.drawText(img, d.smallFace, displayClock(state.Player.Position), bar.Min.X, layout.positionText, colorText)
 	d.drawText(img, d.smallFace, displayClock(track.Duration), bar.Max.X-31, layout.durationText, colorMuted)
+}
+
+// renderPlaybackModes displays the saved playback options without exposing
+// controls on Now Playing. Settings owns changes to these options.
+func (d *Display) renderPlaybackModes(img *image.RGBA, settings app.SettingsState, bounds image.Rectangle) {
+	d.fillRect(img, bounds, colorPanel)
+	repeatColor := colorMuted
+	if settings.Repeat == app.RepeatAll || settings.Repeat == app.RepeatOne {
+		repeatColor = colorAccent
+	}
+	shuffleColor := colorMuted
+	shuffle := "Off"
+	if settings.Shuffle {
+		shuffle = "On"
+		shuffleColor = colorAccent
+	}
+	d.drawText(img, d.smallFace, "Repeat: "+settings.Repeat.String(),
+		bounds.Min.X+6, bounds.Min.Y+9, repeatColor)
+	d.drawText(img, d.smallFace, "Shuffle: "+shuffle,
+		bounds.Min.X+6, bounds.Min.Y+20, shuffleColor)
 }
 
 func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout screenLayout) {

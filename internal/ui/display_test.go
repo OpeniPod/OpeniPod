@@ -447,6 +447,117 @@ func TestNowPlayingSeekControlsAreAvailableWhilePlayingAndPaused(t *testing.T) {
 	}
 }
 
+func TestNowPlayingPlaybackModesRenderWithoutCoveringOtherContent(t *testing.T) {
+	display := newTestDisplay(t)
+	track := music.Track{
+		Title:    "A long track title that needs two lines to fit",
+		Artist:   "A fairly long artist name",
+		Duration: 4 * time.Minute,
+	}
+
+	for _, test := range []struct {
+		name     string
+		size     image.Point
+		hasTrack bool
+	}{
+		{name: "240x320 playing", size: image.Pt(240, 320), hasTrack: true},
+		{name: "240x320 no track", size: image.Pt(240, 320)},
+		{name: "240x427 playing", size: image.Pt(240, 427), hasTrack: true},
+		{name: "569x427 playing", size: image.Pt(569, 427), hasTrack: true},
+		{name: "569x427 no track", size: image.Pt(569, 427)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			state := app.AppState{
+				Screen: app.ScreenNowPlaying,
+				Player: app.PlayerState{
+					Track: track, HasTrack: test.hasTrack,
+					Status: app.StatusPlaying, Position: time.Minute,
+				},
+				Settings: app.DefaultSettings(),
+			}
+			layout := layoutForSize(state, test.size.Y)
+			offset := image.Pt((test.size.X-ScreenWidth)/2, 0)
+			modeBounds := layout.playbackModes.Add(offset)
+			for _, label := range []string{
+				"Repeat: Off", "Repeat: All", "Repeat: One",
+				"Shuffle: Off", "Shuffle: On",
+			} {
+				if width := measure(display.smallFace, label) + 12; width > modeBounds.Dx() {
+					t.Fatalf("%q requires %d px, panel width is %d", label, width, modeBounds.Dx())
+				}
+			}
+			repeatLine := image.Rect(modeBounds.Min.X, modeBounds.Min.Y,
+				modeBounds.Max.X, modeBounds.Min.Y+12)
+			shuffleLine := image.Rect(modeBounds.Min.X, modeBounds.Min.Y+12,
+				modeBounds.Max.X, modeBounds.Max.Y)
+
+			for _, other := range []image.Rectangle{
+				image.Rect(margin, 52, contentRight, 120),
+				layout.playbackInfo,
+				layout.seekBackward, layout.seekForward,
+				layout.progress, layout.back, layout.previous, layout.playPause,
+				layout.next, layout.volumeDown, layout.volumeUp,
+			} {
+				if modeBounds.Overlaps(other.Add(offset)) {
+					t.Fatalf("mode labels %v overlap other content %v", modeBounds, other.Add(offset))
+				}
+			}
+
+			off := display.RenderSize(state, test.size)
+			if countPixelsInRect(off, repeatLine, colorMuted) == 0 ||
+				countPixelsInRect(off, shuffleLine, colorMuted) == 0 {
+				t.Fatal("Repeat Off and Shuffle Off must be visible even with no track")
+			}
+
+			state.Settings.Repeat = app.RepeatAll
+			all := display.RenderSize(state, test.size)
+			state.Settings.Repeat = app.RepeatOne
+			one := display.RenderSize(state, test.size)
+			state.Settings.Repeat = app.RepeatOff
+			state.Settings.Shuffle = true
+			shuffled := display.RenderSize(state, test.size)
+
+			for _, change := range []struct {
+				name               string
+				before, after      *image.RGBA
+				changed, unchanged image.Rectangle
+			}{
+				{"Off to All", off, all, repeatLine, shuffleLine},
+				{"All to One", all, one, repeatLine, shuffleLine},
+				{"Shuffle Off to On", off, shuffled, shuffleLine, repeatLine},
+			} {
+				if imagesEqualInRect(change.before, change.after, change.changed) {
+					t.Errorf("%s has no visible mode label change", change.name)
+				}
+				if !imagesEqualInRect(change.before, change.after, change.unchanged) {
+					t.Errorf("%s unexpectedly altered the other mode label", change.name)
+				}
+				for y := 0; y < test.size.Y; y++ {
+					for x := 0; x < test.size.X; x++ {
+						if image.Pt(x, y).In(modeBounds) {
+							continue
+						}
+						if change.before.RGBAAt(x, y) != change.after.RGBAAt(x, y) {
+							t.Fatalf("%s changed content outside mode panel at (%d,%d)", change.name, x, y)
+						}
+					}
+				}
+			}
+			if countPixelsInRect(all, repeatLine, colorAccent) == 0 ||
+				countPixelsInRect(one, repeatLine, colorAccent) == 0 ||
+				countPixelsInRect(shuffled, shuffleLine, colorAccent) == 0 {
+				t.Fatal("active playback modes are not highlighted")
+			}
+			for _, control := range ControlsForSize(state, test.size) {
+				switch control.Event.(type) {
+				case app.RepeatChanged, app.ShuffleChanged:
+					t.Fatalf("Now Playing mode indicator unexpectedly became interactive: %#v", control)
+				}
+			}
+		})
+	}
+}
+
 func TestSeekControlsAreOmittedWhenPlaybackCannotSeek(t *testing.T) {
 	for _, state := range []app.AppState{
 		{Screen: app.ScreenHome, Player: app.PlayerState{HasTrack: true, Status: app.StatusPlaying}},
