@@ -38,9 +38,11 @@ navigation. See the status shade section for phone volume controls.
 
 ## Playback settings
 
-In Settings, use the row controls or `j`/`k` and Enter. Update Library and
-Equalizer keep their existing behavior. Volume increases by 10 with Enter;
-the global minus/plus controls adjust it in either direction. Repeat cycles
+In Settings, use the row controls or `j`/`k` and Enter. Update Library starts
+a background scan and displays Updating until it finishes. Navigation and
+playback controls remain usable; repeated update requests are ignored.
+Volume increases by 10 with Enter; the global minus/plus controls adjust it
+in either direction. Repeat cycles
 Off → All → One → Off; Shuffle toggles Off/On. All modes are saved between runs.
 Repeat One applies to automatic completion, not manual Next/Previous. Manual
 navigation wraps in the current library/shuffled order. See

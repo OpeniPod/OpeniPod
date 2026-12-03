@@ -234,9 +234,13 @@ func controlsForSize(state app.AppState, size image.Point, showStatusBar bool) [
 	controls := make([]Control, 0, 13)
 	appendItems := func(rows []itemRegion, screen app.Screen) {
 		for _, row := range rows {
+			event := app.ItemActivated{Screen: screen, Index: row.Index}
+			if screen == app.ScreenTracks {
+				event.TrackID = state.Library.Tracks[row.Index].ID
+			}
 			controls = append(controls, Control{
 				Bounds: row.Bounds.Add(image.Pt(contentOffset, 0)),
-				Event:  app.ItemActivated{Screen: screen, Index: row.Index},
+				Event:  event,
 			})
 		}
 	}
@@ -416,6 +420,10 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 	layout := layoutForSize(state, logicalSize.Y)
 
 	d.drawText(content, d.titleFace, screenTitle(state.Screen), margin, 38, colorText)
+	if state.Library.Refreshing {
+		const label = "Updating..."
+		d.drawText(content, d.smallFace, label, contentRight-measure(d.smallFace, label), 38, colorAccent)
+	}
 	d.fillRect(content, image.Rect(margin, headerRuleY, contentRight, headerRuleY+1), colorPanel)
 
 	switch state.Screen {
@@ -558,6 +566,9 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 		"Repeat: " + state.Settings.Repeat.String(),
 		"Shuffle: " + shuffle,
 	}
+	if state.Library.Refreshing {
+		labels[app.SettingsUpdateLibrary] = "Updating Library..."
+	}
 	for i, region := range layout.settingsRows {
 		d.drawClickableRow(img, region.Bounds, i == selected)
 		d.drawText(img, d.bodyFace, labels[i], region.Bounds.Min.X+11, region.Bounds.Min.Y+20, colorText)
@@ -568,6 +579,9 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 		"Enter: +10; use +/- to adjust",
 		"Cycle Off / All / One",
 		"Toggle shuffled playback",
+	}
+	if state.Library.Refreshing {
+		hints[app.SettingsUpdateLibrary] = "Scan in progress"
 	}
 	d.drawText(img, d.smallFace, hints[selected], margin, layout.contentBottom-2, colorMuted)
 }

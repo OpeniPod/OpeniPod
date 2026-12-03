@@ -57,9 +57,10 @@ missing index triggers a recursive scan and an atomic index save. Later loads
 read the index only; they do not walk the directory or stat tracks. New,
 changed, or deleted files appear after opening **Settings** from Home with
 `j` or ↓, pressing Enter, choosing **Update Library**, and pressing Enter
-again. The update performs one synchronous scan and atomically replaces the
-index; it is cancelled by Ctrl+C.
-There is no background scan or filesystem watcher.
+again. The update scans in the background and atomically replaces the index
+on success. An Updating indicator stays visible while navigation and playback
+controls remain available. Repeated requests during the scan are ignored, and
+quitting cancels the scan. There is no automatic scan or filesystem watcher.
 
 If a cached index was created for a different music-directory path (for
 example, on another operating system), the UI shows an error rather than
@@ -162,7 +163,7 @@ Open **Tracks** and choose an MP3 or FLAC from the filesystem library to play it
 and view its progress in **Now Playing**. On a laptop or in QEMU, Left and
 Right seek by five seconds, Shift+Left and Shift+Right switch tracks, and
 `h` and `n` are aliases for previous and next. Scroll is reserved for menu
-navigation. Library updates run synchronously and replace the track list on
+navigation. Library updates run in the background and replace the track list on
 success. Volume settings persist across restarts.
 
 ## Checks

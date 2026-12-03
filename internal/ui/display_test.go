@@ -531,3 +531,23 @@ func imagesEqualInRect(first, second *image.RGBA, rect image.Rectangle) bool {
 	}
 	return true
 }
+
+func TestLibraryRefreshStatusVisibleAcrossScreens(t *testing.T) {
+	display := newTestDisplay(t)
+	header := image.Rect(150, statusBarHeight, contentRight, headerRuleY)
+	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks, app.ScreenNowPlaying, app.ScreenSettings} {
+		state := app.AppState{Screen: screen, Settings: app.DefaultSettings()}
+		idle := display.Render(state)
+		state.Library.Refreshing = true
+		busy := display.Render(state)
+		if imagesEqualInRect(idle, busy, header) || countPixelsInRect(busy, header, colorAccent) == 0 {
+			t.Errorf("screen %v did not show refresh status", screen)
+		}
+		if screen == app.ScreenSettings {
+			row := layoutFor(state).settingsRows[app.SettingsUpdateLibrary].Bounds
+			if imagesEqualInRect(idle, busy, row) {
+				t.Error("Update Library row did not show busy status")
+			}
+		}
+	}
+}

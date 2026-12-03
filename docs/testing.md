@@ -35,9 +35,12 @@ persistent load, manual refresh, refresh failure, and malformed, mismatched,
 or incompatible cache errors. Controlled filesystem failures and cancellation
 make error tests deterministic. The permission test skips when the process can
 read a directory despite its permissions, as can happen when running as root.
-Application tests check that refresh failures retain the previous track list
-and cancellation stops the app. `cmd/player` command tests supply FakePlayer,
-typed App input, and a capturing renderer. They exercise `--music-dir`, the
+Application tests hold a refresh worker open to verify responsive navigation,
+pause, volume changes and duplicate suppression. They check busy and completed
+render snapshots, failure preserving the previous track list, stale track
+clicks, and cancellation joining the worker before App.Run returns.
+`cmd/player` command tests supply FakePlayer, typed App input, and a capturing
+renderer. They exercise `--music-dir`, the
 `~/Music` default, empty libraries, load errors, cached startup, the Settings
 `Update Library` item, saved settings, and recovery from an invalid index.
 Audio scan tests use small generated silence fixtures for all supported
@@ -99,8 +102,10 @@ or a display in CI.
 For a manual check, run `go run ./cmd/player --music-dir /path/to/Music` from
 an X11 desktop session or Wayland with XWayland. Navigate Home, Tracks, Now
 Playing, and Settings; play, pause, resume and seek both a real MP3 and a native
-FLAC; change volume and equalizer; select Update Library. On a laptop or in
-QEMU, verify Left and Right seek by five seconds, Shift+Left and Shift+Right
+FLAC; change volume and equalizer; select Update Library. While a large
+folder scans, verify the Updating indicator, navigation and playback controls;
+select Update Library again to verify it does not start another scan. On a
+laptop or in QEMU, verify Left and Right seek by five seconds, Shift+Left and Shift+Right
 switch tracks, and `h` and `n` work as
 previous/next aliases. Scroll remains menu navigation. Resize and cover/uncover
 the window, checking that the layout reflows and redraws without distortion.

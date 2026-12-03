@@ -12,10 +12,12 @@ type Event interface{ isEvent() }
 type Scroll struct{ Delta int }
 
 // ItemActivated selects and activates an absolute row index. Screen lets the
-// reducer ignore clicks queued from a screen that is no longer open.
+// reducer ignore clicks queued from a screen that is no longer open. TrackID
+// identifies the rendered track row even if a background refresh replaces it.
 type ItemActivated struct {
-	Screen Screen
-	Index  int
+	Screen  Screen
+	Index   int
+	TrackID music.TrackID
 }
 type SelectPressed struct{}
 type BackPressed struct{}

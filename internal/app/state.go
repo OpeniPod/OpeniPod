@@ -39,7 +39,8 @@ type PlayerState struct {
 }
 
 type LibraryState struct {
-	Tracks []music.Track
+	Tracks     []music.Track
+	Refreshing bool
 }
 
 // Keep the existing Update Library and Equalizer row indices stable.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -230,7 +231,6 @@ func TestUpdateLibraryMenuRunsRefresh(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ui := &recordingUI{}
 			loads, refreshes := 0, 0
-			rendersBeforeRefresh := -1
 			lib := refreshTestLibrary{
 				load: func(context.Context) ([]music.Track, error) {
 					loads++
@@ -240,7 +240,6 @@ func TestUpdateLibraryMenuRunsRefresh(t *testing.T) {
 					return []music.Track{{ID: "old"}}, nil
 				},
 				refresh: func(context.Context) ([]music.Track, error) {
-					rendersBeforeRefresh = len(ui.states)
 					refreshes++
 					return tc.tracks, tc.refreshErr
 				},
@@ -256,10 +255,17 @@ func TestUpdateLibraryMenuRunsRefresh(t *testing.T) {
 			if loads != 1 || refreshes != 1 {
 				t.Fatalf("load calls = %d, refresh calls = %d, want 1 each", loads, refreshes)
 			}
-			if len(ui.states) != rendersBeforeRefresh+1 {
-				t.Fatalf("render count after refresh = %d, want %d", len(ui.states), rendersBeforeRefresh+1)
+			if ctx.Err() != nil {
+				t.Fatal("timed out waiting for refresh")
+			}
+			seenBusy := false
+			for _, state := range ui.states {
+				seenBusy = seenBusy || state.Library.Refreshing
 			}
 			state := ui.states[len(ui.states)-1]
+			if !seenBusy || state.Library.Refreshing {
+				t.Fatalf("refresh status missing or not cleared: busy seen=%t, final=%t", seenBusy, state.Library.Refreshing)
+			}
 			if state.Error != tc.wantError {
 				t.Fatalf("refresh result state = %+v", state)
 			}
@@ -300,5 +306,134 @@ func TestUpdateLibraryCancellationStopsApp(t *testing.T) {
 		if strings.Contains(state.Error, "context canceled") {
 			t.Fatalf("cancellation shown as library error: %q", state.Error)
 		}
+	}
+}
+
+func TestLibraryRefreshKeepsControlsResponsive(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	oldTrack := music.Track{ID: "old", Title: "Old"}
+	newTrack := music.Track{ID: "new", Title: "New"}
+	release := make(chan struct{})
+	var refreshes atomic.Int32
+	lib := refreshTestLibrary{
+		load: func(context.Context) ([]music.Track, error) {
+			return []music.Track{oldTrack}, nil
+		},
+		refresh: func(ctx context.Context) ([]music.Track, error) {
+			refreshes.Add(1)
+			select {
+			case <-release:
+				return []music.Track{newTrack}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+	}
+	states := make(chan app.AppState, 32)
+	ui := renderFunc(func(s app.AppState) error {
+		states <- s
+		return nil
+	})
+	input := inputFunc(func(ctx context.Context, events chan<- app.Event) error {
+		send := func(list ...app.Event) error {
+			return (eventInput{events: list}).Run(ctx, events)
+		}
+		wait := func(match func(app.AppState) bool) (app.AppState, error) {
+			for {
+				select {
+				case s := <-states:
+					if match(s) {
+						return s, nil
+					}
+				case <-ctx.Done():
+					return app.AppState{}, ctx.Err()
+				}
+			}
+		}
+		if err := send(app.SelectPressed{}, app.SelectPressed{}); err != nil {
+			return err
+		}
+		if _, err := wait(func(s app.AppState) bool { return s.Player.Status == app.StatusPlaying }); err != nil {
+			return err
+		}
+		if err := send(app.BackPressed{}, app.Scroll{Delta: 2}, app.SelectPressed{}, app.SelectPressed{}); err != nil {
+			return err
+		}
+		if _, err := wait(func(s app.AppState) bool { return s.Library.Refreshing }); err != nil {
+			return err
+		}
+		// While the worker is blocked, repeat the refresh request and exercise
+		// navigation, volume and playback. No scan result can arrive yet.
+		if err := send(app.SelectPressed{}, app.BackPressed{}, app.VolumeChanged{Delta: 10}, app.PlayPausePressed{}); err != nil {
+			return err
+		}
+		during, err := wait(func(s app.AppState) bool {
+			return s.Library.Refreshing && s.Screen == app.ScreenHome &&
+				s.Settings.Volume == 60 && s.Player.Status == app.StatusPaused
+		})
+		if err != nil {
+			return err
+		}
+		if len(during.Library.Tracks) != 1 || during.Library.Tracks[0] != oldTrack {
+			return errors.New("old library disappeared during refresh")
+		}
+		close(release)
+		after, err := wait(func(s app.AppState) bool { return !s.Library.Refreshing })
+		if err != nil {
+			return err
+		}
+		if len(after.Library.Tracks) != 1 || after.Library.Tracks[0] != newTrack ||
+			after.Player.Track != oldTrack || after.Player.Status != app.StatusPaused ||
+			after.Screen != app.ScreenHome || after.Settings.Volume != 60 {
+			return errors.New("refresh failed to replace library without changing playback or navigation")
+		}
+		return send(app.QuitRequested{})
+	})
+	audio := player.NewFake()
+	application := app.New(audio, lib, storage.NewMemory(50), input, ui)
+	if err := application.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() != nil || refreshes.Load() != 1 || !audio.Paused || audio.Volume != 60 {
+		t.Fatalf("refresh/control flow incomplete: context=%v, scans=%d, paused=%t, volume=%d", ctx.Err(), refreshes.Load(), audio.Paused, audio.Volume)
+	}
+}
+
+func TestQuitCancelsAndJoinsLibraryRefresh(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	started, stopped := make(chan struct{}), make(chan struct{})
+	lib := refreshTestLibrary{
+		load: func(context.Context) ([]music.Track, error) { return nil, nil },
+		refresh: func(ctx context.Context) ([]music.Track, error) {
+			close(started)
+			<-ctx.Done()
+			close(stopped)
+			return nil, ctx.Err()
+		},
+	}
+	input := inputFunc(func(ctx context.Context, events chan<- app.Event) error {
+		if err := (eventInput{events: []app.Event{app.Scroll{Delta: 2}, app.SelectPressed{}, app.SelectPressed{}}}).Run(ctx, events); err != nil {
+			return err
+		}
+		select {
+		case <-started:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return (eventInput{events: []app.Event{app.QuitRequested{}}}).Run(ctx, events)
+	})
+	application := app.New(player.NewFake(), lib, storage.NewMemory(50), input, silentUI{})
+	if err := application.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("timed out quitting during refresh")
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("refresh worker still running after App.Run returned")
 	}
 }

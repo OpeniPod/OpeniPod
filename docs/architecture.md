@@ -66,10 +66,15 @@ Events are Go types, not string tags. `SelectPressed` on a track requests
 as playing. The real player includes the decoded duration in `PlaybackStarted`.
 Library and settings are loaded at startup through their
 interfaces. The Settings screen exposes Update Library, Equalizer, Volume,
-Repeat, and Shuffle as selectable items. Selecting `Update Library` invokes `Library.Refresh` as a synchronous one-off
-operation. The app waits for it to finish and replaces its track list only
-after success. A load or refresh failure becomes visible in state; a refresh
-failure preserves the existing in-memory list and saved index. App logs
+Repeat, and Shuffle as selectable items. Selecting `Update Library` sets
+`Library.Refreshing` and starts one App-owned worker for `Library.Refresh`.
+The worker sends its result to the event loop, which clears the busy status
+and replaces the track list only after success. While scanning, the loop
+continues handling navigation, playback, and settings; duplicate requests
+are ignored. Track activation includes the rendered track ID so a click
+cannot select a different track after the list changes. A load or refresh
+failure becomes visible in state; a refresh failure preserves the existing
+in-memory list and saved index. App logs
 recoverable error events and reports fatal failures once at the Run boundary,
 with component and operation context. Main preserves the failing exit status
 without logging the same error again.
@@ -119,9 +124,12 @@ pass boundaries, refresh behavior, research and reproducible checks.
 ## Concurrency and shutdown
 
 The native window event worker sends input events to a buffered channel. The
-App loop selects input events, player events, and context cancellation, then
+App loop selects input events, player events, refresh results and context
+cancellation, then
 changes state sequentially. On exit it cancels and waits for the window event
-worker, then calls `Player.Close` on every exit path. The real player stops speaker output,
+worker and any in-flight library refresh, then calls `Player.Close` on every
+exit path. Input EOF drains pending refresh results; explicit quit or context
+cancellation cancels the worker. The real player stops speaker output,
 closes the active decoder, and waits for any completion callback worker. The
 fake player implements `Close` as a no-op. No mutex protects AppState because
 it has one owner.
@@ -197,9 +205,9 @@ path. Track IDs are
 SHA-256 hashes of cleaned absolute paths. Scans observe context cancellation
 and return no partial list after a read or save error. Malformed, mismatched,
 or incompatible indexes are errors rather than reasons to rescan. It owns no
-application state, starts no goroutines, and uses no background scan or
-filesystem watcher. The desktop player defaults to the filesystem library at
-`~/Music`.
+application state, starts no goroutines, and uses no filesystem watcher. The
+App controls when the explicit refresh runs in a worker. The desktop player
+defaults to the filesystem library at `~/Music`.
 
 Use a keyboard or pointer on a Linux laptop or in QEMU during development. The
 physical test targets are the Redmi 4X (`santoni`) and Google Pixel 4a
