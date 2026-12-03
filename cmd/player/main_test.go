@@ -22,6 +22,7 @@ func TestParseOptionsDefaultsAndFlags(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	t.Setenv("OPENIPOD_NATIVE_PANEL", "1")
 
 	got, err := parseOptions(nil, io.Discard)
 	if err != nil {
@@ -39,6 +40,9 @@ func TestParseOptionsDefaultsAndFlags(t *testing.T) {
 	}
 	if got.platform != "desktop" || got.logTarget != "file" || got.logLevel != "info" || got.scale != 2 {
 		t.Errorf("default platform/logging/scale = %+v", got)
+	}
+	if !got.nativePanel {
+		t.Error("native panel environment setting was not applied")
 	}
 	if _, err := parseOptions([]string{"--help"}, io.Discard); !errors.Is(err, flag.ErrHelp) {
 		t.Errorf("parseOptions(--help) error = %v, want flag.ErrHelp", err)

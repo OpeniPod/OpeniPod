@@ -243,11 +243,15 @@ Use Go 1.23 or later. Building in Nura uses its own C toolchain and ALSA
 libraries. An x86-64 VM build targets the VM; build from the same
 source in ARM64 Nura for the phones.
 
-The window needs X11 or XWayland. If it fails to open, check that the
-graphical session provides X11 access and sets `DISPLAY`. The player
-tries to open the default ALSA playback device on startup. If the output is
-unavailable, OpeniPod displays an error and keeps the library open. Restore
-the audio route and select a track again in the same window.
+For native Wayland output on ARM64 or x86-64, launch the same player with
+`--platform wayland`. This mode uses the session's `WAYLAND_DISPLAY` and GTK 3
+at runtime. Set `OPENIPOD_NATIVE_PANEL=1` in a dedicated Phosh session to use
+the shell's controls and prefer the native window automatically. An X11 or
+XWayland launch uses `DISPLAY`.
+
+The player tries to open the default ALSA playback device on startup. If the
+output is unavailable, OpeniPod displays an error and keeps the library open.
+Restore the audio route and select a track again in the same window.
 On a PulseAudio or PipeWire setup, this may require the session's ALSA
 compatibility configuration.
 

@@ -29,6 +29,7 @@ type options struct {
 	logFile      string
 	logLevel     string
 	scale        int
+	nativePanel  bool
 }
 
 func main() {
@@ -71,10 +72,10 @@ func run(args []string, stderr io.Writer, launch func(context.Context, options, 
 }
 
 func parseOptions(args []string, stderr io.Writer) (options, error) {
-	var opts options
+	opts := options{nativePanel: os.Getenv("OPENIPOD_NATIVE_PANEL") == "1"}
 	flags := flag.NewFlagSet("player", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.StringVar(&opts.platform, "platform", "desktop", "platform backend (desktop)")
+	flags.StringVar(&opts.platform, "platform", "desktop", "platform backend (desktop or wayland)")
 	flags.StringVar(&opts.musicDir, "music-dir", "", "music directory with a saved library index (default: $HOME/Music)")
 	flags.StringVar(&opts.settingsFile, "settings-file", "", "settings JSON path (default: user config directory/openipod/settings.json)")
 	flags.StringVar(&opts.logTarget, "log-target", "file", "diagnostic output (file, journal)")
@@ -87,8 +88,8 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	if flags.NArg() != 0 {
 		return opts, fmt.Errorf("unexpected arguments: %v", flags.Args())
 	}
-	if opts.platform != "desktop" {
-		return opts, fmt.Errorf("unsupported platform %q (available: desktop)", opts.platform)
+	if opts.platform != "desktop" && opts.platform != "wayland" {
+		return opts, fmt.Errorf("unsupported platform %q (available: desktop, wayland)", opts.platform)
 	}
 	if opts.scale < 1 || opts.scale > 4 {
 		return opts, fmt.Errorf("window scale must be between 1 and 4")
@@ -111,7 +112,19 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 }
 
 func launchDesktop(ctx context.Context, opts options, logger *slog.Logger) error {
+	if opts.platform == "wayland" || (opts.nativePanel && os.Getenv("WAYLAND_DISPLAY") != "") {
+		err := desktop.RunWayland(ctx, opts.scale, opts.nativePanel, func(ctx context.Context, input app.Input, renderer app.Renderer) error {
+			return runApplication(ctx, opts, player.NewPlayer(), input, renderer, logger)
+		})
+		if opts.platform == "wayland" || !errors.Is(err, desktop.ErrWaylandUnavailable) {
+			return err
+		}
+		logger.Warn("using the X11 window backend", "reason", err)
+	}
 	return desktop.Run(opts.scale, func(window *desktop.Window) error {
+		if opts.nativePanel {
+			window.UseNativePanel()
+		}
 		return runApplication(ctx, opts, player.NewPlayer(), window, window, logger)
 	})
 }

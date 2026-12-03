@@ -48,6 +48,9 @@ func statusControls(state app.AppState, size image.Point) []Control {
 
 func (d *Display) renderStatus(img *image.RGBA, state app.AppState) {
 	width := img.Bounds().Dx()
+	if d.canvasSize.X > 0 {
+		width = d.canvasSize.X
+	}
 	battery := state.Battery
 	level := "--%"
 	if battery.Known {
@@ -108,10 +111,15 @@ func (d *Display) renderBatteryIcon(img *image.RGBA, x int, battery app.BatteryS
 }
 
 func (d *Display) roundedRect(img *image.RGBA, rect image.Rectangle, radius int, c color.Color) {
+	if d.scaleX != 0 && d.scaleY != 0 {
+		rect = scaleRect(rect, d.scaleX, d.scaleY)
+		radius = int(math.Round(float64(radius) * math.Sqrt(d.scaleX*d.scaleY)))
+	}
 	radius = min(radius, rect.Dx()/2, rect.Dy()/2)
 	for y := 0; y < rect.Dy(); y++ {
 		edge := max(radius-y-1, y-(rect.Dy()-radius), 0)
 		inset := radius - int(math.Sqrt(float64(radius*radius-edge*edge)))
-		d.fillRect(img, image.Rect(rect.Min.X+inset, rect.Min.Y+y, rect.Max.X-inset, rect.Min.Y+y+1), c)
+		row := image.Rect(rect.Min.X+inset, rect.Min.Y+y, rect.Max.X-inset, rect.Min.Y+y+1)
+		draw.Draw(img, row, image.NewUniform(c), image.Point{}, draw.Src)
 	}
 }

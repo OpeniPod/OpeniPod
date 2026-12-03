@@ -7,10 +7,10 @@ Nura. It aims to make an older phone useful as a dedicated music player with a
 clear interface and reliable playback. The target phone image boots directly
 into OpeniPod as its primary interface.
 
-The player is developed on a laptop and checked in Nura/QEMU before it is
-tested on physical phones. Today, the supported physical test targets are the
-Xiaomi Redmi 4X (santoni) and Google Pixel 4a (sunfish). See the
-[phone guide](phone.md).
+OpeniPod targets phones capable of running Nura. The Xiaomi Redmi 4X
+(santoni) and Google Pixel 4a (sunfish) are the initial physical test targets.
+The player is developed on a laptop and checked in Nura/QEMU before hardware
+tests. See the [phone guide](phone.md).
 
 ## Product decisions
 
@@ -30,6 +30,8 @@ when a decision changes the project's direction, principles, or constraints.
 - Prefer predictable playback and safe recovery from missing files, audio
   errors, and interrupted sessions.
 - Keep routine development and functional checks possible in Nura/QEMU.
+- Use the display size and scale reported by the graphical session. Keep
+  device-specific settings in the image or platform integration.
 - Reserve physical-device checks for behavior that depends on a phone, such as
   touch delivery, audio routing, screen lock, and suspend.
 - Ask for human feedback on sound quality, visual design, and ease of use.

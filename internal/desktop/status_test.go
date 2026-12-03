@@ -38,6 +38,20 @@ func TestStatusShadeGestures(t *testing.T) {
 	}
 }
 
+func TestNativePanelDisablesPlayerShadeGesture(t *testing.T) {
+	window, _ := newTestWindow(t)
+	window.UseNativePanel()
+	if err := window.Render(app.AppState{Screen: app.ScreenHome}); err != nil {
+		t.Fatal(err)
+	}
+
+	window.pointerEvent(mouse.Event{X: 120, Y: 8, Button: mouse.ButtonLeft, Direction: mouse.DirPress})
+	window.pointerEvent(mouse.Event{X: 118, Y: 63, Direction: mouse.DirNone})
+	if got := window.pointerEvent(mouse.Event{X: 118, Y: 63, Button: mouse.ButtonLeft, Direction: mouse.DirRelease}); got != nil {
+		t.Fatalf("native panel swipe produced player event %T, want nil", got)
+	}
+}
+
 func TestStatusShadeBrightnessDrag(t *testing.T) {
 	window, _ := newTestWindow(t)
 	state := app.AppState{StatusShadeOpen: true, Brightness: app.BrightnessState{Known: true}}
