@@ -185,8 +185,17 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			state.Error = ""
 		}
 		state.Library.Refreshing = false
+		selectedID := music.TrackID("")
+		if index := state.Navigation.TrackIndex; index >= 0 && index < len(state.Library.Tracks) {
+			selectedID = state.Library.Tracks[index].ID
+		}
 		state.Library.Tracks = append([]music.Track(nil), e.Tracks...)
 		state.Navigation.TrackIndex = clamp(state.Navigation.TrackIndex, 0, max(0, len(e.Tracks)-1))
+		if selectedID != "" {
+			if index := trackIndex(e.Tracks, selectedID); index >= 0 {
+				state.Navigation.TrackIndex = index
+			}
+		}
 		state = rebuildOrder(state, currentTrackID(state), "")
 	case LibraryLoadFailed:
 		state.Library.Refreshing = false
