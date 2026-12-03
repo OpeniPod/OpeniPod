@@ -350,3 +350,15 @@ func TestRefreshSuccessPreservesConcurrentPlaybackError(t *testing.T) {
 		t.Fatalf("refresh replaced unrelated playback error: %+v", state)
 	}
 }
+
+func TestRefreshPreservesSelectedTrackWhenRowsShift(t *testing.T) {
+	state := AppState{
+		Screen:     ScreenTracks,
+		Navigation: NavigationState{TrackIndex: 1},
+		Library:    LibraryState{Tracks: []music.Track{{ID: "a"}, {ID: "b"}}, Refreshing: true},
+	}
+	state, _ = Reduce(state, LibraryLoaded{Tracks: []music.Track{{ID: "new"}, {ID: "a"}, {ID: "b"}}})
+	if state.Navigation.TrackIndex != 2 || state.Library.Tracks[state.Navigation.TrackIndex].ID != "b" {
+		t.Fatalf("refresh moved selection to another track: %+v", state)
+	}
+}
