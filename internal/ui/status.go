@@ -120,6 +120,6 @@ func (d *Display) roundedRect(img *image.RGBA, rect image.Rectangle, radius int,
 		edge := max(radius-y-1, y-(rect.Dy()-radius), 0)
 		inset := radius - int(math.Sqrt(float64(radius*radius-edge*edge)))
 		row := image.Rect(rect.Min.X+inset, rect.Min.Y+y, rect.Max.X-inset, rect.Min.Y+y+1)
-		draw.Draw(img, row, image.NewUniform(c), image.Point{}, draw.Src)
+		draw.Draw(img, row, image.NewUniform(d.themeColor(c)), image.Point{}, draw.Src)
 	}
 }

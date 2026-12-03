@@ -1,9 +1,11 @@
 package app
 
 import (
+	"image"
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
+	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
 type Screen uint8
@@ -67,6 +69,7 @@ const (
 	SettingsVolume
 	SettingsRepeat
 	SettingsShuffle
+	SettingsThemes
 )
 
 type RepeatMode string
@@ -84,6 +87,7 @@ type SettingsState struct {
 	Shuffle      bool            `json:"shuffle,omitempty"`
 	LastTrackID  music.TrackID   `json:"last_track_id,omitempty"`
 	LastPosition time.Duration   `json:"last_position_ns,omitempty"`
+	ThemeID      string          `json:"theme_id,omitempty"`
 }
 
 // DefaultSettings supplies defaults, including fields absent from older files.
@@ -103,7 +107,29 @@ type BrightnessState struct {
 	Known   bool
 }
 
+// ThemeEntry values are validated before entering AppState and are immutable
+// for the lifetime of a render snapshot.
+func (s AppState) SelectedTheme() *theme.Theme {
+	for i := range s.Themes {
+		if s.Themes[i].ID == s.Settings.ThemeID {
+			return &s.Themes[i].Theme
+		}
+	}
+	return nil
+}
+
+func (s AppState) SettingsItemCount() int {
+	if s.ThemesEnabled {
+		return SettingsThemes + 1
+	}
+	return SettingsShuffle + 1
+}
+
 type AppState struct {
+	// Artwork is an immutable decoded image owned by the application snapshot.
+	Artwork         image.Image
+	ThemesEnabled   bool
+	Themes          []theme.Entry
 	Brightness      BrightnessState
 	BrightnessError bool
 	Battery         BatteryState
@@ -123,6 +149,7 @@ type AppState struct {
 
 func (s AppState) clone() AppState {
 	s.Library.Tracks = append([]music.Track(nil), s.Library.Tracks...)
+	s.Themes = append([]theme.Entry(nil), s.Themes...)
 	s.playbackOrder = append([]music.TrackID(nil), s.playbackOrder...)
 	return s
 }

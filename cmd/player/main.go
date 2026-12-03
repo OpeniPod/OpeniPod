@@ -19,11 +19,13 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/player"
 	"github.com/OpeniPod/OpeniPod/internal/power"
 	"github.com/OpeniPod/OpeniPod/internal/storage"
+	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
 type options struct {
 	platform     string
 	musicDir     string
+	themesDir    string
 	settingsFile string
 	logTarget    string
 	logFile      string
@@ -76,6 +78,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags := flag.NewFlagSet("player", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&opts.platform, "platform", "desktop", "platform backend (desktop or wayland)")
+	flags.StringVar(&opts.themesDir, "themes-dir", "", "theme JSON directory (default: $HOME/Themes)")
 	flags.StringVar(&opts.musicDir, "music-dir", "", "music directory with a saved library index (default: $HOME/Music)")
 	flags.StringVar(&opts.settingsFile, "settings-file", "", "settings JSON path (default: user config directory/openipod/settings.json)")
 	flags.StringVar(&opts.logTarget, "log-target", "file", "diagnostic output (file, journal)")
@@ -100,6 +103,13 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 			return opts, fmt.Errorf("resolve music directory: %w", err)
 		}
 		opts.musicDir = filepath.Join(home, "Music")
+	}
+	if opts.themesDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return opts, fmt.Errorf("resolve themes directory: %w", err)
+		}
+		opts.themesDir = filepath.Join(home, "Themes")
 	}
 	if opts.settingsFile == "" {
 		configDir, err := os.UserConfigDir()
@@ -131,7 +141,15 @@ func launchDesktop(ctx context.Context, opts options, logger *slog.Logger) error
 
 // App.Run owns player shutdown. Tests supply a fake player and frontend.
 func runApplication(ctx context.Context, opts options, audio app.Player, input app.Input, renderer app.Renderer, logger *slog.Logger) error {
-	controls := []app.Option{app.WithLogger(logger), app.WithBatteryReader(power.ReadBattery)}
+	controls := []app.Option{app.WithLogger(logger), app.WithBatteryReader(power.ReadBattery), app.WithArtworkLoader(library.ReadArtwork)}
+	if opts.themesDir != "" {
+		controls = append(controls, app.WithThemeLoader(func() ([]theme.Entry, error) {
+			if err := os.MkdirAll(opts.themesDir, 0700); err != nil {
+				return nil, err
+			}
+			return theme.LoadDirectory(opts.themesDir)
+		}))
+	}
 	if os.Getenv("OPENIPOD_SYSTEM_CONTROLS") == "1" {
 		controls = append(controls, app.WithBacklight(power.NewBacklight()), app.WithSystemVolume(changeSystemVolume))
 	}

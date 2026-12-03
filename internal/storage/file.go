@@ -36,11 +36,11 @@ func (f *File) LoadSettings(ctx context.Context) (app.SettingsState, error) {
 	}
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 || data[0] != '{' {
-		return app.SettingsState{}, fmt.Errorf("decode settings %q: expected JSON object", f.path)
+		return app.SettingsState{}, fmt.Errorf("%w: decode settings %q: expected JSON object", app.ErrInvalidSettings, f.path)
 	}
 	settings := app.DefaultSettings()
 	if err := json.Unmarshal(data, &settings); err != nil {
-		return app.SettingsState{}, fmt.Errorf("decode settings %q: %w", f.path, err)
+		return app.SettingsState{}, fmt.Errorf("%w: decode settings %q: %v", app.ErrInvalidSettings, f.path, err)
 	}
 	return settings, nil
 }
