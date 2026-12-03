@@ -102,6 +102,9 @@ type screenLayout struct {
 	playbackInfo    image.Rectangle
 	playbackModes   image.Rectangle
 	progress        image.Rectangle
+	progressHit     image.Rectangle // expanded touch target around the thin modern rail
+	modern          bool
+	headerTextY     int
 	positionText    int
 	durationText    int
 	back            image.Rectangle
@@ -138,6 +141,10 @@ func layoutFor(state app.AppState) screenLayout {
 }
 
 func layoutForSize(state app.AppState, height int) screenLayout {
+	return layoutForSizeWithPanel(state, height, false)
+}
+
+func layoutForSizeWithPanel(state app.AppState, height int, nativePanel bool) screenLayout {
 	height = max(ScreenHeight, height)
 	contentBottom := height - 101
 	errorTop := height - 100
@@ -202,8 +209,8 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 		})
 	}
 
-	if t := state.SelectedTheme(); t != nil && state.Screen == app.ScreenNowPlaying && !defaultThemeGeometry(*t) {
-		applyThemeLayout(&layout, state, height, *t)
+	if modernNowPlaying(state) {
+		applyModernLayout(&layout, state, height, activeTheme(state), nativePanel)
 	}
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
@@ -252,7 +259,7 @@ func controlsForSize(state app.AppState, size image.Point, showStatusBar bool) [
 	if showStatusBar && state.StatusShadeOpen {
 		return statusControls(state, size)
 	}
-	layout := layoutForSize(state, size.Y)
+	layout := layoutForSizeWithPanel(state, size.Y, !showStatusBar)
 	controls := make([]Control, 0, 13)
 	appendItems := func(rows []itemRegion, screen app.Screen) {
 		for _, row := range rows {
@@ -286,10 +293,21 @@ func controlsForSize(state app.AppState, size image.Point, showStatusBar bool) [
 	}
 
 	if seekControlsAvailable(state) {
-		controls = append(controls,
-			Control{Bounds: layout.seekBackward.Add(image.Pt(contentOffset, 0)), Event: app.SeekBy{Delta: -app.SeekStep}},
-			Control{Bounds: layout.seekForward.Add(image.Pt(contentOffset, 0)), Event: app.SeekBy{Delta: app.SeekStep}},
-		)
+		if layout.modern {
+			if state.Player.Track.Duration > 0 && !layout.progressHit.Empty() {
+				// The adapter maps the pressed X position along layout.progress
+				// to a fraction; Fraction=0 is the seek-target marker.
+				controls = append(controls, Control{
+					Bounds: layout.progressHit.Add(image.Pt(contentOffset, 0)),
+					Event:  app.SeekTo{TrackID: state.Player.Track.ID, Fraction: 0},
+				})
+			}
+		} else {
+			controls = append(controls,
+				Control{Bounds: layout.seekBackward.Add(image.Pt(contentOffset, 0)), Event: app.SeekBy{Delta: -app.SeekStep}},
+				Control{Bounds: layout.seekForward.Add(image.Pt(contentOffset, 0)), Event: app.SeekBy{Delta: app.SeekStep}},
+			)
+		}
 	}
 
 	controls = append(controls,
@@ -406,7 +424,7 @@ func (d *Display) RenderPixels(state app.AppState, logicalSize, pixelSize image.
 	scaleY := float64(pixelSize.Y) / float64(logicalSize.Y)
 	scale := math.Sqrt(scaleX * scaleY)
 
-	if t := state.SelectedTheme(); t != nil {
+	if t := themeForRender(state); t != nil {
 		sizes := [3]int{t.TitleSize, t.BodySize, t.SmallSize}
 		if d.themeFonts == nil || d.fontSizes != sizes {
 			fresh, err := newDisplayFaces(d.parsedFont, 1, sizes)
@@ -466,14 +484,16 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 	contentBounds := scaleRect(image.Rect(0, 0, ScreenWidth, logicalSize.Y), scaleX, scaleY)
 	content := image.NewRGBA(image.Rectangle{Max: contentBounds.Size()})
 	draw.Draw(content, content.Bounds(), image.NewUniform(d.themeColor(colorBackground)), image.Point{}, draw.Src)
-	layout := layoutForSize(state, logicalSize.Y)
+	layout := layoutForSizeWithPanel(state, logicalSize.Y, d.nativePanel)
 
-	d.drawText(content, d.titleFace, screenTitle(state.Screen), margin, 38, colorText)
-	if state.Library.Refreshing {
-		const label = "Updating..."
-		d.drawText(content, d.smallFace, label, contentRight-measure(d.smallFace, label), 38, colorAccent)
+	if !layout.modern {
+		d.drawText(content, d.titleFace, screenTitle(state.Screen), margin, 38, colorText)
+		if state.Library.Refreshing {
+			const label = "Updating..."
+			d.drawText(content, d.smallFace, label, contentRight-measure(d.smallFace, label), 38, colorAccent)
+		}
+		d.fillRect(content, image.Rect(margin, headerRuleY, contentRight, headerRuleY+1), colorPanel)
 	}
-	d.fillRect(content, image.Rect(margin, headerRuleY, contentRight, headerRuleY+1), colorPanel)
 
 	switch state.Screen {
 	case app.ScreenHome:
@@ -570,8 +590,8 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 }
 
 func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout screenLayout) {
-	if layout.themed {
-		d.renderThemedPlaying(img, state, layout)
+	if layout.modern {
+		d.renderModernPlaying(img, state, layout, activeTheme(state))
 		return
 	}
 	d.renderPlaybackModes(img, state.Settings, layout.playbackModes)
@@ -688,6 +708,10 @@ func (d *Display) renderError(img *image.RGBA, message string, layout screenLayo
 }
 
 func (d *Display) renderGlobalControls(img *image.RGBA, state app.AppState, layout screenLayout) {
+	if layout.modern {
+		d.renderModernControls(img, state, layout)
+		return
+	}
 	for _, button := range []struct {
 		bounds image.Rectangle
 		label  string

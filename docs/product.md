@@ -23,8 +23,10 @@ when a decision changes the project's direction, principles, or constraints.
 
 - Keep the main experience focused on browsing and listening to local music.
 - Make playback status and the current track easy to understand.
-- Keep battery level and charging status visible. Use a pull-down shade for
-  device information and future quick controls.
+- Keep battery level and charging status visible through the system panel in
+  native Phosh. Do not duplicate its pull-down shade.
+- Use a cover-first Now Playing design with configurable cover, vinyl or no
+  artwork, touch seeking on the progress bar and icon playback controls.
 - Support keyboard input for laptop and QEMU development, and touch controls
   for phone use.
 - Prefer predictable playback and safe recovery from missing files, audio

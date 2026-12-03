@@ -13,6 +13,7 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/music"
 	"github.com/OpeniPod/OpeniPod/internal/player"
 	"github.com/OpeniPod/OpeniPod/internal/storage"
+	"github.com/OpeniPod/OpeniPod/internal/theme"
 	"github.com/OpeniPod/OpeniPod/internal/ui"
 	"golang.org/x/mobile/event/key"
 	"golang.org/x/mobile/event/lifecycle"
@@ -156,12 +157,12 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	window.size = image.Pt(480, 640)
 	tracks := make([]music.Track, 10)
 	for i := range tracks {
-		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i)), Title: fmt.Sprintf("Track %d", i)}
+		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i)), Title: fmt.Sprintf("Track %d", i), Duration: 100 * time.Second}
 	}
 	fakePlayer := player.NewFake()
 	settings := storage.NewMemory(50)
 	states := make(chan app.AppState, 64)
-	application := app.New(fakePlayer, &library.Fake{Tracks: tracks}, settings, window, observingWindow{window, states})
+	application := app.New(fakePlayer, &library.Fake{Tracks: tracks}, settings, window, observingWindow{window, states}, app.WithThemeLoader(func() ([]theme.Entry, error) { return nil, nil }))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	done := make(chan error, 1)
 	go func() { done <- application.Run(ctx) }()
@@ -201,28 +202,45 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	waitFor("play clicked track", func(s app.AppState) bool {
 		return s.Screen == app.ScreenNowPlaying && s.Player.Status == app.StatusPlaying && s.Player.Track.ID == tracks[7].ID
 	})
-	click(app.SeekBy{Delta: app.SeekStep})
-	waitFor("seek forward while playing", func(s app.AppState) bool {
-		return s.Player.Status == app.StatusPlaying && s.Player.Position == app.SeekStep
+	seekEdge := func(end bool) {
+		t.Helper()
+		canvas := responsiveCanvas(window.size)
+		for _, c := range ui.ControlsForSize(state, canvas) {
+			if c.Event != (app.SeekTo{TrackID: state.Player.Track.ID}) {
+				continue
+			}
+			x := c.Bounds.Min.X
+			if end {
+				x = c.Bounds.Max.X - 1
+			}
+			pt := image.Pt(x, c.Bounds.Min.Y+c.Bounds.Dy()/2)
+			sendClick(native, mouse.Event{X: (float32(pt.X) + 0.5) * float32(window.size.X) / float32(canvas.X), Y: (float32(pt.Y) + 0.5) * float32(window.size.Y) / float32(canvas.Y), Button: mouse.ButtonLeft, Direction: mouse.DirPress})
+			return
+		}
+		t.Fatal("missing progress control")
+	}
+	seekEdge(true)
+	waitFor("seek to end while playing", func(s app.AppState) bool {
+		return s.Player.Status == app.StatusPlaying && s.Player.Position == 100*time.Second
 	})
-	click(app.SeekBy{Delta: -app.SeekStep})
-	waitFor("seek backward while playing", func(s app.AppState) bool {
-		return s.Player.Status == app.StatusPlaying && s.Player.Position == 0
-	})
-	click(app.SeekBy{Delta: app.SeekStep})
-	waitFor("seek forward before pause", func(s app.AppState) bool {
+	seekEdge(false)
+	waitFor("seek to start while playing", func(s app.AppState) bool { return s.Player.Status == app.StatusPlaying && s.Player.Position == 0 })
+	native.Send(key.Event{Code: key.CodeRightArrow, Direction: key.DirPress})
+	waitFor("keyboard seek forward", func(s app.AppState) bool {
 		return s.Player.Status == app.StatusPlaying && s.Player.Position == app.SeekStep
 	})
 	click(app.PlayPausePressed{})
 	waitFor("pause", func(s app.AppState) bool { return s.Player.Status == app.StatusPaused })
-	click(app.SeekBy{Delta: -app.SeekStep})
-	waitFor("seek backward while paused", func(s app.AppState) bool {
-		return s.Player.Status == app.StatusPaused && s.Player.Position == 0
+	seekEdge(true)
+	waitFor("seek to end while paused", func(s app.AppState) bool {
+		return s.Player.Status == app.StatusPaused && s.Player.Position == 100*time.Second
 	})
-	click(app.SeekBy{Delta: app.SeekStep})
-	waitFor("seek forward while paused", func(s app.AppState) bool {
-		return s.Player.Status == app.StatusPaused && s.Player.Position == app.SeekStep
+	native.Send(key.Event{Code: key.CodeLeftArrow, Direction: key.DirPress})
+	waitFor("keyboard seek backward", func(s app.AppState) bool {
+		return s.Player.Status == app.StatusPaused && s.Player.Position == 95*time.Second
 	})
+	seekEdge(false)
+	waitFor("seek to start while paused", func(s app.AppState) bool { return s.Player.Status == app.StatusPaused && s.Player.Position == 0 })
 	click(app.PlayPausePressed{})
 	waitFor("resume", func(s app.AppState) bool { return s.Player.Status == app.StatusPlaying })
 	click(app.NextPressed{})

@@ -120,10 +120,11 @@ device and are not part of `make check`.
 Repeat the flow using the [on-screen controls](controls.md#on-screen-controls).
 Load enough tracks for at least three pages at the current window size.
 Page down twice, select a track, pause and resume, change volume and return Home. On **Now Playing**, check
-**-5s** and **+5s** while playing and paused; the displayed time and progress
-bar should move. After resizing the window, check the edges of a button and
+a tap and horizontal drag along the progress bar while playing and paused;
+the displayed time and progress bar should move to the chosen position.
+Vertical gestures and stale gestures after a track change must not seek. After resizing the window, check the edges of a button and
 the unused space beside the centered content. A drag should leave the playing
-track unchanged.
+track unchanged unless it begins and ends on the seek bar.
 
 On Linux ARM64 or x86-64 with GTK 3 installed, repeat the native-window
 checks with `--platform wayland`. On outputs with different integer scales,

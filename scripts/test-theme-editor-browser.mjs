@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -152,13 +152,13 @@ async function images() {
   return evaluate(capture());
 }
 
-async function waitImages(before, screens = ['tracks', 'playing']) {
+async function waitImages(before, screens = ['tracks', 'playing'], height = 320) {
   return waitFor('updated PNG previews', `(() => {
     const before = ${JSON.stringify(before)};
     const screens = ${JSON.stringify(screens)};
     return screens.every(screen => {
       const img = document.getElementById(screen + '-img');
-      return img.complete && img.naturalWidth===240 && img.naturalHeight===320 && img.src!==before[screen].src;
+      return img.complete && img.naturalWidth===240 && img.naturalHeight===${height} && img.src!==before[screen].src;
     });
   })()`);
 }
@@ -272,10 +272,42 @@ async function main() {
   await waitFor('both initial previews', `(() => {
     return ['tracks-img','playing-img'].every(id => {
       const img=document.getElementById(id);
-      return img && img.complete && img.naturalWidth===240 && img.naturalHeight===320;
+      return img && img.complete && img.naturalWidth===240 && img.naturalHeight===480;
     });
   })()`);
   console.log('PASS: both native-renderer PNG previews loaded in isolated Chromium');
+
+  // Editor appearance is independent from the exported player theme.
+  const originalTheme = await evaluate('JSON.stringify(theme)');
+  const appearance = async () => evaluate('({mode:document.documentElement.dataset.editorTheme, background:getComputedStyle(document.documentElement).backgroundColor})');
+  assert.deepEqual(await appearance(), {mode:'light',background:'rgb(245, 246, 248)'});
+  const previewBackground = await pixel('playing', 0, 0);
+  assert.deepEqual(previewBackground, [18,17,43], 'native preview must not draw a status strip');
+  const screenshotDir = process.env.OPENIPOD_BROWSER_SCREENSHOTS;
+  async function screenshot(name) {
+    if (!screenshotDir) return;
+    await mkdir(screenshotDir, {recursive:true});
+    const result = await cdp('Page.captureScreenshot', {format:'png'});
+    await writeFile(path.join(screenshotDir, name), Buffer.from(result.data,'base64'));
+  }
+  await screenshot('editor-light.png');
+  await evaluate("document.getElementById('editor-theme').click()");
+  assert.deepEqual(await appearance(), {mode:'dark',background:'rgb(10, 18, 32)'});
+  assert.equal(await evaluate('JSON.stringify(theme)'), originalTheme);
+  assert.deepEqual(await pixel('playing', 0, 0), previewBackground);
+  await screenshot('editor-dark.png');
+  await cdp('Page.reload', {});
+  await waitFor('dark appearance restored after reload', `document.documentElement.dataset.editorTheme==='dark' && document.getElementById('playing-img')?.naturalHeight===480`);
+  await evaluate("document.getElementById('editor-theme').click()");
+  assert.equal((await appearance()).mode, 'light');
+  assert.equal(await evaluate('JSON.stringify(theme)'), originalTheme);
+  assert.equal(await evaluate("document.querySelectorAll('#order .order-row').length"), 5);
+  assert.equal(await evaluate("document.querySelector('#artwork').textContent.includes('Seek buttons')"), false);
+  console.log('PASS: light/dark switch persists, player palette is independent, native preview has no extra panel');
+  const beforeHeight = await images();
+  await setControl('#height', 320, 'change');
+  await waitImages(beforeHeight);
+
 
   // Track row geometry: inspect actual pixels just below the old row bottom.
   const before = await images();
@@ -287,6 +319,7 @@ async function main() {
   console.log('PASS: track row height moves a pixel-verified row boundary');
 
   await setControl('#artwork select', 'vinyl');
+  await setControl('#artwork .field:nth-child(3) input', 64);
   await setControl('#vinyl input[type=color]', '#fa04b0');
   await setControl('#artwork .field:nth-child(2) select', 'left');
   await waitFor('vinyl at left', `(() => {
@@ -343,13 +376,13 @@ async function main() {
   assert.ok(clicked);
   await waitFor('default reset in editor', `(() => {
     return document.querySelector('#identity input')?.value==='Default' &&
-      document.querySelector('#artwork select')?.value==='none' &&
+      document.querySelector('#artwork select')?.value==='cover' &&
       document.querySelectorAll('#layout input[type=number]')[4]?.value==='33' &&
-      document.querySelector('#colors input[type=color]')?.value==='#0a1220';
+      document.querySelector('#colors input[type=color]')?.value==='#12112b';
   })()`);
   await ready('Go-rendered default background after reset', async () => {
     const sampled = await pixel('tracks', 0, 200);
-    return sampled.join(',') === '10,18,32' ? sampled : false;
+    return sampled.join(',') === '18,17,43' ? sampled : false;
   });
   // The selected demo track may have changed, so compare the documented
   // default dimensions rather than stale selected-row pixels from track #1.

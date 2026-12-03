@@ -207,6 +207,11 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 			w.press = nil
 		} else if dragged(w.press.point, point) {
 			switch w.press.control.Event.(type) {
+			case app.SeekTo:
+				delta := point.Sub(w.press.point)
+				if abs(delta.Y) > max(abs(delta.X), dragTolerance) {
+					w.press = nil
+				}
 			case app.OpenStatusShade, app.CloseStatusShade, app.SetBrightness:
 				w.press.dragged = true
 			default:
@@ -222,6 +227,18 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		point, ok := w.logicalPoint(event)
 		if !ok {
 			return nil
+		}
+		if marker, seek := press.control.Event.(app.SeekTo); seek {
+			delta := point.Sub(press.point)
+			if abs(delta.Y) > max(abs(delta.X), dragTolerance) {
+				return nil
+			}
+			control, ok := controlAt(w.controls, point)
+			if !ok || control != press.control || control.Bounds.Dx() < 2 {
+				return nil
+			}
+			marker.Fraction = app.SeekFractionMax * (point.X - control.Bounds.Min.X) / (control.Bounds.Dx() - 1)
+			return marker
 		}
 		if _, adjust := press.control.Event.(app.SetBrightness); adjust {
 			control, ok := controlAt(w.controls, press.point)

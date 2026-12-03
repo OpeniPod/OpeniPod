@@ -50,9 +50,7 @@ func themeUIRectangles(layout screenLayout, showArtwork, showModes, showError bo
 	rectangles := map[string]image.Rectangle{
 		"metadata":             layout.metadata,
 		"status":               layout.playbackInfo,
-		"seek backward":        layout.seekBackward,
-		"seek forward":         layout.seekForward,
-		"progress":             layout.progress,
+		"progress touch":       layout.progressHit,
 		"transport back":       layout.back,
 		"transport previous":   layout.previous,
 		"transport play-pause": layout.playPause,
@@ -60,10 +58,10 @@ func themeUIRectangles(layout screenLayout, showArtwork, showModes, showError bo
 		"volume down":          layout.volumeDown,
 		"volume up":            layout.volumeUp,
 	}
-	if showArtwork {
+	if showArtwork && !layout.artwork.Empty() {
 		rectangles["artwork"] = layout.artwork
 	}
-	if showModes {
+	if showModes && !layout.playbackModes.Empty() {
 		rectangles["repeat and shuffle"] = layout.playbackModes
 	}
 	if showError {
@@ -136,8 +134,7 @@ func TestThemeLayoutAndControlsDoNotOverlap(t *testing.T) {
 				event app.Event
 				want  image.Rectangle
 			}{
-				{app.SeekBy{Delta: -app.SeekStep}, layout.seekBackward},
-				{app.SeekBy{Delta: app.SeekStep}, layout.seekForward},
+				{app.SeekTo{TrackID: state.Player.Track.ID}, layout.progressHit},
 				{app.BackPressed{}, layout.back},
 				{app.PlayPausePressed{}, layout.playPause},
 				{app.NextPressed{}, layout.next},
@@ -217,12 +214,15 @@ func TestThemeBlockOrderAndVisibility(t *testing.T) {
 		name string
 		rect image.Rectangle
 	}{
-		{"transport", layout.back},
-		{"progress", layout.progress},
-		{"seek", layout.seekBackward},
+		{"transport", layout.playPause},
+		{"progress", layout.progressHit},
+		// The legacy JSON "seek" block is deliberately ignored in modern UI.
 		{"metadata", layout.metadata},
 		{"artwork", layout.artwork},
 		{"status", layout.playbackInfo},
+	}
+	if !layout.seekBackward.Empty() || !layout.seekForward.Empty() {
+		t.Fatal("modern layout unexpectedly includes legacy -5s/+5s buttons")
 	}
 	for i := 1; i < len(blocks); i++ {
 		if blocks[i-1].rect.Max.Y >= blocks[i].rect.Min.Y {
@@ -313,23 +313,21 @@ func TestThemeVinylPaletteStableByTrackAndAnimation(t *testing.T) {
 }
 
 func TestThemeDefaultExportGeometryEqualsBuiltIn(t *testing.T) {
-	builtinState := themeUITestState(theme.Default(), app.ScreenNowPlaying)
-	builtinState.Settings.ThemeID = ""
-	builtinState.Themes = nil
-	exportedState := themeUITestState(theme.Default(), app.ScreenNowPlaying)
-	if !defaultThemeGeometry(theme.Default()) {
-		t.Fatal("exported Default() is no longer treated as built-in geometry")
-	}
+	builtIn := themeUITestState(theme.Default(), app.ScreenNowPlaying)
+	builtIn.Settings.ThemeID = ""
+	builtIn.Themes = nil
+	exported := themeUITestState(theme.Default(), app.ScreenNowPlaying)
 	for _, size := range []image.Point{image.Pt(240, 320), image.Pt(240, 427), image.Pt(569, 427)} {
 		for _, screen := range []app.Screen{app.ScreenNowPlaying, app.ScreenTracks} {
-			builtinState.Screen = screen
-			exportedState.Screen = screen
-			want, got := layoutForSize(builtinState, size.Y), layoutForSize(exportedState, size.Y)
+			builtIn.Screen, exported.Screen = screen, screen
+			want, got := layoutForSize(builtIn, size.Y), layoutForSize(exported, size.Y)
 			if !reflect.DeepEqual(want, got) {
-				t.Errorf("exported default layout differs at %v / %v: built-in %+v, exported %+v", size, screen, want, got)
+				t.Errorf("default modern layout differs at %v / %v: built-in %+v, exported %+v", size, screen, want, got)
 			}
-			if first, second := ControlsForSize(builtinState, size), ControlsForSize(exportedState, size); !slices.EqualFunc(first, second, func(a, b Control) bool { return a.Bounds == b.Bounds && reflect.DeepEqual(a.Event, b.Event) }) {
-				t.Errorf("exported default hit regions differ at %v / %v", size, screen)
+			if first, second := ControlsForSize(builtIn, size), ControlsForSize(exported, size); !slices.EqualFunc(first, second, func(a, b Control) bool {
+				return a.Bounds == b.Bounds && reflect.DeepEqual(a.Event, b.Event)
+			}) {
+				t.Errorf("default modern hit regions differ at %v / %v", size, screen)
 			}
 		}
 	}

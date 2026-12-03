@@ -426,6 +426,16 @@ func (p *Player) Resume(ctx context.Context) error {
 // Seek moves the current stream relative to its current position. It preserves
 // playback and pause state and clamps the target to the track boundaries.
 func (p *Player) Seek(ctx context.Context, delta time.Duration) error {
+	return p.seek(ctx, "", delta, false)
+}
+
+// SeekTo moves the identified track to an absolute position, without relying
+// on the last reported playback position.
+func (p *Player) SeekTo(ctx context.Context, id music.TrackID, position time.Duration) error {
+	return p.seek(ctx, id, position, true)
+}
+
+func (p *Player) seek(ctx context.Context, id music.TrackID, value time.Duration, absolute bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -435,6 +445,9 @@ func (p *Player) Seek(ctx context.Context, delta time.Duration) error {
 
 	if p.closed {
 		return ErrClosed
+	}
+	if absolute && (id == "" || p.track.ID != id) {
+		return nil
 	}
 	if p.streamer == nil || p.ctrl == nil || p.streamRate <= 0 {
 		if p.playbackFinished {
@@ -448,12 +461,20 @@ func (p *Player) Seek(ctx context.Context, delta time.Duration) error {
 
 	p.audioMu.Lock()
 	position := p.streamer.Position()
+	delta := value
+	if absolute {
+		value = min(max(0, value), p.track.Duration)
+		delta = value - p.streamRate.D(position)
+	}
 	finalBatchPending := p.audioEnd != nil && p.mixer.Len() == 0
 	if position >= p.streamer.Len() && (!finalBatchPending || delta >= 0) {
 		p.audioMu.Unlock()
 		return nil
 	}
 	target := seekTarget(p.streamRate, position, p.streamer.Len(), p.track.Duration, delta)
+	if absolute {
+		target = seekTarget(p.streamRate, 0, p.streamer.Len(), p.track.Duration, value)
+	}
 	err := p.streamer.Seek(target)
 	if err != nil {
 		p.audioMu.Unlock()

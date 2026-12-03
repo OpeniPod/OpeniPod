@@ -17,18 +17,18 @@ func TestDefaultMatchesPlayerAndRoundTrips(t *testing.T) {
 	}
 	if theme.Version != 1 || theme.Name != "Default" || theme.BodySize != 13 ||
 		theme.SmallSize != 10 || theme.TitleSize != 19 || theme.Margin != 16 ||
-		theme.TrackRowHeight != 33 || theme.TrackGap != 2 || theme.NowPlaying.Artwork != "none" {
+		theme.TrackRowHeight != 33 || theme.TrackGap != 2 || theme.NowPlaying.Artwork != "cover" || theme.NowPlaying.ArtworkSize != 184 {
 		t.Fatalf("default differs from built-in player: %+v", theme)
 	}
 	wantColors := Colors{
-		Background: "#0A1220", Panel: "#162235", Selected: "#1F3E53",
-		Text: "#EFF5FA", Muted: "#95A7BA", Accent: "#4FD1C5",
-		Error: "#FF8484", ErrorPanel: "#3B232D", Progress: "#334558", Paused: "#FFC957",
+		Background: "#12112B", Panel: "#202039", Selected: "#31304B",
+		Text: "#F3F3F5", Muted: "#A0A0B1", Accent: "#F4F900",
+		Error: "#FF8484", ErrorPanel: "#3B232D", Progress: "#45445B", Paused: "#FFC957",
 	}
 	if theme.Colors != wantColors {
 		t.Fatalf("default colors = %+v, want %+v", theme.Colors, wantColors)
 	}
-	if want := []string{"artwork", "metadata", "status", "seek", "progress", "transport"}; !reflect.DeepEqual(theme.NowPlaying.Order, want) {
+	if want := []string{"artwork", "metadata", "progress", "transport", "status", "seek"}; !reflect.DeepEqual(theme.NowPlaying.Order, want) {
 		t.Fatalf("default block order = %q, want %q", theme.NowPlaying.Order, want)
 	}
 	var encoded bytes.Buffer
@@ -119,7 +119,7 @@ func TestValidateRejectsBadFields(t *testing.T) {
 		{"gap too small", func(t *Theme) { t.TrackGap = 1 }},
 		{"gap too large", func(t *Theme) { t.TrackGap = 9 }},
 		{"artwork size too small", func(t *Theme) { t.NowPlaying.ArtworkSize = 35 }},
-		{"artwork size too large", func(t *Theme) { t.NowPlaying.ArtworkSize = 97 }},
+		{"artwork size too large", func(t *Theme) { t.NowPlaying.ArtworkSize = 209 }},
 		{"unknown artwork", func(t *Theme) { t.NowPlaying.Artwork = "picture" }},
 		{"unknown alignment", func(t *Theme) { t.NowPlaying.ArtworkAlign = "top" }},
 		{"missing block", func(t *Theme) { t.NowPlaying.Order = t.NowPlaying.Order[:5] }},

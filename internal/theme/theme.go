@@ -39,6 +39,8 @@ type Colors struct {
 
 // NowPlaying configures the order and appearance of the player screen.
 // Order is a permutation of artwork, metadata, status, seek, progress, transport.
+// The legacy seek block and seek_height remain accepted for v1 compatibility;
+// modern playback uses the interactive progress bar instead.
 type NowPlaying struct {
 	Order           []string `json:"order"`
 	Artwork         string   `json:"artwork"`
@@ -72,22 +74,22 @@ type Theme struct {
 	NowPlaying     NowPlaying `json:"now_playing"`
 }
 
-// Default reproduces the built-in palette, typography, and track-list geometry.
+// Default provides the built-in cover-first player design.
 // Every call returns fresh slices that callers can modify independently.
 func Default() Theme {
 	return Theme{
 		Version: Version,
 		Name:    "Default",
 		Colors: Colors{
-			Background: "#0A1220",
-			Panel:      "#162235",
-			Selected:   "#1F3E53",
-			Text:       "#EFF5FA",
-			Muted:      "#95A7BA",
-			Accent:     "#4FD1C5",
+			Background: "#12112B",
+			Panel:      "#202039",
+			Selected:   "#31304B",
+			Text:       "#F3F3F5",
+			Muted:      "#A0A0B1",
+			Accent:     "#F4F900",
 			Error:      "#FF8484",
 			ErrorPanel: "#3B232D",
-			Progress:   "#334558",
+			Progress:   "#45445B",
 			Paused:     "#FFC957",
 		},
 		BodySize:       13,
@@ -97,16 +99,16 @@ func Default() Theme {
 		TrackRowHeight: 33,
 		TrackGap:       2,
 		NowPlaying: NowPlaying{
-			Order:          []string{"artwork", "metadata", "status", "seek", "progress", "transport"},
-			Artwork:        "none",
-			ArtworkSize:    64,
-			MetadataHeight: 32, TransportHeight: 30, SeekHeight: 24, ProgressHeight: 8, BlockGap: 3,
+			Order:          []string{"artwork", "metadata", "progress", "transport", "status", "seek"},
+			Artwork:        "cover",
+			ArtworkSize:    184,
+			MetadataHeight: 44, TransportHeight: 40, SeekHeight: 24, ProgressHeight: 6, BlockGap: 6,
 			ArtworkAlign: "center",
 			ShowArtist:   true,
 			ShowModes:    true,
 			ShowNeedle:   true,
 			Animate:      true,
-			VinylColor:   "#1F3E53",
+			VinylColor:   "#31304B",
 			VinylPalette: []string{},
 		},
 	}
@@ -158,7 +160,7 @@ func Validate(t Theme) error {
 		{"margin", t.Margin, 8, 24},
 		{"track_row_height", t.TrackRowHeight, 32, 48},
 		{"track_gap", t.TrackGap, 2, 8},
-		{"now_playing.artwork_size", t.NowPlaying.ArtworkSize, 36, 96},
+		{"now_playing.artwork_size", t.NowPlaying.ArtworkSize, 36, 208},
 		{"now_playing.metadata_height", t.NowPlaying.MetadataHeight, 32, 44},
 		{"now_playing.transport_height", t.NowPlaying.TransportHeight, 26, 40},
 		{"now_playing.seek_height", t.NowPlaying.SeekHeight, 22, 32},

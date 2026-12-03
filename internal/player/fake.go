@@ -101,6 +101,16 @@ func (f *Fake) Seek(ctx context.Context, delta time.Duration) error {
 	return nil
 }
 
+func (f *Fake) SeekTo(ctx context.Context, id music.TrackID, position time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if id == "" || f.Track.ID != id {
+		return nil
+	}
+	return f.Seek(ctx, min(max(0, position), max(0, f.Track.Duration))-f.Position)
+}
+
 func (f *Fake) SetVolume(ctx context.Context, volume int) error {
 	if err := ctx.Err(); err != nil {
 		return err

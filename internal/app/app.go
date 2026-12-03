@@ -22,6 +22,7 @@ type Player interface {
 	Pause(context.Context) error
 	Resume(context.Context) error
 	Seek(context.Context, time.Duration) error
+	SeekTo(context.Context, music.TrackID, time.Duration) error
 	SetVolume(context.Context, int) error
 	SetEqualizer(context.Context, EqualizerPreset) error
 	Close() error
@@ -389,6 +390,10 @@ func (a *App) execute(ctx context.Context, command command) error {
 			return failed("player", "resume", err, "track_id", a.state.Player.Track.ID)
 		}
 		a.logger.Info("resume requested", "component", "player", "operation", "resume", "track_id", a.state.Player.Track.ID)
+	case seekAbsolute:
+		if err := a.player.SeekTo(ctx, c.trackID, c.position); err != nil {
+			return failed("player", "seek", err, "track_id", c.trackID, "position_ms", c.position.Milliseconds())
+		}
 	case seekPlayback:
 		if err := a.player.Seek(ctx, c.delta); err != nil {
 			return failed("player", "seek", err, "track_id", a.state.Player.Track.ID, "delta_ms", c.delta.Milliseconds())
@@ -450,6 +455,10 @@ func (a *App) execute(ctx context.Context, command command) error {
 // Load at most once per track while a cover theme is active; UI never reads files.
 func (a *App) updateArtwork(ctx context.Context) {
 	t := a.state.SelectedTheme()
+	if t == nil && a.state.ThemesEnabled {
+		defaultTheme := theme.Default()
+		t = &defaultTheme
+	}
 	if t == nil || t.NowPlaying.Artwork != "cover" || !a.state.Player.HasTrack || a.loadArtwork == nil {
 		a.state.Artwork = nil
 		a.artworkLoaded = false

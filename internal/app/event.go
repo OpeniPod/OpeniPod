@@ -26,6 +26,16 @@ type PlayPausePressed struct{}
 type NextPressed struct{}
 type PreviousPressed struct{}
 type SeekBy struct{ Delta time.Duration }
+
+// SeekTo identifies the track shown when the progress gesture began.
+// Fraction is a position in ten-thousandths of the track duration.
+type SeekTo struct {
+	TrackID  music.TrackID
+	Fraction int
+}
+
+const SeekFractionMax = 10000
+
 type VolumeChanged struct{ Delta int }
 type SystemVolumeChanged struct{ Delta int }
 type SetBrightness struct{ Percent int }
@@ -77,6 +87,7 @@ func (BackPressed) isEvent()             {}
 func (PlayPausePressed) isEvent()        {}
 func (NextPressed) isEvent()             {}
 func (PreviousPressed) isEvent()         {}
+func (SeekTo) isEvent()                  {}
 func (SeekBy) isEvent()                  {}
 func (VolumeChanged) isEvent()           {}
 func (RepeatChanged) isEvent()           {}
