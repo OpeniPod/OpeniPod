@@ -109,7 +109,10 @@ laptop or in QEMU, verify Left and Right seek by five seconds, Shift+Left and Sh
 switch tracks, and `h` and `n` work as
 previous/next aliases. Scroll remains menu navigation. Resize and cover/uncover
 the window, checking that the layout reflows and redraws without distortion.
-Close using the window manager and restart to check settings persistence. Also check
+Seek into a track, close using the window manager, and restart: Now Playing
+should show the same track paused near the last position, with no automatic
+playback. Press play and check that playback continues. Remove the saved file
+and restart to check that another track can be selected. Also check
 `q`, Ctrl+C, and SIGTERM shutdown. GUI smoke tests require a display and audio
 device and are not part of `make check`.
 

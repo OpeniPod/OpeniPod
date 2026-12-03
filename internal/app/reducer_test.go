@@ -362,3 +362,17 @@ func TestRefreshPreservesSelectedTrackWhenRowsShift(t *testing.T) {
 		t.Fatalf("refresh moved selection to another track: %+v", state)
 	}
 }
+
+func TestStaleProgressDoesNotOverwriteSavedTrack(t *testing.T) {
+	track := music.Track{ID: "current", Duration: time.Minute}
+	state, _ := Reduce(AppState{}, PlaybackStarted{Track: track})
+	state, _ = Reduce(state, PlaybackPositionChanged{TrackID: track.ID, Position: 10 * time.Second})
+	state, _ = Reduce(state, PlaybackPositionChanged{TrackID: "old", Position: 50 * time.Second})
+	if state.Settings.LastTrackID != track.ID || state.Settings.LastPosition != 10*time.Second || state.Player.Position != 10*time.Second {
+		t.Fatalf("stale progress overwrote current track: %+v", state)
+	}
+	state, _ = Reduce(state, TrackFinished{})
+	if state.Settings.LastPosition != 0 {
+		t.Fatalf("completed track should restore from its start: %+v", state.Settings)
+	}
+}

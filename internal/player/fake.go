@@ -42,6 +42,21 @@ func (f *Fake) Play(ctx context.Context, track music.Track) error {
 	return nil
 }
 
+// RestorePaused places the fake at a saved position without emitting playback
+// events. Real decoding is intentionally outside the fake's responsibility.
+func (f *Fake) RestorePaused(ctx context.Context, track music.Track, position time.Duration) (music.Track, time.Duration, error) {
+	if err := ctx.Err(); err != nil {
+		return music.Track{}, 0, err
+	}
+	position = min(max(0, position), max(0, track.Duration))
+	f.Track = track
+	f.Position = position
+	f.HasTrack = true
+	f.Playing = false
+	f.Paused = true
+	return track, position, nil
+}
+
 func (f *Fake) Pause(ctx context.Context) error {
 	if err := f.emit(ctx, app.PlaybackPaused{}); err != nil {
 		return err
@@ -79,7 +94,7 @@ func (f *Fake) Seek(ctx context.Context, delta time.Duration) error {
 	default:
 		target += delta
 	}
-	if err := f.emit(ctx, app.PlaybackPositionChanged{Position: target}); err != nil {
+	if err := f.emit(ctx, app.PlaybackPositionChanged{TrackID: f.Track.ID, Position: target}); err != nil {
 		return err
 	}
 	f.Position = target

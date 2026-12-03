@@ -111,7 +111,12 @@ Without `--music-dir` (or with an empty value), the library uses `~/Music`.
 If that directory is missing or unreadable, the UI shows a library error.
 
 Settings are restored on startup and saved 500 ms after the last change.
-Pending changes are saved before shutdown. On Linux the default
+The last played track and position are checkpointed during playback (every
+five seconds when the position changes) and pending changes are saved before
+shutdown. On startup, an available last track opens in Now Playing, paused
+at the restored position. Press play to continue. If the track has been
+removed or can no longer be decoded, the app opens normally and allows
+selecting another track. On Linux the default
 file is `$XDG_CONFIG_HOME/openipod/settings.json`, or
 `$HOME/.config/openipod/settings.json` when `XDG_CONFIG_HOME` is unset.
 Use `--settings-file /path/to/settings.json` to choose another location.

@@ -16,6 +16,7 @@ import (
 type Player interface {
 	Events() <-chan Event
 	Play(context.Context, music.Track) error
+	RestorePaused(context.Context, music.Track, time.Duration) (music.Track, time.Duration, error)
 	Pause(context.Context) error
 	Resume(context.Context) error
 	Seek(context.Context, time.Duration) error
@@ -48,20 +49,21 @@ type Backlight interface {
 }
 
 type App struct {
-	state          AppState
-	player         Player
-	library        Library
-	storage        Storage
-	input          Input
-	ui             Renderer
-	settingsTimer  *time.Timer
-	savedSettings  SettingsState
-	logger         *slog.Logger
-	readBattery    func() BatteryState
-	backlight      Backlight
-	systemVolume   func(context.Context, int) error
-	refreshResults chan Event
-	refreshWorker  sync.WaitGroup
+	state               AppState
+	player              Player
+	library             Library
+	storage             Storage
+	input               Input
+	ui                  Renderer
+	settingsTimer       *time.Timer
+	settingsSavePending bool
+	savedSettings       SettingsState
+	logger              *slog.Logger
+	readBattery         func() BatteryState
+	backlight           Backlight
+	systemVolume        func(context.Context, int) error
+	refreshResults      chan Event
+	refreshWorker       sync.WaitGroup
 }
 
 type Option func(*App)
@@ -162,6 +164,7 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 	a.savedSettings = a.state.Settings
 	a.settingsTimer = time.NewTimer(time.Hour)
 	a.settingsTimer.Stop()
+	a.settingsSavePending = false
 	defer func() {
 		cancel()
 		a.settingsTimer.Stop()
@@ -197,6 +200,15 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 	}
 	if err != nil {
 		return err
+	}
+	if a.state.Error == "" {
+		if err := a.restoreLastTrack(runCtx); err != nil {
+			return err
+		}
+	}
+	if runCtx.Err() != nil {
+		stopReason = "cancelled"
+		return nil
 	}
 
 	inputEvents := make(chan Event, 16)
@@ -250,6 +262,7 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 				}
 			}
 		case <-a.settingsTimer.C:
+			a.settingsSavePending = false
 			if err := a.flushSettings(runCtx); err != nil {
 				if runCtx.Err() != nil {
 					return nil
@@ -315,8 +328,12 @@ func (a *App) update(ctx context.Context, event Event) error {
 		event = VolumeChanged{Delta: volume.Delta}
 	}
 	a.logEvent(event)
+	previous := a.state.Settings
 	next, commands := Reduce(a.state, event)
 	a.state = next
+	if previous.LastTrackID != next.Settings.LastTrackID || previous.LastPosition != next.Settings.LastPosition {
+		a.schedulePlaybackCheckpoint()
+	}
 	for _, command := range commands {
 		if err := a.execute(ctx, command); err != nil {
 			if ctx.Err() != nil {
@@ -371,8 +388,10 @@ func (a *App) execute(ctx context.Context, command command) error {
 		}
 	case saveSettings:
 		a.settingsTimer.Stop()
+		a.settingsSavePending = false
 		if a.state.Settings != a.savedSettings {
 			a.settingsTimer.Reset(500 * time.Millisecond)
+			a.settingsSavePending = true
 		}
 	case refreshLibrary:
 		a.logger.Debug("refreshing library", "component", "library", "operation", "refresh")
@@ -394,6 +413,38 @@ func (a *App) execute(ctx context.Context, command command) error {
 		}()
 	}
 	return nil
+}
+
+// restoreLastTrack runs once, after loading settings and the saved library.
+// The adapter confirms the decoder's actual duration and position without
+// starting playback. A stale index or unreadable track is recoverable.
+func (a *App) restoreLastTrack(ctx context.Context) error {
+	settings := a.state.Settings
+	if settings.LastTrackID == "" {
+		return nil
+	}
+	index := trackIndex(a.state.Library.Tracks, settings.LastTrackID)
+	if index < 0 {
+		return a.apply(ctx, PlaybackRestoreFailed{Err: errors.New("saved track is no longer in the library")})
+	}
+	track, position, err := a.player.RestorePaused(ctx, a.state.Library.Tracks[index], settings.LastPosition)
+	if ctx.Err() != nil {
+		return nil
+	}
+	if err != nil {
+		return a.apply(ctx, PlaybackRestoreFailed{Err: fmt.Errorf("restore last track: %w", err)})
+	}
+	return a.apply(ctx, PlaybackRestored{Track: track, Position: position})
+}
+
+// Progress events arrive four times per second. Schedule a bounded checkpoint
+// without extending the deadline on each event. Settings changes still use
+// their existing debounce, and shutdown flushes the latest known position.
+func (a *App) schedulePlaybackCheckpoint() {
+	if a.settingsTimer != nil && !a.settingsSavePending && a.state.Settings != a.savedSettings {
+		a.settingsTimer.Reset(5 * time.Second)
+		a.settingsSavePending = true
+	}
 }
 
 func (a *App) flushSettings(ctx context.Context) error {
@@ -422,6 +473,10 @@ func (a *App) logEvent(event Event) {
 		a.logger.Info("library loaded", "component", "library", "operation", "load", "track_count", len(e.Tracks))
 	case LibraryLoadFailed:
 		a.logger.Warn("library load failed", "component", "library", "operation", "load", "error", e.Err)
+	case PlaybackRestored:
+		a.logger.Info("last track restored", "component", "player", "operation", "restore", "track_id", e.Track.ID, "position_ms", e.Position.Milliseconds())
+	case PlaybackRestoreFailed:
+		a.logger.Warn("last track restore failed", "component", "player", "operation", "restore", "error", e.Err)
 	case PlaybackStarted:
 		a.logger.Info("playback started", "component", "player", "operation", "started", "track_id", e.Track.ID)
 	case PlaybackPaused:

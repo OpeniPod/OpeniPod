@@ -24,7 +24,7 @@ type audioBatch struct {
 	finished bool
 }
 
-// ensureOutputLocked opens the default device on startup and retries on Play.
+// ensureOutputLocked opens the default device on startup and retries on Play or Resume.
 // Test players without an opener consume the audio stream themselves.
 func (p *Player) ensureOutputLocked() error {
 	if p.openOutput == nil || p.outputCancel != nil {

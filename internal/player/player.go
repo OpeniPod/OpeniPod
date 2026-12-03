@@ -80,63 +80,110 @@ func newPlayer(openOutput func() (pcmDevice, error)) *Player {
 		openOutput:  openOutput,
 	}
 	if err := p.ensureOutputLocked(); err != nil {
-		p.queueEvent(app.PlaybackError{Err: err})
+		p.outputUnavailable = true
+		p.queueEvent(app.AudioOutputLost{Err: err})
 	}
 	p.eventWG.Add(1)
 	go p.dispatchEvents()
 	return p
 }
 
-func (p *Player) Play(ctx context.Context, track music.Track) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
+// openDecodedTrack transfers ownership of the opened file to the decoder.
+func openDecodedTrack(track music.Track) (beep.StreamSeekCloser, beep.Format, music.Track, error) {
 	file, err := os.Open(track.Path)
 	if err != nil {
-		stopErr := p.stopCurrentPlayback()
-
-		openErr := fmt.Errorf("open track %q: %w", track.Path, err)
-		if stopErr != nil {
-			openErr = errors.Join(openErr, fmt.Errorf("stop current playback: %w", stopErr))
-		}
-		return p.reportPlaybackError(ctx, openErr)
+		return nil, beep.Format{}, track, fmt.Errorf("open track %q: %w", track.Path, err)
 	}
-
 	streamer, format, err := decodeTrack(file)
 	if err != nil {
 		decodeErr := fmt.Errorf("decode track %q: %w", track.Path, err)
 		if closeErr := file.Close(); closeErr != nil {
 			decodeErr = errors.Join(decodeErr, fmt.Errorf("close track file: %w", closeErr))
 		}
-		if stopErr := p.stopCurrentPlayback(); stopErr != nil {
-			decodeErr = errors.Join(decodeErr, fmt.Errorf("stop current playback: %w", stopErr))
-		}
-		return p.reportPlaybackError(ctx, decodeErr)
+		return nil, beep.Format{}, track, decodeErr
 	}
-
 	track.Duration = format.SampleRate.D(streamer.Len())
+	return streamer, format, track, nil
+}
+
+func (p *Player) Play(ctx context.Context, track music.Track) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	streamer, format, decoded, err := openDecodedTrack(track)
+	if err != nil {
+		if stopErr := p.stopCurrentPlayback(); stopErr != nil {
+			err = errors.Join(err, fmt.Errorf("stop current playback: %w", stopErr))
+		}
+		return p.reportPlaybackError(ctx, err)
+	}
 
 	if err := ctx.Err(); err != nil {
 		return errors.Join(err, streamer.Close())
 	}
-
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.closed {
-		p.mu.Unlock()
 		return errors.Join(ErrClosed, streamer.Close())
 	}
 	if err := ctx.Err(); err != nil {
-		p.mu.Unlock()
 		return errors.Join(err, streamer.Close())
 	}
 
+	// A startup output failure is a device-status error, not a playback error.
+	// Notify the app when the first successful Play opens the device.
+	retryStartup := p.outputCancel == nil && p.outputUnavailable
 	if err := p.ensureOutputLocked(); err != nil {
 		p.queueEvent(app.PlaybackError{Err: errors.Join(err, streamer.Close())})
-		p.mu.Unlock()
 		return nil
 	}
+	if retryStartup {
+		p.outputUnavailable = false
+		p.queueEvent(app.AudioOutputRestored{})
+	}
+	_, err = p.installTrackLocked(ctx, decoded, streamer, format, false, true)
+	return err
+}
 
+// RestorePaused decodes and seeks a saved track without starting audio or
+// emitting playback transition events. It works even without an audio device.
+func (p *Player) RestorePaused(ctx context.Context, track music.Track, position time.Duration) (music.Track, time.Duration, error) {
+	if err := ctx.Err(); err != nil {
+		return music.Track{}, 0, err
+	}
+	streamer, format, decoded, err := openDecodedTrack(track)
+	if err != nil {
+		return music.Track{}, 0, err
+	}
+	if err := ctx.Err(); err != nil {
+		return music.Track{}, 0, errors.Join(err, streamer.Close())
+	}
+	target := seekTarget(format.SampleRate, 0, streamer.Len(), decoded.Duration, position)
+	if err := streamer.Seek(target); err != nil {
+		return music.Track{}, 0, errors.Join(fmt.Errorf("restore track %q at %s: %w", track.Path, position, err), streamer.Close())
+	}
+	if err := ctx.Err(); err != nil {
+		return music.Track{}, 0, errors.Join(err, streamer.Close())
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return music.Track{}, 0, errors.Join(ErrClosed, streamer.Close())
+	}
+	if err := ctx.Err(); err != nil {
+		return music.Track{}, 0, errors.Join(err, streamer.Close())
+	}
+	actual, err := p.installTrackLocked(ctx, decoded, streamer, format, true, false)
+	if err != nil {
+		return music.Track{}, 0, err
+	}
+	return decoded, actual, nil
+}
+
+// installTrackLocked replaces the previous audio chain. The decoder already
+// owns its file. A restored chain enters the mixer paused from the outset.
+func (p *Player) installTrackLocked(ctx context.Context, track music.Track, streamer beep.StreamSeekCloser, format beep.Format, paused, emitStarted bool) (time.Duration, error) {
 	p.playbackID++
 	playbackID := p.playbackID
 	if p.playbackStop != nil {
@@ -147,18 +194,9 @@ func (p *Player) Play(ctx context.Context, track music.Track) error {
 	if p.streamer != nil {
 		if err := p.streamer.Close(); err != nil {
 			p.resetTrackLocked()
-			p.mu.Unlock()
-
-			if newErr := streamer.Close(); newErr != nil {
-				return errors.Join(
-					fmt.Errorf("close previous track: %w", err),
-					fmt.Errorf("close new track: %w", newErr),
-				)
-			}
-			return fmt.Errorf("close previous track: %w", err)
+			return 0, errors.Join(fmt.Errorf("close previous track: %w", err), streamer.Close())
 		}
 	}
-
 	p.streamer = streamer
 	p.streamRate = format.SampleRate
 	p.track = track
@@ -167,26 +205,22 @@ func (p *Player) Play(ctx context.Context, track music.Track) error {
 	resampled := beep.Resample(4, format.SampleRate, sampleRate, streamer)
 	p.resampler = resampled
 	p.equalizer = newEqualizer(resampled, p.equalizerPreset)
-
-	p.ctrl = &beep.Ctrl{
-		Streamer: p.equalizer,
-		Paused:   false,
-	}
-
+	p.ctrl = &beep.Ctrl{Streamer: p.equalizer, Paused: paused}
 	p.volume = &effects.Volume{
 		Streamer: p.ctrl,
 		Base:     2,
 		Volume:   volumeToBeep(p.volumeLevel),
 		Silent:   p.volumeLevel == 0,
 	}
-
 	if err := ctx.Err(); err != nil {
 		p.resetTrackLocked()
-		p.mu.Unlock()
-		return errors.Join(err, streamer.Close())
+		return 0, errors.Join(err, streamer.Close())
 	}
-	p.queueEvent(app.PlaybackStarted{Track: track})
 
+	position := format.SampleRate.D(streamer.Position())
+	if emitStarted {
+		p.queueEvent(app.PlaybackStarted{Track: track})
+	}
 	completed := make(chan struct{})
 	playbackStop := make(chan struct{})
 	p.playbackStop = playbackStop
@@ -213,9 +247,10 @@ func (p *Player) Play(ctx context.Context, track music.Track) error {
 	p.mixer.Add(p.volume)
 	p.audioEnd = completed
 	p.audioMu.Unlock()
-	p.wakeOutput()
-	p.mu.Unlock()
-	return nil
+	if !paused {
+		p.wakeOutput()
+	}
+	return position, nil
 }
 
 func (p *Player) stopCurrentPlayback() error {
@@ -325,6 +360,7 @@ func (p *Player) Pause(ctx context.Context) error {
 	wasPaused := p.ctrl.Paused
 	p.audioMu.Lock()
 	p.ctrl.Paused = true
+	position := p.streamRate.D(p.streamer.Position())
 	p.audioMu.Unlock()
 
 	if err := ctx.Err(); err != nil {
@@ -333,6 +369,8 @@ func (p *Player) Pause(ctx context.Context) error {
 		p.audioMu.Unlock()
 		return err
 	}
+	// Capture the exact paused sample, rather than the previous ticker update.
+	p.queueEvent(app.PlaybackPositionChanged{TrackID: p.track.ID, Position: position})
 	p.queueEvent(app.PlaybackPaused{})
 	return nil
 }
@@ -355,6 +393,20 @@ func (p *Player) Resume(ctx context.Context) error {
 		return errors.New("no track is playing")
 	}
 
+	// A restored paused track may have no output device because startup failed.
+	// Keep it paused until the device can actually be opened.
+	retryStartup := p.outputCancel == nil
+	if retryStartup {
+		if err := p.ensureOutputLocked(); err != nil {
+			p.outputUnavailable = true
+			p.queueEvent(app.AudioOutputLost{Err: err})
+			return nil
+		}
+		if p.outputUnavailable {
+			p.outputUnavailable = false
+			p.queueEvent(app.AudioOutputRestored{})
+		}
+	}
 	wasPaused := p.ctrl.Paused
 	p.audioMu.Lock()
 	p.ctrl.Paused = false
@@ -416,7 +468,7 @@ func (p *Player) Seek(ctx context.Context, delta time.Duration) error {
 	}
 	p.audioMu.Unlock()
 	p.wakeOutput()
-	if !p.queueEvent(app.PlaybackPositionChanged{Position: p.streamRate.D(target)}) {
+	if !p.queueEvent(app.PlaybackPositionChanged{TrackID: p.track.ID, Position: p.streamRate.D(target)}) {
 		return ErrClosed
 	}
 	return nil
@@ -537,7 +589,7 @@ func (p *Player) reportPosition(playbackID uint64, streamer beep.StreamSeekClose
 	position := streamer.Position()
 	p.audioMu.Unlock()
 	if !paused {
-		p.queueEvent(app.PlaybackPositionChanged{Position: rate.D(position)})
+		p.queueEvent(app.PlaybackPositionChanged{TrackID: p.track.ID, Position: rate.D(position)})
 	}
 	p.mu.Unlock()
 }
