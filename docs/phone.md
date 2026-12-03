@@ -216,6 +216,93 @@ sudo systemctl enable --force plasma-mobile.service
 sudo reboot
 ```
 
+### Cross-build the ARM64 package on an x86-64 Linux host
+
+The native package command above remains the default. For an existing
+pmbootstrap Redmi build environment, the same packaging script also supports
+an unprivileged cross-build. It reads the `chroot_rootfs_qcom-msm89x7` sysroot
+and `chroot_native` under the pmbootstrap work directory. The device sysroot
+must already contain the ARM64 GCC/binutils, musl development files,
+pkgconf and ALSA development files; the native chroot must contain
+apk-tools 3 and the static x86-64 `qemu-aarch64` executable. Prepare these
+dependencies through pmbootstrap before using this mode. Do not copy
+libraries from a different target architecture.
+
+The host needs Go 1.23 or newer, Clang, pkg-config, GNU readelf, coreutils,
+and util-linux unshare with unprivileged user namespaces enabled. No host
+binfmt registration or root privilege is required by this build mode.
+If user namespaces are disabled, use the native package workflow instead;
+do not change host security settings solely for packaging.
+
+From the exact revision to be tested, in a clean checkout:
+
+```sh
+PMB_WORK="$HOME/.local/var/pmbootstrap" # or your actual work directory
+rev=$(git rev-parse HEAD)
+out="$HOME/Downloads/OpeniPod-builds/$rev"
+SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD) \
+  ./scripts/build-nura-package.sh --arm64-pmbootstrap "$PMB_WORK" 0.1.0-r3 "$out"
+(cd "$out" && sha256sum -c openipod-0.1.0-r3-aarch64.apk.sha256)
+```
+
+Record the source revision, package version, toolchain/sysroot versions and
+checksum with the test results. Setting SOURCE_DATE_EPOCH normalizes
+package file timestamps. Repeat builds with the same source, tools,
+dependencies and epoch can be compared byte-for-byte; this does not pin the
+rolling Nura repositories or guarantee identical builds across toolchains.
+
+For an already provisioned dedicated test image, the host APK executable
+can install an update into a **copy** of its root filesystem without ARM64
+binfmt. With the new image mounted as above and all runtime dependencies
+already installed, use the native musl loader and APK executable:
+
+```sh
+native="$PMB_WORK/chroot_native"
+OPENIPOD_APK="$out/openipod-0.1.0-r3-aarch64.apk"
+unit=$(systemd-escape --template=openipod-system@.service "$NURA_USER")
+sudo "$native/lib/ld-musl-x86_64.so.1" \
+  --library-path "$native/lib:$native/usr/lib" "$native/sbin/apk" \
+  --root "$root" --arch aarch64 --network=no \
+  add --scripts=no --simulate --allow-untrusted "$OPENIPOD_APK"
+sudo "$native/lib/ld-musl-x86_64.so.1" \
+  --library-path "$native/lib:$native/usr/lib" "$native/sbin/apk" \
+  --root "$root" --arch aarch64 --network=no \
+  add --scripts=no --allow-untrusted "$OPENIPOD_APK"
+sudo sha256sum "$root/usr/bin/openipod"
+sudo systemctl --root="$root" is-enabled "$unit"
+```
+
+This offline update is suitable for the existing dedicated OpeniPod
+package, which has no install scripts, not for general provisioning of a
+fresh Nura rootfs. If dependencies are missing, use the native image
+assembly procedure with working package repositories and scripts.
+Check the installed executable hash against the package metadata
+(`apk adbdump`), then unmount and detach the loop device even after a
+failed installation. Never mount or change the saved recovery image.
+After unmounting, record the new image SHA256. A successful offline
+installation does not establish that the image boots on the phone.
+
+### Dedicated image versus existing Phosh session
+
+The packaged dedicated systemd session uses KWin/XWayland, as above.
+The native Wayland launch in an existing Phosh session is a different
+deployment path. It leaves Phosh and its system panel in place; it does not
+enable the dedicated system session. When a working Nura phone
+already exposes USB SSH, verify its host key on the device before trusting
+it, and transfer the locally built package by SCP instead of reflashing.
+Install it using the package command above, and launch the installed
+player from the existing graphical session with
+`OPENIPOD_NATIVE_PANEL=1 openipod --platform wayland`. GTK 3 must be
+available in that session. For opt-in autostart and safe removal, see the
+[Phosh user-session guide](phosh.md). The package installs the helpers under
+`/usr/libexec/openipod/` but does not enable them. Do not disable or mask
+Phosh's display manager for this user-session test.
+
+A package upgrade or successful QEMU test does not verify a cold boot of
+the dedicated Redmi image, physical touch, volume buttons, speaker,
+headphones, charging or recovery after lock. Record these separately
+using the device acceptance checklist.
+
 ## Build and launch in Nura
 
 Use these steps in the VM or on a phone. Install the build dependencies as an
