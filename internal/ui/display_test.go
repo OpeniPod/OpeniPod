@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"reflect"
@@ -85,11 +86,26 @@ func TestAllScreensHaveNoAppStatusStripOrShade(t *testing.T) {
 				}
 			}
 			first := want.RGBAAt(0, 0)
-			if first != parseThemeColor(theme.Default().Colors.Background) {
+			background := parseThemeColor(theme.Default().Colors.Background)
+			if first.R > background.R+5 || first.G > background.G+5 || first.B > background.B+5 {
 				t.Errorf("screen %v has fake panel strip at top-left: %v", screen, first)
 			}
 			if !reflect.DeepEqual(plain.ControlsForSize(state, size), compat.ControlsForSize(state, size)) {
 				t.Errorf("UseNativePanel changed controls on screen %v at %v", screen, size)
+			}
+		}
+	}
+}
+
+func TestMenuScreensShareTheRadialBackground(t *testing.T) {
+	display := newTestDisplay(t)
+	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks, app.ScreenSettings} {
+		for _, height := range []int{ScreenHeight, 480} {
+			img := display.RenderSize(app.AppState{Screen: screen}, image.Pt(ScreenWidth, height))
+			edge := img.RGBAAt(0, 0)
+			centerGlow := img.RGBAAt(0, height/2)
+			if centerGlow.R+centerGlow.G+centerGlow.B <= edge.R+edge.G+edge.B {
+				t.Errorf("screen %v at height %d has no brighter center: edge=%v center=%v", screen, height, edge, centerGlow)
 			}
 		}
 	}
@@ -123,11 +139,13 @@ func TestRenderSizeAndControlsUseResponsiveCanvas(t *testing.T) {
 			}
 		}
 	}
-	if !reflect.DeepEqual(indexes, []int{0, 1, 2, 3, 4, 5, 6}) {
-		t.Fatalf("visible track rows = %v, want 0 through 6", indexes)
+	if !reflect.DeepEqual(indexes, []int{0, 1, 2, 3, 4, 5, 6, 7}) {
+		t.Fatalf("visible track rows = %v, want 0 through 7", indexes)
 	}
-	if !hasControlEvent(controls, app.Scroll{Delta: 7}) || hasControlEvent(controls, app.Scroll{Delta: -7}) {
-		t.Fatal("responsive pager does not match the first page of seven visible rows")
+	for _, control := range controls {
+		if _, ok := control.Event.(app.Scroll); ok {
+			t.Fatalf("track list still exposes page controls: %+v", control)
+		}
 	}
 
 	wide := image.Pt(569, ScreenHeight)
@@ -142,6 +160,157 @@ func TestRenderSizeAndControlsUseResponsiveCanvas(t *testing.T) {
 		}
 	}
 	t.Fatal("wide canvas has no centered Home control")
+}
+
+func TestTracksUseScrollableRowsAndStickyMiniPlayer(t *testing.T) {
+	display := newTestDisplay(t)
+	tracks := make([]music.Track, 20)
+	for i := range tracks {
+		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i)), Title: "A long track title", Artist: "An artist"}
+	}
+	state := app.AppState{
+		Screen:     app.ScreenTracks,
+		Navigation: app.NavigationState{TrackIndex: 10},
+		Player: app.PlayerState{
+			Track:    music.Track{ID: tracks[10].ID, Title: tracks[10].Title, Artist: tracks[10].Artist},
+			HasTrack: true, Status: app.StatusPlaying,
+		},
+		Library: app.LibraryState{Tracks: tracks},
+	}
+	layout := layoutForSize(state, ScreenHeight)
+	if len(layout.trackRows) == 0 || layout.trackRows[0].Index != 5 || layout.trackRows[len(layout.trackRows)-1].Index != 10 {
+		t.Fatalf("visible window = %+v, want indexes 5 through 10", layout.trackRows)
+	}
+	for _, row := range layout.trackRows {
+		if row.Bounds.Max.Y > layout.miniPlayer.Min.Y-6 {
+			t.Errorf("track row %v overlaps sticky player %v", row.Bounds, layout.miniPlayer)
+		}
+	}
+	controls := display.ControlsForSize(state, image.Pt(ScreenWidth, ScreenHeight))
+	for _, pair := range []struct {
+		event  app.Event
+		bounds image.Rectangle
+	}{
+		{app.OpenNowPlaying{}, layout.miniOpen},
+		{app.PreviousPressed{}, layout.miniPrevious},
+		{app.PlayPausePressed{}, layout.miniPlayPause},
+		{app.NextPressed{}, layout.miniNext},
+	} {
+		if !themeUIHasControl(controls, pair.event, pair.bounds) {
+			t.Errorf("missing mini-player control %T at %v", pair.event, pair.bounds)
+		}
+	}
+	img := display.Render(state)
+	centerX := (layout.miniPlayPause.Min.X + layout.miniPlayPause.Max.X) / 2
+	centerY := (layout.miniPlayPause.Min.Y + layout.miniPlayPause.Max.Y) / 2
+	if got, want := img.RGBAAt(centerX, centerY-10), parseThemeColor(theme.Default().Colors.Panel); got != want {
+		t.Errorf("mini-player transport has a circular background: got %v, want panel %v", got, want)
+	}
+	paused := state
+	paused.Player.Status = app.StatusPaused
+	if pausedImage := display.Render(paused); imagesEqualInRect(img, pausedImage, layout.miniPlayPause) {
+		t.Fatal("mini-player button did not switch between pause and play icons")
+	}
+}
+
+func TestHomeRowsAreTransparentAndSeparated(t *testing.T) {
+	display := newTestDisplay(t)
+	state := app.AppState{Screen: app.ScreenHome}
+	img := display.Render(state)
+	layout := layoutFor(state)
+	row := layout.homeRows[0].Bounds
+
+	state.Navigation.HomeIndex = 1
+	otherSelection := display.Render(state)
+	point := image.Pt(row.Min.X+4, row.Min.Y+6)
+	if got, want := img.RGBAAt(point.X, point.Y), otherSelection.RGBAAt(point.X, point.Y); got != want {
+		t.Fatalf("home row has an opaque background: selected=%v unselected=%v", got, want)
+	}
+	if got, want := img.RGBAAt(row.Min.X+1, row.Min.Y+8), parseThemeColor(theme.Default().Colors.Accent); got != want {
+		t.Fatalf("selected home row marker = %v, want %v", got, want)
+	}
+	if got, want := img.RGBAAt(row.Min.X+5, row.Max.Y), parseThemeColor(theme.Default().Colors.Panel); got != want {
+		t.Fatalf("home row separator = %v, want %v", got, want)
+	}
+}
+
+func TestTrackViewportStaysInPlaceAsSelectionMovesUp(t *testing.T) {
+	tracks := make([]music.Track, 20)
+	for i := range tracks {
+		tracks[i].ID = music.TrackID(fmt.Sprintf("track-%d", i))
+	}
+	state := app.AppState{
+		Screen: app.ScreenTracks,
+		Navigation: app.NavigationState{
+			TrackIndex:        19,
+			TrackScrollOffset: 14,
+		},
+		Library: app.LibraryState{Tracks: tracks},
+	}
+	atBottom := layoutFor(state)
+	state.Navigation.TrackIndex = 18
+	movingUp := layoutFor(state)
+	if len(atBottom.trackRows) != len(movingUp.trackRows) {
+		t.Fatalf("visible row count changed: bottom=%d moving up=%d",
+			len(atBottom.trackRows), len(movingUp.trackRows))
+	}
+	for i := range atBottom.trackRows {
+		if atBottom.trackRows[i] != movingUp.trackRows[i] {
+			t.Fatalf("viewport moved before selection reached its top: bottom=%+v moving up=%+v",
+				atBottom.trackRows, movingUp.trackRows)
+		}
+	}
+	if got := movingUp.trackRows[0].Index; got != 14 {
+		t.Fatalf("first visible track = %d, want 14", got)
+	}
+}
+
+func TestHomeAndTracksShareNowPlayingStatusIndicators(t *testing.T) {
+	display := newTestDisplay(t)
+	text := parseThemeColor(theme.Default().Colors.Text)
+	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks} {
+		img := display.Render(app.AppState{Screen: screen})
+		if countPixelsInRect(img, image.Rect(84, 0, 156, 22), text) == 0 {
+			t.Errorf("%s header is missing the centered clock", screenTitle(screen))
+		}
+		if countPixelsInRect(img, image.Rect(170, 3, 226, 19), text) == 0 {
+			t.Errorf("%s header is missing Wi-Fi, Bluetooth, or battery indicators", screenTitle(screen))
+		}
+	}
+	home := display.Render(app.AppState{Screen: app.ScreenHome})
+	if countPixelsInRect(home, image.Rect(margin, 0, 72, 24),
+		parseThemeColor(theme.Default().Colors.Muted)) == 0 {
+		t.Fatal("Home status row is missing its screen title")
+	}
+}
+
+func TestTrackArtworkAndDurationAreRendered(t *testing.T) {
+	display := newTestDisplay(t)
+	cover := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			cover.SetRGBA(x, y, color.RGBA{R: 220, G: 35, B: 45, A: 255})
+		}
+	}
+	track := music.Track{ID: "covered", Title: "Track", Artist: "Artist", Duration: 4*time.Minute + 7*time.Second}
+	state := app.AppState{
+		Screen: app.ScreenTracks,
+		Library: app.LibraryState{
+			Tracks:  []music.Track{track},
+			Artwork: map[music.TrackID]image.Image{track.ID: cover},
+		},
+	}
+	img := display.Render(state)
+	artwork := layoutFor(state).trackRows[0].Bounds
+	if got := img.RGBAAt(artwork.Min.X+20, artwork.Min.Y+16); got != (color.RGBA{R: 220, G: 35, B: 45, A: 255}) {
+		t.Fatalf("track cover center = %v", got)
+	}
+	if got := trackDuration(track.Duration); got != "4:07" {
+		t.Fatalf("track duration = %q, want 4:07", got)
+	}
+	if got := trackDuration(0); got != "--:--" {
+		t.Fatalf("unknown duration = %q, want --:--", got)
+	}
 }
 
 func TestRenderPixelsRasterizesFontsAtOutputResolution(t *testing.T) {
@@ -204,7 +373,7 @@ func TestDisplayFontHasCyrillicGlyphs(t *testing.T) {
 	}
 }
 
-func TestSettingsSelectionFollowsSelectedItem(t *testing.T) {
+func TestSettingsSelectionMarkerFollowsSelectedItem(t *testing.T) {
 	display := newTestDisplay(t)
 	for _, test := range []struct {
 		name     string
@@ -222,15 +391,32 @@ func TestSettingsSelectionFollowsSelectedItem(t *testing.T) {
 				Navigation: app.NavigationState{SettingsIndex: test.selected},
 			})
 			for _, row := range layoutFor(app.AppState{}).settingsRows {
-				want := parseThemeColor(theme.Default().Colors.Panel)
-				if row.Index == test.selected {
-					want = parseThemeColor(theme.Default().Colors.Accent)
+				if row.Index != test.selected {
+					continue
 				}
-				if got := img.RGBAAt(row.Bounds.Min.X+1, row.Bounds.Min.Y+5); got != want {
+				if got, want := img.RGBAAt(row.Bounds.Min.X+1, row.Bounds.Min.Y+5),
+					parseThemeColor(theme.Default().Colors.Accent); got != want {
 					t.Errorf("row %d selection = %v, want %v", row.Index, got, want)
 				}
 			}
 		})
+	}
+}
+
+func TestSettingsRowsAreTransparentAndSeparated(t *testing.T) {
+	display := newTestDisplay(t)
+	state := app.AppState{Screen: app.ScreenSettings, Navigation: app.NavigationState{SettingsIndex: 0}}
+	img := display.Render(state)
+	otherSelection := state
+	otherSelection.Navigation.SettingsIndex = 1
+	otherImg := display.Render(otherSelection)
+	row := layoutFor(state).settingsRows[0].Bounds
+	point := image.Pt(row.Min.X+4, row.Min.Y+5)
+	if got, want := img.RGBAAt(point.X, point.Y), otherImg.RGBAAt(point.X, point.Y); got != want {
+		t.Fatalf("settings row has an opaque background: selected=%v unselected=%v", got, want)
+	}
+	if got, want := img.RGBAAt(row.Min.X+5, row.Max.Y), parseThemeColor(theme.Default().Colors.Panel); got != want {
+		t.Fatalf("settings row separator = %v, want %v", got, want)
 	}
 }
 
@@ -314,14 +500,15 @@ func TestEllipsizeHandlesWidthSmallerThanEllipsis(t *testing.T) {
 
 func TestLongErrorWrapsWithoutCoveringFooter(t *testing.T) {
 	display := newTestDisplay(t)
+	plain := display.Render(app.AppState{Screen: app.ScreenSettings})
 	img := display.Render(app.AppState{
 		Screen: app.ScreenSettings,
 		Error:  "Не удалось обновить библиотеку: очень длинная ошибка, которая не должна перекрыть футер",
 	})
 	for y := footerRuleY - 4; y < footerRuleY; y++ {
 		for x := margin; x < contentRight; x++ {
-			if got := img.RGBAAt(x, y); got != parseThemeColor(theme.Default().Colors.Background) {
-				t.Fatalf("pixel (%d, %d) = %v, want gap before footer", x, y, got)
+			if got, want := img.RGBAAt(x, y), plain.RGBAAt(x, y); got != want {
+				t.Fatalf("pixel (%d, %d) = %v, want unchanged background %v before footer", x, y, got, want)
 			}
 		}
 	}
@@ -333,24 +520,24 @@ func TestLongErrorWrapsWithoutCoveringFooter(t *testing.T) {
 	}
 }
 
-func TestTrackPagerShowsConsecutivePages(t *testing.T) {
+func TestTrackListScrollsByKeepingSelectionVisible(t *testing.T) {
 	state := app.AppState{
-		Screen:     app.ScreenTracks,
-		Navigation: app.NavigationState{TrackIndex: 3},
-		Library:    app.LibraryState{Tracks: make([]music.Track, 10)},
+		Screen:  app.ScreenTracks,
+		Library: app.LibraryState{Tracks: make([]music.Track, 20)},
 	}
 	steps := []struct {
-		indexes  []int
-		up, down bool
-		delta    int
+		selected int
+		first    int
+		last     int
 	}{
-		{[]int{0, 1, 2, 3}, false, true, 4},
-		{[]int{4, 5, 6, 7}, true, true, 4},
-		{[]int{8, 9}, true, false, -4},
-		{[]int{4, 5, 6, 7}, true, true, -4},
-		{[]int{0, 1, 2, 3}, false, true, 0},
+		{0, 0, 5},
+		{1, 0, 5},
+		{5, 0, 5},
+		{6, 1, 6},
+		{9, 4, 9},
 	}
 	for step, want := range steps {
+		state.Navigation.TrackIndex = want.selected
 		controls := Controls(state)
 		var indexes []int
 		for _, control := range controls {
@@ -361,15 +548,16 @@ func TestTrackPagerShowsConsecutivePages(t *testing.T) {
 				indexes = append(indexes, activated.Index)
 			}
 		}
-		if !reflect.DeepEqual(indexes, want.indexes) {
-			t.Errorf("step %d: visible track indexes = %v, want %v", step, indexes, want.indexes)
+		if len(indexes) != want.last-want.first+1 ||
+			indexes[0] != want.first || indexes[len(indexes)-1] != want.last {
+			t.Errorf("step %d: visible track indexes = %v, want %d through %d",
+				step, indexes, want.first, want.last)
 		}
-		up := hasControlEvent(controls, app.Scroll{Delta: -4})
-		down := hasControlEvent(controls, app.Scroll{Delta: 4})
-		if up != want.up || down != want.down {
-			t.Errorf("step %d: pager buttons up/down = %t/%t, want %t/%t", step, up, down, want.up, want.down)
+		for _, control := range controls {
+			if _, ok := control.Event.(app.Scroll); ok {
+				t.Errorf("step %d: track list still exposes page controls: %+v", step, control)
+			}
 		}
-		state, _ = app.Reduce(state, app.Scroll{Delta: want.delta})
 	}
 }
 
@@ -384,15 +572,31 @@ func TestControlsOmitTrackActivationForEmptyLibrary(t *testing.T) {
 }
 
 func TestControlsExposeGlobalActionsOnEveryScreen(t *testing.T) {
-	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks, app.ScreenNowPlaying, app.ScreenSettings} {
+	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenNowPlaying, app.ScreenSettings} {
 		controls := Controls(app.AppState{Screen: screen})
-		for _, event := range []app.Event{
-			app.BackPressed{}, app.PreviousPressed{}, app.PlayPausePressed{}, app.NextPressed{},
-			app.VolumeChanged{Delta: -10}, app.VolumeChanged{Delta: 10},
-		} {
+		events := []app.Event{app.BackPressed{}, app.PreviousPressed{}, app.PlayPausePressed{}, app.NextPressed{}}
+		if screen != app.ScreenNowPlaying {
+			events = append(events, app.VolumeChanged{Delta: -10}, app.VolumeChanged{Delta: 10})
+		}
+		for _, event := range events {
 			if !hasControlEvent(controls, event) {
 				t.Errorf("screen %v missing control event %#v", screen, event)
 			}
+		}
+	}
+	state := app.AppState{
+		Screen: app.ScreenTracks,
+		Player: app.PlayerState{HasTrack: true},
+	}
+	controls := Controls(state)
+	for _, event := range []app.Event{app.OpenNowPlaying{}, app.PreviousPressed{}, app.PlayPausePressed{}, app.NextPressed{}} {
+		if !hasControlEvent(controls, event) {
+			t.Errorf("Tracks mini-player missing control event %#v", event)
+		}
+	}
+	for _, event := range []app.Event{app.BackPressed{}, app.VolumeChanged{Delta: -10}, app.VolumeChanged{Delta: 10}} {
+		if hasControlEvent(controls, event) {
+			t.Errorf("Tracks still exposes global control event %#v", event)
 		}
 	}
 }
@@ -510,8 +714,11 @@ func TestRenderShowsUnselectedRowsAndPlaybackStatus(t *testing.T) {
 		Player:     app.PlayerState{Status: app.StatusPlaying, HasTrack: true},
 	}
 	img := display.Render(state)
-	if got := img.RGBAAt(margin+1, trackFirstY); got != parseThemeColor(theme.Default().Colors.Panel) {
-		t.Fatalf("unselected track row pixel = %v, want themed panel", got)
+	withoutRows := state
+	withoutRows.Library.Tracks = nil
+	background := display.Render(withoutRows)
+	if got, want := img.RGBAAt(margin+1, trackFirstY), background.RGBAAt(margin+1, trackFirstY); got != want {
+		t.Fatalf("unselected track row is not transparent: got %v, want background %v", got, want)
 	}
 	if got := img.RGBAAt(margin+1, trackFirstY+trackRowStep); got != parseThemeColor(theme.Default().Colors.Accent) {
 		t.Fatalf("selected track marker = %v, want themed accent", got)
@@ -559,12 +766,15 @@ func imagesEqualInRect(first, second *image.RGBA, rect image.Rectangle) bool {
 
 func TestLibraryRefreshStatusVisibleAcrossScreens(t *testing.T) {
 	display := newTestDisplay(t)
-	header := image.Rect(130, 0, contentRight, headerRuleY)
 	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks, app.ScreenNowPlaying, app.ScreenSettings} {
 		state := app.AppState{Screen: screen, Settings: app.DefaultSettings()}
 		idle := display.Render(state)
 		state.Library.Refreshing = true
 		busy := display.Render(state)
+		header := image.Rect(130, 0, contentRight, headerRuleY)
+		if screen == app.ScreenNowPlaying || screen == app.ScreenTracks || screen == app.ScreenHome {
+			header = image.Rect(margin, 0, margin+64, 24)
+		}
 		if imagesEqualInRect(idle, busy, header) || countPixelsInRect(busy, header, parseThemeColor(theme.Default().Colors.Accent)) == 0 {
 			t.Errorf("screen %v did not show refresh status at the reclaimed top edge", screen)
 		}

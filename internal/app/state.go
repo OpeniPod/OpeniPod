@@ -44,9 +44,10 @@ func (s AppState) HomeItemCount() int {
 }
 
 type NavigationState struct {
-	HomeIndex     int
-	TrackIndex    int
-	SettingsIndex int
+	HomeIndex         int
+	TrackIndex        int
+	TrackScrollOffset int
+	SettingsIndex     int
 }
 
 type PlayerState struct {
@@ -59,6 +60,7 @@ type PlayerState struct {
 
 type LibraryState struct {
 	Tracks     []music.Track
+	Artwork    map[music.TrackID]image.Image
 	Refreshing bool
 }
 
@@ -145,6 +147,13 @@ type AppState struct {
 
 func (s AppState) clone() AppState {
 	s.Library.Tracks = append([]music.Track(nil), s.Library.Tracks...)
+	if s.Library.Artwork != nil {
+		artwork := make(map[music.TrackID]image.Image, len(s.Library.Artwork))
+		for id, image := range s.Library.Artwork {
+			artwork[id] = image
+		}
+		s.Library.Artwork = artwork
+	}
 	s.Themes = append([]theme.Entry(nil), s.Themes...)
 	s.playbackOrder = append([]music.TrackID(nil), s.playbackOrder...)
 	return s

@@ -18,16 +18,18 @@ system Phosh panel, as on a native Wayland phone. The editor itself starts
 in Light mode; use Dark mode / Light mode to switch its appearance.
 The browser remembers that preference independently of the phone theme.
 
-Default is a cover-first design with a dark navy palette, large artwork,
-track details, a touch-seek progress bar and icon playback controls.
+Default is a vinyl-first design with a warm dark palette, large artwork,
+track details, a touch-seek progress bar and icon playback controls. The
+bundled transparent record is currently stationary during playback, with
+the tonearm staying over the disc. Its subtle radial background gradient is
+shared by the menu screens.
 Choose Cover, Vinyl or None for artwork. Start from Default or import a
 saved JSON file. Edit colors, text sizes,
 track row geometry, Now Playing block order and sizes. Optional album art,
 artist, repeat/shuffle labels and the vinyl needle can be hidden. Vinyl
 colors can be fixed or selected deterministically from a palette by track
-ID; position changes rotate the record and pausing freezes its rotation.
-Selecting another sample track resets the preview position to zero.
-Disable animation for a stationary record. The needle parks during track
+ID. Position changes do not rotate the record. Selecting another sample
+track resets the preview position to zero. The needle parks during track
 changes and moves into place at the start of playback. On small displays,
 artwork and gaps shrink before essential playback controls.
 

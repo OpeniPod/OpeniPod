@@ -3,7 +3,6 @@ package ui
 import (
 	"hash/fnv"
 	"image"
-	"image/color"
 	"reflect"
 	"slices"
 	"testing"
@@ -55,8 +54,6 @@ func themeUIRectangles(layout screenLayout, showArtwork, showModes, showError bo
 		"transport previous":   layout.previous,
 		"transport play-pause": layout.playPause,
 		"transport next":       layout.next,
-		"volume down":          layout.volumeDown,
-		"volume up":            layout.volumeUp,
 	}
 	if showArtwork && !layout.artwork.Empty() {
 		rectangles["artwork"] = layout.artwork
@@ -170,8 +167,10 @@ func TestThemeColorAndTrackRowGeometry(t *testing.T) {
 	state.Navigation.TrackIndex = 0
 	display := newTestDisplay(t)
 	img := display.Render(state)
-	if got := img.RGBAAt(0, 120); got != parseThemeColor(custom.Colors.Background) {
-		t.Errorf("background color = %v, want %s", got, custom.Colors.Background)
+	edge := img.RGBAAt(0, 0)
+	center := img.RGBAAt(0, ScreenHeight/2)
+	if edge != parseThemeColor(custom.Colors.Background) || center.R+center.G+center.B <= edge.R+edge.G+edge.B {
+		t.Errorf("themed background gradient edge/center = %v / %v", edge, center)
 	}
 	layout := layoutForSize(state, ScreenHeight)
 	if len(layout.trackRows) < 2 {
@@ -188,12 +187,18 @@ func TestThemeColorAndTrackRowGeometry(t *testing.T) {
 			t.Errorf("track %d does not have matching hit target %v", i, want)
 		}
 	}
-	selectedPoint := image.Pt(custom.Margin+8, layout.trackRows[0].Bounds.Min.Y+6)
-	if got := img.RGBAAt(selectedPoint.X, selectedPoint.Y); got != parseThemeColor(custom.Colors.Selected) {
-		t.Errorf("selected row interior color = %v, want %s", got, custom.Colors.Selected)
+	selectedPoint := image.Pt(custom.Margin+4, layout.trackRows[0].Bounds.Min.Y+6)
+	unselected := state
+	unselected.Navigation.TrackIndex = 1
+	unselectedImg := display.Render(unselected)
+	if got, want := img.RGBAAt(selectedPoint.X, selectedPoint.Y), unselectedImg.RGBAAt(selectedPoint.X, selectedPoint.Y); got != want {
+		t.Errorf("selected track row has an opaque background: selected=%v unselected=%v", got, want)
 	}
 	if got := img.RGBAAt(custom.Margin+1, layout.trackRows[0].Bounds.Min.Y+8); got != parseThemeColor(custom.Colors.Accent) {
-		t.Errorf("selected row accent color = %v, want %s", got, custom.Colors.Accent)
+		t.Errorf("selected row marker color = %v, want %s", got, custom.Colors.Accent)
+	}
+	if got := img.RGBAAt(layout.trackRows[0].Bounds.Min.X+5, layout.trackRows[0].Bounds.Max.Y); got != parseThemeColor(custom.Colors.Panel) {
+		t.Errorf("track separator color = %v, want %s", got, custom.Colors.Panel)
 	}
 }
 
@@ -235,7 +240,7 @@ func TestThemeBlockOrderAndVisibility(t *testing.T) {
 	}
 }
 
-func TestThemeVinylPaletteStableByTrackAndAnimation(t *testing.T) {
+func TestThemeVinylPaletteStableAndStationary(t *testing.T) {
 	custom := theme.Default()
 	custom.NowPlaying.Artwork = "vinyl"
 	custom.NowPlaying.ArtworkSize = 90
@@ -267,13 +272,15 @@ func TestThemeVinylPaletteStableByTrackAndAnimation(t *testing.T) {
 	state.Player.Track = themeUITestTrack(string(first))
 	firstImage := display.Render(state)
 	wantFirst := parseThemeColor(custom.NowPlaying.VinylPalette[paletteIndex(first)])
-	if got := firstImage.RGBAAt(sample.X, sample.Y); got != wantFirst {
+	if got := firstImage.RGBAAt(sample.X, sample.Y); wantFirst.R > wantFirst.B && got.R <= got.B ||
+		wantFirst.B > wantFirst.R && got.B <= got.R {
 		t.Fatalf("first vinyl track color at %v = %v, want %v", sample, got, wantFirst)
 	}
 	state.Player.Track = themeUITestTrack(string(second))
 	secondImage := display.Render(state)
 	wantSecond := parseThemeColor(custom.NowPlaying.VinylPalette[paletteIndex(second)])
-	if got := secondImage.RGBAAt(sample.X, sample.Y); got != wantSecond {
+	if got := secondImage.RGBAAt(sample.X, sample.Y); wantSecond.R > wantSecond.B && got.R <= got.B ||
+		wantSecond.B > wantSecond.R && got.B <= got.R {
 		t.Fatalf("second vinyl track color at %v = %v, want %v", sample, got, wantSecond)
 	}
 	if wantFirst == wantSecond {
@@ -285,27 +292,9 @@ func TestThemeVinylPaletteStableByTrackAndAnimation(t *testing.T) {
 		t.Fatal("same track and same position did not produce stable vinyl image")
 	}
 	state.Player.Position = 400 * time.Millisecond
-	rotated := display.Render(state)
-	if imagesEqualInRect(stable, rotated, bounds) {
-		t.Fatal("playing vinyl did not rotate when position advanced")
-	}
-	// Pause does not advance position: rendering the same snapshot remains
-	// static even after multiple calls.
-	state.Player.Status = app.StatusPaused
-	paused := display.Render(state)
-	pausedAgain := display.Render(state)
-	if !imagesEqualInRect(paused, pausedAgain, bounds) {
-		t.Fatal("paused vinyl animation changed without a position update")
-	}
-	custom.NowPlaying.Animate = false
-	state = themeUITestState(custom, app.ScreenNowPlaying)
-	state.Player.Track = themeUITestTrack(string(first))
-	state.Player.Position = 0
-	staticBefore := display.Render(state)
-	state.Player.Position = 400 * time.Millisecond
-	staticAfter := display.Render(state)
-	if !imagesEqualInRect(staticBefore, staticAfter, layoutFor(state).artwork) {
-		t.Fatal("vinyl rotates with animate=false")
+	advanced := display.Render(state)
+	if !imagesEqualInRect(stable, advanced, bounds) {
+		t.Fatal("playing vinyl changed when playback position advanced")
 	}
 }
 
@@ -353,13 +342,22 @@ func TestThemeRasterAtTwoTimesResolution(t *testing.T) {
 	if region.Empty() {
 		t.Fatal("2x artwork has no bounds")
 	}
-	scaled := image.Rect(region.Min.X*2, region.Min.Y*2, region.Max.X*2, region.Max.Y*2)
-	if countPixelsInRect(low, region, parseThemeColor(custom.NowPlaying.VinylColor)) == 0 ||
-		countPixelsInRect(hi, scaled, parseThemeColor(custom.NowPlaying.VinylColor)) == 0 {
-		t.Fatal("vinyl color missing in original or 2x raster")
+	center := image.Pt(region.Min.X+region.Dx()/2, region.Min.Y+region.Dy()/2)
+	discSample := image.Pt(center.X+int(float64(region.Dx())*.32), center.Y)
+	for _, sample := range []struct {
+		img    *image.RGBA
+		point  image.Point
+		factor int
+	}{{low, discSample, 1}, {hi, discSample.Mul(2), 2}} {
+		pixel := sample.img.RGBAAt(sample.point.X, sample.point.Y)
+		if pixel.R <= pixel.B {
+			t.Errorf("%dx vinyl tint was not applied to the disc: %v", sample.factor, pixel)
+		}
 	}
-	if countPixelsInRect(hi, scaled, color.RGBA{R: 0, G: 204, B: 136, A: 255}) == 0 {
-		t.Fatal("vinyl center accent missing from 2x raster")
+	labelSample := center.Mul(2).Add(image.Pt(int(float64(region.Dx())*.2), 0))
+	labelPixel := hi.RGBAAt(labelSample.X, labelSample.Y)
+	if labelPixel.G <= labelPixel.R {
+		t.Fatalf("theme accent was not applied to vinyl label: %v", labelPixel)
 	}
 	// Pixel scaling must not change hit-target logical coordinates.
 	if first, second := ControlsForSize(state, logical), display.ControlsForSize(state, logical); !reflect.DeepEqual(first, second) {

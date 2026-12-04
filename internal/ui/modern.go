@@ -1,13 +1,14 @@
 package ui
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"math"
 	"strings"
+	"time"
 
 	"golang.org/x/image/font"
+	"golang.org/x/image/vector"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/theme"
@@ -31,6 +32,38 @@ func themeForRender(s app.AppState) *theme.Theme {
 	return &t
 }
 
+func (d *Display) renderGradientBackground(img *image.RGBA, layout screenLayout) {
+	base := color.RGBAModel.Convert(d.themeColor(colorBackground)).(color.RGBA)
+	highlight := color.RGBA{
+		R: uint8(min(255, int(base.R)+22)),
+		G: uint8(min(255, int(base.G)+18)),
+		B: uint8(min(255, int(base.B)+16)),
+		A: 255,
+	}
+	center := image.Pt(ScreenWidth/2, d.canvasSize.Y/2)
+	radius := float64(d.canvasSize.Y) * .65
+	if !layout.artwork.Empty() {
+		center = image.Pt((layout.artwork.Min.X+layout.artwork.Max.X)/2,
+			(layout.artwork.Min.Y+layout.artwork.Max.Y)/2)
+		radius = float64(layout.artwork.Dx()) * 1.25
+	}
+	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
+		logicalY := (float64(y) + .5) / d.scaleY
+		for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+			logicalX := (float64(x) + .5) / d.scaleX
+			distance := math.Hypot(logicalX-float64(center.X), logicalY-float64(center.Y))
+			fade := math.Max(0, 1-distance/radius)
+			amount := fade * fade * (3 - 2*fade)
+			img.SetRGBA(x, y, color.RGBA{
+				R: uint8(float64(base.R) + float64(highlight.R-base.R)*amount),
+				G: uint8(float64(base.G) + float64(highlight.G-base.G)*amount),
+				B: uint8(float64(base.B) + float64(highlight.B-base.B)*amount),
+				A: 255,
+			})
+		}
+	}
+}
+
 // applyModernLayout is the single source of modern artwork and control bounds.
 // The historical "seek" block remains in version-1 JSON for compatibility,
 // but has no rendered row or +/-5s buttons: the progress rail is seekable.
@@ -40,9 +73,10 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 	if left < 8 || left > 24 {
 		left, right = 16, ScreenWidth-16
 	}
-	// Every session leaves the system top edge free; no app-owned strip exists.
+	// The status row shares the former back/title header without reserving more
+	// vertical space for the system-owned panel.
 	headerY := 3
-	l.back = image.Rect(left, headerY, left+48, headerY+27)
+	l.back = image.Rect(left, headerY, left+48, headerY+21)
 	l.headerTextY = headerY + 18
 	l.volumeTop, l.volumeBottom = height-33, height-3
 	l.volumeDown = image.Rect(left, l.volumeTop, left+35, l.volumeBottom)
@@ -51,8 +85,8 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 	l.volumeText, l.volumeValue = height-13, height-13
 	l.errorTop, l.errorBottom = height-73, height-41
 
-	top := headerY + 34
-	end := height - 43
+	top := headerY + 24
+	end := height - 4
 	if s.Error != "" || s.Player.OutputError != "" {
 		end = height - 80
 	}
@@ -93,12 +127,6 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 		return sum
 	}
 	available := max(0, end-top)
-	if extra := total() - available; extra > 0 && h["artwork"] > 0 {
-		// The square cover is as large as the screen allows, with controls
-		// protected even on the smallest 240x320 layout and in error states.
-		cut := min(extra, h["artwork"])
-		h["artwork"] -= cut
-	}
 	for total() > available && gap > 2 {
 		gap--
 	}
@@ -111,6 +139,9 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 		if extra := total() - available; extra > 0 && h[block.name] > block.minimum {
 			h[block.name] -= min(extra, h[block.name]-block.minimum)
 		}
+	}
+	if extra := total() - available; extra > 0 && h["artwork"] > 0 {
+		h["artwork"] -= min(extra, h["artwork"])
 	}
 	// Looser vertical centering on larger screens; small phone layouts start
 	// immediately beneath the title to prioritize artwork size.
@@ -232,50 +263,178 @@ func (d *Display) modernCenteredText(img *image.RGBA, face font.Face, title stri
 }
 
 func (d *Display) renderModernControls(img *image.RGBA, s app.AppState, l screenLayout) {
-	// Header back is always available without consuming the cover's height.
-	d.roundedRect(img, l.back, 9, colorPanel)
-	d.drawText(img, d.smallFace, "BACK", l.back.Min.X+6, l.back.Min.Y+18, colorText)
-	label, tint := "NOW PLAYING", colorMuted
+	header, tint := "iPod", colorMuted
 	if s.Library.Refreshing {
-		label, tint = "UPDATING...", colorAccent
+		header, tint = "UPDATING...", colorAccent
 	}
-	d.drawText(img, d.smallFace, label, contentRight-measure(d.smallFace, label), l.headerTextY, tint)
+	d.renderStatusHeader(img, header, tint, l.back.Min.X, l.headerTextY)
 
 	if !l.previous.Empty() {
-		d.modernCircle(img, (l.previous.Min.X+l.previous.Max.X)/2, (l.previous.Min.Y+l.previous.Max.Y)/2, l.previous.Dx()/2, colorPanel)
-		d.modernSkip(img, l.previous, -1)
+		d.drawSkipIcon(img, l.previous, false)
 	}
 	if !l.next.Empty() {
-		d.modernCircle(img, (l.next.Min.X+l.next.Max.X)/2, (l.next.Min.Y+l.next.Max.Y)/2, l.next.Dx()/2, colorPanel)
-		d.modernSkip(img, l.next, 1)
+		d.drawSkipIcon(img, l.next, true)
 	}
 	if !l.playPause.Empty() {
-		cx, cy := (l.playPause.Min.X+l.playPause.Max.X)/2, (l.playPause.Min.Y+l.playPause.Max.Y)/2
-		d.modernCircle(img, cx, cy, l.playPause.Dx()/2, colorAccent)
 		if s.Player.Status == app.StatusPlaying {
-			d.fillRect(img, image.Rect(cx-9, cy-11, cx-3, cy+11), colorBackground)
-			d.fillRect(img, image.Rect(cx+3, cy-11, cx+9, cy+11), colorBackground)
+			d.drawPauseIcon(img, l.playPause)
 		} else {
-			d.modernTriangle(img, cx, cy, 1, 15, colorBackground)
+			d.drawPlayIcon(img, l.playPause)
 		}
 	}
-	for _, button := range []struct {
-		r     image.Rectangle
-		label string
-	}{{l.volumeDown, "−"}, {l.volumeUp, "+"}} {
-		d.roundedRect(img, button.r, 9, colorPanel)
-		d.drawText(img, d.bodyFace, button.label, button.r.Min.X+(button.r.Dx()-measure(d.bodyFace, button.label))/2, button.r.Min.Y+21, colorText)
-	}
-	bar := l.volumeBar
-	d.roundedRect(img, bar, 2, colorProgress)
-	percentage := clamp(s.Settings.Volume, 0, 100)
-	d.roundedRect(img, image.Rect(bar.Min.X, bar.Min.Y, bar.Min.X+bar.Dx()*percentage/100, bar.Max.Y), 2, colorAccent)
-	label = fmt.Sprintf("%d%%", percentage)
-	d.drawText(img, d.smallFace, label, bar.Max.X+7, l.volumeValue, colorMuted)
 }
 
-// The glyphs are rasterized from shapes, so playback symbols remain legible
-// with any font face and at 1x/2x/native phone compositor scale.
+func (d *Display) drawVectorIcon(img *image.RGBA, bounds image.Rectangle, drawShape func(*vector.Rasterizer, float32)) {
+	if bounds.Empty() {
+		return
+	}
+	target := scaleRect(bounds, d.scaleX, d.scaleY).Intersect(img.Bounds())
+	size := min(target.Dx(), target.Dy()) * 3 / 5
+	if size <= 0 {
+		return
+	}
+	origin := image.Pt(target.Min.X+(target.Dx()-size)/2, target.Min.Y+(target.Dy()-size)/2)
+	iconBounds := image.Rectangle{Min: origin, Max: origin.Add(image.Pt(size, size))}
+	rasterizer := vector.NewRasterizer(size, size)
+	drawShape(rasterizer, float32(size))
+	rasterizer.Draw(img, iconBounds, image.NewUniform(d.themeColor(colorText)), image.Point{})
+}
+
+func (d *Display) drawPlayIcon(img *image.RGBA, bounds image.Rectangle) {
+	d.drawVectorIcon(img, bounds, func(r *vector.Rasterizer, size float32) {
+		r.MoveTo(size*.20, size*.02)
+		r.CubeTo(size*.15, size*.02, size*.10, size*.06, size*.10, size*.15)
+		r.LineTo(size*.10, size*.85)
+		r.CubeTo(size*.10, size*.94, size*.15, size*.98, size*.22, size*.98)
+		r.CubeTo(size*.26, size*.98, size*.29, size*.96, size*.33, size*.94)
+		r.LineTo(size*.93, size*.56)
+		r.CubeTo(size*.99, size*.53, size*.99, size*.47, size*.93, size*.44)
+		r.LineTo(size*.33, size*.06)
+		r.CubeTo(size*.29, size*.04, size*.26, size*.02, size*.20, size*.02)
+		r.ClosePath()
+	})
+}
+
+func (d *Display) drawPauseIcon(img *image.RGBA, bounds image.Rectangle) {
+	d.drawVectorIcon(img, bounds, func(r *vector.Rasterizer, size float32) {
+		drawRoundedRectPath(r, size*.14, size*.02, size*.40, size*.98, size*.07)
+		drawRoundedRectPath(r, size*.59, size*.02, size*.86, size*.98, size*.07)
+	})
+}
+
+func (d *Display) drawSkipIcon(img *image.RGBA, bounds image.Rectangle, rotate180 bool) {
+	d.drawVectorIcon(img, bounds, func(r *vector.Rasterizer, size float32) {
+		point := func(x, y float32) (float32, float32) {
+			if rotate180 {
+				return size - x, size - y
+			}
+			return x, y
+		}
+		moveTo := func(x, y float32) {
+			x, y = point(x, y)
+			r.MoveTo(x, y)
+		}
+		lineTo := func(x, y float32) {
+			x, y = point(x, y)
+			r.LineTo(x, y)
+		}
+		cubeTo := func(x1, y1, x2, y2, x3, y3 float32) {
+			x1, y1 = point(x1, y1)
+			x2, y2 = point(x2, y2)
+			x3, y3 = point(x3, y3)
+			r.CubeTo(x1, y1, x2, y2, x3, y3)
+		}
+
+		moveTo(size*.045, size*.5)
+		cubeTo(size*.045, size*.475, size*.06, size*.46, size*.085, size*.445)
+		lineTo(size*.59, size*.125)
+		cubeTo(size*.63, size*.10, size*.65, size*.13, size*.65, size*.17)
+		lineTo(size*.65, size*.83)
+		cubeTo(size*.65, size*.87, size*.63, size*.90, size*.59, size*.875)
+		lineTo(size*.085, size*.555)
+		cubeTo(size*.06, size*.54, size*.045, size*.525, size*.045, size*.5)
+		r.ClosePath()
+
+		barLeft, barRight := float32(.765), float32(.945)
+		if rotate180 {
+			barLeft, barRight = .055, .235
+		}
+		drawRoundedRectPath(r, size*barLeft, size*.01, size*barRight, size*.99, size*.075)
+	})
+}
+
+func drawRoundedRectPath(r *vector.Rasterizer, x0, y0, x1, y1, radius float32) {
+	r.MoveTo(x0+radius, y0)
+	r.LineTo(x1-radius, y0)
+	r.QuadTo(x1, y0, x1, y0+radius)
+	r.LineTo(x1, y1-radius)
+	r.QuadTo(x1, y1, x1-radius, y1)
+	r.LineTo(x0+radius, y1)
+	r.QuadTo(x0, y1, x0, y1-radius)
+	r.LineTo(x0, y0+radius)
+	r.QuadTo(x0, y0, x0+radius, y0)
+	r.ClosePath()
+}
+
+func (d *Display) renderStatusHeader(img *image.RGBA, header string, tint color.Color, x, baseline int) {
+	d.drawText(img, d.smallFace, header, x, baseline, tint)
+	d.renderStatusIndicators(img)
+}
+
+func (d *Display) renderStatusIndicators(img *image.RGBA) {
+	const cy = 11
+	now := time.Now().Format("15:04")
+	d.modernCenteredText(img, d.smallFace, now, image.Rect(84, 0, 156, 22), 16, colorText)
+	drawStatusWiFi(d, img, 174, cy)
+	drawStatusBluetooth(d, img, 192, cy)
+	drawStatusBattery(d, img, 207, cy)
+}
+
+func drawStatusWiFi(d *Display, img *image.RGBA, cx, cy int) {
+	for _, radius := range []int{3, 6} {
+		var previous image.Point
+		for step := 0; step <= 8; step++ {
+			angle := math.Pi + math.Pi*float64(step)/8
+			point := image.Pt(cx+int(math.Round(math.Cos(angle)*float64(radius))),
+				cy+int(math.Round(math.Sin(angle)*float64(radius))))
+			if step > 0 {
+				d.modernLine(img, previous, point, colorText)
+			}
+			previous = point
+		}
+	}
+	d.fillRect(img, image.Rect(cx, cy+4, cx+2, cy+6), colorText)
+}
+
+func drawStatusBluetooth(d *Display, img *image.RGBA, cx, cy int) {
+	center := image.Pt(cx, cy)
+	points := []image.Point{
+		image.Pt(cx, cy-7), image.Pt(cx+4, cy-3), center,
+		image.Pt(cx+4, cy+3), image.Pt(cx, cy+7), image.Pt(cx, cy-7),
+		image.Pt(cx-4, cy-3), center, image.Pt(cx-4, cy+3),
+	}
+	for i := 1; i < len(points); i++ {
+		d.modernLine(img, points[i-1], points[i], colorText)
+	}
+}
+
+func drawStatusBattery(d *Display, img *image.RGBA, x, y int) {
+	d.fillRect(img, image.Rect(x, y-5, x+15, y+5), colorMuted)
+	d.fillRect(img, image.Rect(x+1, y-4, x+14, y+4), colorBackground)
+	d.fillRect(img, image.Rect(x+2, y-3, x+11, y+3), colorText)
+	d.fillRect(img, image.Rect(x+15, y-2, x+17, y+2), colorMuted)
+}
+
+func (d *Display) modernLine(img *image.RGBA, from, to image.Point, tint color.Color) {
+	dx, dy := absInt(to.X-from.X), absInt(to.Y-from.Y)
+	steps := max(dx, dy)
+	for i := 0; i <= steps; i++ {
+		x := from.X + (to.X-from.X)*i/max(steps, 1)
+		y := from.Y + (to.Y-from.Y)*i/max(steps, 1)
+		d.fillRect(img, image.Rect(x, y, x+1, y+1), tint)
+	}
+}
+
 func (d *Display) modernCircle(img *image.RGBA, cx, cy, radius int, tint color.Color) {
 	if radius <= 0 {
 		return
@@ -291,24 +450,4 @@ func (d *Display) modernCircle(img *image.RGBA, cx, cy, radius int, tint color.C
 			}
 		}
 	}
-}
-
-func (d *Display) modernTriangle(img *image.RGBA, cx, cy, direction, radius int, tint color.Color) {
-	if radius <= 0 {
-		return
-	}
-	for dy := -radius; dy <= radius; dy++ {
-		// Triangle with the arrow tip at (+/-radius, 0) and a vertical base.
-		for dx := -radius; dx <= radius-2*absInt(dy); dx++ {
-			x := cx + direction*dx
-			d.fillRect(img, image.Rect(x, cy+dy, x+1, cy+dy+1), tint)
-		}
-	}
-}
-
-func (d *Display) modernSkip(img *image.RGBA, bounds image.Rectangle, direction int) {
-	cx, cy := (bounds.Min.X+bounds.Max.X)/2, (bounds.Min.Y+bounds.Max.Y)/2
-	d.modernTriangle(img, cx-4*direction, cy, direction, 8, colorText)
-	x := cx + 7*direction
-	d.fillRect(img, image.Rect(x-1, cy-9, x+1, cy+9), colorText)
 }

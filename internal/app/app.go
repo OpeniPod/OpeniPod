@@ -61,12 +61,15 @@ type App struct {
 	savedSettings       SettingsState
 	logger              *slog.Logger
 	systemVolume        func(context.Context, int) error
-	refreshResults      chan Event
-	refreshWorker       sync.WaitGroup
+	workerResults       chan Event
+	backgroundWorkers   sync.WaitGroup
 	loadThemes          func() ([]theme.Entry, error)
 	loadArtwork         func(context.Context, music.Track) image.Image
 	artworkTrack        music.TrackID
 	artworkLoaded       bool
+	trackArtworkPending map[music.TrackID]bool
+	trackArtworkLoaded  map[music.TrackID]bool
+	trackArtworkRunning bool
 }
 
 type Option func(*App)
@@ -108,8 +111,8 @@ func New(player Player, library Library, storage Storage, input Input, ui Render
 	return a
 }
 
-// Run owns all state mutations. Input collection and explicit library refreshes
-// run in separate, cancellable workers.
+// Run owns all state mutations. Input collection, library refreshes, and
+// artwork loading run in cancellable workers.
 func (a *App) Run(ctx context.Context) (runErr error) {
 	a.logger.Info("application started", "component", "app", "operation", "start")
 	stopReason := "input_eof"
@@ -130,12 +133,12 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		a.logger.Info("application stopped", "component", "app", "operation", "stop", "reason", stopReason)
 	}()
 	runCtx, cancel := context.WithCancel(ctx)
-	a.refreshResults = make(chan Event, 1)
+	a.workerResults = make(chan Event, 1)
 	var inputWorker sync.WaitGroup
 	defer func() {
 		cancel()
 		inputWorker.Wait()
-		a.refreshWorker.Wait()
+		a.backgroundWorkers.Wait()
 		if err := a.player.Close(); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("close player: %w", err))
 		}
@@ -249,7 +252,7 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		case <-runCtx.Done():
 			stopReason = "cancelled"
 			return nil
-		case event := <-a.refreshResults:
+		case event := <-a.workerResults:
 			if runCtx.Err() != nil {
 				stopReason = "cancelled"
 				return nil
@@ -301,11 +304,26 @@ func (a *App) apply(ctx context.Context, event Event) error {
 		return nil
 	}
 	a.updateArtwork(ctx)
+	a.requestTrackArtwork(ctx)
 	return a.render()
 }
 
 // update applies an event and its commands without rendering intermediate states.
 func (a *App) update(ctx context.Context, event Event) error {
+	if _, ok := event.(TrackArtworkBatchFinished); ok {
+		a.trackArtworkRunning = false
+		clear(a.trackArtworkPending)
+	}
+	if artwork, ok := event.(TrackArtworkLoaded); ok {
+		delete(a.trackArtworkPending, artwork.TrackID)
+		if !a.wantsTrackArtwork(artwork.TrackID) {
+			return nil
+		}
+		if a.trackArtworkLoaded == nil {
+			a.trackArtworkLoaded = make(map[music.TrackID]bool)
+		}
+		a.trackArtworkLoaded[artwork.TrackID] = true
+	}
 	if volume, ok := event.(SystemVolumeChanged); ok {
 		if a.systemVolume != nil {
 			if err := a.systemVolume(ctx, volume.Delta); err != nil && ctx.Err() == nil {
@@ -379,9 +397,9 @@ func (a *App) execute(ctx context.Context, command command) error {
 		return a.reloadThemes(ctx, true)
 	case refreshLibrary:
 		a.logger.Debug("refreshing library", "component", "library", "operation", "refresh")
-		a.refreshWorker.Add(1)
+		a.backgroundWorkers.Add(1)
 		go func() {
-			defer a.refreshWorker.Done()
+			defer a.backgroundWorkers.Done()
 			tracks, err := a.library.Refresh(ctx)
 			if ctx.Err() != nil {
 				return
@@ -391,7 +409,7 @@ func (a *App) execute(ctx context.Context, command command) error {
 				result = LibraryLoadFailed{Err: fmt.Errorf("update library: %w", err)}
 			}
 			select {
-			case a.refreshResults <- result:
+			case a.workerResults <- result:
 			case <-ctx.Done():
 			}
 		}()
@@ -399,10 +417,7 @@ func (a *App) execute(ctx context.Context, command command) error {
 	return nil
 }
 
-// restoreLastTrack runs once, after loading settings and the saved library.
-// The adapter confirms the decoder's actual duration and position without
-// starting playback. A stale index or unreadable track is recoverable.
-// Load at most once per track while a cover theme is active; UI never reads files.
+// Load the current cover once when the active Now Playing theme uses artwork.
 func (a *App) updateArtwork(ctx context.Context) {
 	t := a.state.SelectedTheme()
 	if t == nil {
@@ -423,6 +438,117 @@ func (a *App) updateArtwork(ctx context.Context) {
 	a.artworkLoaded = true
 }
 
+// requestTrackArtwork loads a bounded window asynchronously so list rendering
+// never performs filesystem or metadata I/O.
+func (a *App) requestTrackArtwork(ctx context.Context) {
+	if a.state.Screen != ScreenTracks || a.loadArtwork == nil || a.workerResults == nil {
+		return
+	}
+	tracks := a.state.Library.Tracks
+	if len(tracks) == 0 {
+		return
+	}
+	selected := clamp(a.state.Navigation.TrackIndex, 0, len(tracks)-1)
+	start := max(0, selected-11)
+	end := min(len(tracks), start+14)
+	wanted := make(map[music.TrackID]bool, end-start)
+	for _, track := range tracks[start:end] {
+		wanted[track.ID] = true
+	}
+	if a.state.Player.HasTrack {
+		for _, track := range tracks {
+			if track.ID == a.state.Player.Track.ID {
+				wanted[track.ID] = true
+				break
+			}
+		}
+	}
+
+	artwork := make(map[music.TrackID]image.Image, len(wanted))
+	for id, art := range a.state.Library.Artwork {
+		if wanted[id] {
+			artwork[id] = art
+		}
+	}
+	a.state.Library.Artwork = artwork
+	for id := range a.trackArtworkLoaded {
+		if !wanted[id] {
+			delete(a.trackArtworkLoaded, id)
+		}
+	}
+	if a.trackArtworkRunning {
+		return
+	}
+
+	var pending []music.Track
+	for _, track := range tracks[start:end] {
+		if a.trackArtworkLoaded[track.ID] || a.trackArtworkPending[track.ID] {
+			continue
+		}
+		pending = append(pending, track)
+	}
+	if a.state.Player.HasTrack && wanted[a.state.Player.Track.ID] &&
+		!a.trackArtworkLoaded[a.state.Player.Track.ID] && !a.trackArtworkPending[a.state.Player.Track.ID] {
+		for _, track := range tracks {
+			if track.ID == a.state.Player.Track.ID {
+				pending = append(pending, track)
+				break
+			}
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	if a.trackArtworkPending == nil {
+		a.trackArtworkPending = make(map[music.TrackID]bool)
+	}
+	for _, track := range pending {
+		a.trackArtworkPending[track.ID] = true
+	}
+	a.trackArtworkRunning = true
+	a.backgroundWorkers.Add(1)
+	go func() {
+		defer a.backgroundWorkers.Done()
+		for _, track := range pending {
+			if ctx.Err() != nil {
+				return
+			}
+			event := TrackArtworkLoaded{TrackID: track.ID, Artwork: a.loadArtwork(ctx, track)}
+			select {
+			case a.workerResults <- event:
+			case <-ctx.Done():
+				return
+			}
+		}
+		select {
+		case a.workerResults <- TrackArtworkBatchFinished{}:
+		case <-ctx.Done():
+		}
+	}()
+}
+
+func (a *App) wantsTrackArtwork(id music.TrackID) bool {
+	if a.state.Screen != ScreenTracks || id == "" {
+		return false
+	}
+	tracks := a.state.Library.Tracks
+	if len(tracks) == 0 {
+		return false
+	}
+	if a.state.Player.HasTrack && a.state.Player.Track.ID == id {
+		return true
+	}
+	selected := clamp(a.state.Navigation.TrackIndex, 0, len(tracks)-1)
+	start := max(0, selected-11)
+	end := min(len(tracks), start+14)
+	for _, track := range tracks[start:end] {
+		if track.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) reloadThemes(ctx context.Context, cycle bool) error {
 	if a.loadThemes == nil {
 		return nil
@@ -435,6 +561,9 @@ func (a *App) reloadThemes(ctx context.Context, cycle bool) error {
 	return a.update(ctx, ThemesLoaded{Entries: entries, Cycle: cycle})
 }
 
+// restoreLastTrack runs once, after loading settings and the saved library.
+// The adapter confirms the decoder's actual duration and position without
+// starting playback. A stale index or unreadable track is recoverable.
 func (a *App) restoreLastTrack(ctx context.Context) error {
 	settings := a.state.Settings
 	if settings.LastTrackID == "" {

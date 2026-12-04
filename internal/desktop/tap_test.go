@@ -2,10 +2,12 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"testing"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
+	"github.com/OpeniPod/OpeniPod/internal/music"
 	"golang.org/x/mobile/event/lifecycle"
 	"golang.org/x/mobile/event/mouse"
 )
@@ -122,6 +124,26 @@ func TestFocusLossCancelsPendingTap(t *testing.T) {
 	case got := <-events:
 		t.Fatalf("unexpected event after focus loss: %#v", got)
 	default:
+	}
+}
+
+func TestTrackListSwipeScrollsRows(t *testing.T) {
+	window, _ := newTestWindow(t)
+	tracks := make([]music.Track, 20)
+	for i := range tracks {
+		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i))}
+	}
+	state := app.AppState{Screen: app.ScreenTracks, Library: app.LibraryState{Tracks: tracks}}
+	if err := window.Render(state); err != nil {
+		t.Fatal(err)
+	}
+	start := image.Pt(50, 121)
+	end := image.Pt(50, 50)
+	window.pointerEvent(logicalMouseEvent(start, mouse.DirPress))
+	window.pointerEvent(logicalMouseEvent(end, mouse.DirNone))
+	press := *window.press
+	if got := window.pointerEvent(logicalMouseEvent(end, mouse.DirRelease)); got != (app.Scroll{Delta: 2}) {
+		t.Fatalf("upward track-list swipe = %#v, want two rows down; press=%+v rows=%+v", got, press, window.controls)
 	}
 }
 
