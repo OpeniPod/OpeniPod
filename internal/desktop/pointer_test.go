@@ -195,12 +195,9 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	waitFor("loaded library", func(s app.AppState) bool { return len(s.Library.Tracks) == len(tracks) })
 	click(app.ItemActivated{Screen: app.ScreenHome, Index: 0})
 	waitFor("track list", func(s app.AppState) bool { return s.Screen == app.ScreenTracks })
-	click(app.Scroll{Delta: 4})
-	waitFor("second screen of tracks", func(s app.AppState) bool { return s.Navigation.TrackIndex == 4 })
-	// The last track on the second page must be reachable in one page turn.
-	click(app.ItemActivated{Screen: app.ScreenTracks, Index: 7, TrackID: tracks[7].ID})
+	click(app.ItemActivated{Screen: app.ScreenTracks, Index: 5, TrackID: tracks[5].ID})
 	waitFor("play clicked track", func(s app.AppState) bool {
-		return s.Screen == app.ScreenNowPlaying && s.Player.Status == app.StatusPlaying && s.Player.Track.ID == tracks[7].ID
+		return s.Screen == app.ScreenNowPlaying && s.Player.Status == app.StatusPlaying && s.Player.Track.ID == tracks[5].ID
 	})
 	seekEdge := func(end bool) {
 		t.Helper()
@@ -245,16 +242,12 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	waitFor("resume", func(s app.AppState) bool { return s.Player.Status == app.StatusPlaying })
 	click(app.NextPressed{})
 	waitFor("next", func(s app.AppState) bool {
-		return s.Player.Track.ID == tracks[8].ID && s.Player.Status == app.StatusPlaying
+		return s.Player.Track.ID == tracks[6].ID && s.Player.Status == app.StatusPlaying
 	})
 	click(app.PreviousPressed{})
 	waitFor("previous", func(s app.AppState) bool {
-		return s.Player.Track.ID == tracks[7].ID && s.Player.Status == app.StatusPlaying
+		return s.Player.Track.ID == tracks[5].ID && s.Player.Status == app.StatusPlaying
 	})
-	click(app.VolumeChanged{Delta: 10})
-	waitFor("volume up", func(s app.AppState) bool { return s.Settings.Volume == 60 })
-	click(app.VolumeChanged{Delta: -10})
-	waitFor("volume down", func(s app.AppState) bool { return s.Settings.Volume == 50 })
 	click(app.BackPressed{})
 	waitFor("return to menu", func(s app.AppState) bool { return s.Screen == app.ScreenHome })
 	// Keyboard navigation, selection, pause, volume and Back still work after
@@ -276,7 +269,7 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	waitFor("Repeat One", func(s app.AppState) bool { return s.Settings.Repeat == app.RepeatOne })
 	click(app.ItemActivated{Screen: app.ScreenSettings, Index: app.SettingsShuffle})
 	waitFor("Shuffle On", func(s app.AppState) bool { return s.Settings.Shuffle })
-	if state.Player.Status != app.StatusPaused || state.Player.Track.ID != tracks[7].ID {
+	if state.Player.Status != app.StatusPaused || state.Player.Track.ID != tracks[5].ID {
 		t.Fatalf("settings interrupted paused playback: %+v", state.Player)
 	}
 	native.Send(lifecycle.Event{To: lifecycle.StageDead})
@@ -285,7 +278,7 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fakePlayer.Track.ID != tracks[7].ID || fakePlayer.Playing || fakePlayer.Volume != 60 {
+	if fakePlayer.Track.ID != tracks[5].ID || fakePlayer.Playing || fakePlayer.Volume != 60 {
 		t.Fatalf("player did not receive controls: track=%s playing=%t volume=%d", fakePlayer.Track.ID, fakePlayer.Playing, fakePlayer.Volume)
 	}
 	saved, err := settings.LoadSettings(context.Background())

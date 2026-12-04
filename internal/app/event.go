@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image"
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
@@ -10,7 +11,10 @@ import (
 // Event is closed to this package so adapters can send only known application events.
 type Event interface{ isEvent() }
 
-type Scroll struct{ Delta int }
+type Scroll struct {
+	Delta       int
+	VisibleRows int
+}
 
 // ItemActivated selects and activates an absolute row index. Screen lets the
 // reducer ignore clicks queued from a screen that is no longer open. TrackID
@@ -22,6 +26,7 @@ type ItemActivated struct {
 }
 type SelectPressed struct{}
 type BackPressed struct{}
+type OpenNowPlaying struct{}
 type PlayPausePressed struct{}
 type NextPressed struct{}
 type PreviousPressed struct{}
@@ -66,6 +71,11 @@ type AudioOutputRestored struct{}
 
 type LibraryLoaded struct{ Tracks []music.Track }
 type LibraryLoadFailed struct{ Err error }
+type TrackArtworkLoaded struct {
+	TrackID music.TrackID
+	Artwork image.Image
+}
+type TrackArtworkBatchFinished struct{}
 type ThemesLoaded struct {
 	Entries []theme.Entry
 	Cycle   bool
@@ -73,30 +83,33 @@ type ThemesLoaded struct {
 
 type SettingsLoaded struct{ Settings SettingsState }
 
-func (Scroll) isEvent()                  {}
-func (ItemActivated) isEvent()           {}
-func (SelectPressed) isEvent()           {}
-func (BackPressed) isEvent()             {}
-func (PlayPausePressed) isEvent()        {}
-func (NextPressed) isEvent()             {}
-func (PreviousPressed) isEvent()         {}
-func (SeekTo) isEvent()                  {}
-func (SeekBy) isEvent()                  {}
-func (VolumeChanged) isEvent()           {}
-func (RepeatChanged) isEvent()           {}
-func (ShuffleChanged) isEvent()          {}
-func (QuitRequested) isEvent()           {}
-func (PlaybackStarted) isEvent()         {}
-func (PlaybackPaused) isEvent()          {}
-func (PlaybackResumed) isEvent()         {}
-func (PlaybackPositionChanged) isEvent() {}
-func (PlaybackRestored) isEvent()        {}
-func (PlaybackRestoreFailed) isEvent()   {}
-func (TrackFinished) isEvent()           {}
-func (PlaybackError) isEvent()           {}
-func (AudioOutputLost) isEvent()         {}
-func (AudioOutputRestored) isEvent()     {}
-func (LibraryLoaded) isEvent()           {}
-func (LibraryLoadFailed) isEvent()       {}
-func (ThemesLoaded) isEvent()            {}
-func (SettingsLoaded) isEvent()          {}
+func (Scroll) isEvent()                    {}
+func (ItemActivated) isEvent()             {}
+func (SelectPressed) isEvent()             {}
+func (BackPressed) isEvent()               {}
+func (OpenNowPlaying) isEvent()            {}
+func (PlayPausePressed) isEvent()          {}
+func (NextPressed) isEvent()               {}
+func (PreviousPressed) isEvent()           {}
+func (SeekTo) isEvent()                    {}
+func (SeekBy) isEvent()                    {}
+func (VolumeChanged) isEvent()             {}
+func (RepeatChanged) isEvent()             {}
+func (ShuffleChanged) isEvent()            {}
+func (QuitRequested) isEvent()             {}
+func (PlaybackStarted) isEvent()           {}
+func (PlaybackPaused) isEvent()            {}
+func (PlaybackResumed) isEvent()           {}
+func (PlaybackPositionChanged) isEvent()   {}
+func (PlaybackRestored) isEvent()          {}
+func (PlaybackRestoreFailed) isEvent()     {}
+func (TrackFinished) isEvent()             {}
+func (PlaybackError) isEvent()             {}
+func (AudioOutputLost) isEvent()           {}
+func (AudioOutputRestored) isEvent()       {}
+func (LibraryLoaded) isEvent()             {}
+func (LibraryLoadFailed) isEvent()         {}
+func (TrackArtworkLoaded) isEvent()        {}
+func (TrackArtworkBatchFinished) isEvent() {}
+func (ThemesLoaded) isEvent()              {}
+func (SettingsLoaded) isEvent()            {}

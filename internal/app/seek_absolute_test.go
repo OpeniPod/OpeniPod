@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"testing"
 	"time"
@@ -51,36 +52,78 @@ func TestAbsoluteSeekRejectsStaleAndInvalid(t *testing.T) {
 		}
 	}
 }
-func TestDefaultCoverArtworkLoading(t *testing.T) {
+func TestCurrentArtworkLoadsForMiniPlayerAcrossThemes(t *testing.T) {
 	cover := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	calls := 0
-	a := &App{state: AppState{ThemesEnabled: true, Player: PlayerState{HasTrack: true, Track: music.Track{ID: "one"}}}, loadArtwork: func(context.Context, music.Track) image.Image { calls++; return cover }}
+	a := &App{state: AppState{
+		Player: PlayerState{HasTrack: true, Track: music.Track{ID: "one"}},
+	}, loadArtwork: func(context.Context, music.Track) image.Image { calls++; return cover }}
+	a.updateArtwork(context.Background())
+	a.updateArtwork(context.Background())
+	if calls != 0 || a.state.Artwork != nil {
+		t.Fatal("vinyl theme loaded a Now Playing cover synchronously")
+	}
+	coverTheme := theme.Default()
+	coverTheme.NowPlaying.Artwork = "cover"
+	a.state.ThemesEnabled = true
+	a.state.Themes = []theme.Entry{{ID: "cover", Theme: coverTheme}}
+	a.state.Settings.ThemeID = "cover"
 	a.updateArtwork(context.Background())
 	a.updateArtwork(context.Background())
 	if calls != 1 || a.state.Artwork != cover {
-		t.Fatalf("default artwork calls=%d image=%v", calls, a.state.Artwork)
+		t.Fatalf("cover-theme artwork calls=%d image=%v", calls, a.state.Artwork)
 	}
 	a.state.Player.Track.ID = "two"
 	a.updateArtwork(context.Background())
 	if calls != 2 {
 		t.Fatalf("new track calls=%d", calls)
 	}
-	vinyl := theme.Default()
-	vinyl.NowPlaying.Artwork = "vinyl"
-	a.state.Themes = []theme.Entry{{ID: "vinyl", Theme: vinyl}}
-	a.state.Settings.ThemeID = "vinyl"
-	a.updateArtwork(context.Background())
-	if a.state.Artwork != nil || calls != 2 {
-		t.Fatal("vinyl loaded cover")
+}
+
+func TestTrackArtworkLoadsAsynchronouslyForBoundedWindow(t *testing.T) {
+	const trackCount = 20
+	tracks := make([]music.Track, trackCount)
+	for i := range tracks {
+		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i))}
 	}
-	a.state.Settings.ThemeID = ""
-	a.updateArtwork(context.Background())
-	if a.state.Artwork != cover || calls != 3 {
-		t.Fatal("return to default did not reload cover")
+	cover := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	a := &App{
+		state:         AppState{Screen: ScreenTracks, Library: LibraryState{Tracks: tracks}},
+		workerResults: make(chan Event, 16),
+		loadArtwork: func(context.Context, music.Track) image.Image {
+			return cover
+		},
 	}
-	a.state.ThemesEnabled = false
-	a.updateArtwork(context.Background())
-	if a.state.Artwork != cover || calls != 3 {
-		t.Fatal("default cover lost when catalog disabled")
+	a.requestTrackArtwork(context.Background())
+	for i := 0; i < 14; i++ {
+		select {
+		case event := <-a.workerResults:
+			if err := a.update(context.Background(), event); err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for track artwork")
+		}
+	}
+	select {
+	case event := <-a.workerResults:
+		if _, ok := event.(TrackArtworkBatchFinished); !ok {
+			t.Fatalf("batch completion event = %T, want TrackArtworkBatchFinished", event)
+		}
+		if err := a.update(context.Background(), event); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for artwork batch completion")
+	}
+	a.backgroundWorkers.Wait()
+	if a.trackArtworkRunning || len(a.trackArtworkPending) != 0 {
+		t.Fatal("artwork worker remained pending after completion")
+	}
+	if len(a.state.Library.Artwork) != 14 {
+		t.Fatalf("cached %d thumbnails, want the bounded 14-track window", len(a.state.Library.Artwork))
+	}
+	if a.state.Library.Artwork["track-13"] != cover || a.state.Library.Artwork["track-14"] != nil {
+		t.Fatal("artwork cache does not match the requested window")
 	}
 }

@@ -17,13 +17,13 @@ func TestDefaultMatchesPlayerAndRoundTrips(t *testing.T) {
 	}
 	if theme.Version != 1 || theme.Name != "Default" || theme.BodySize != 13 ||
 		theme.SmallSize != 10 || theme.TitleSize != 19 || theme.Margin != 16 ||
-		theme.TrackRowHeight != 33 || theme.TrackGap != 2 || theme.NowPlaying.Artwork != "cover" || theme.NowPlaying.ArtworkSize != 184 {
+		theme.TrackRowHeight != 33 || theme.TrackGap != 2 || theme.NowPlaying.Artwork != "vinyl" || theme.NowPlaying.ArtworkSize != 208 {
 		t.Fatalf("default differs from built-in player: %+v", theme)
 	}
 	wantColors := Colors{
-		Background: "#12112B", Panel: "#202039", Selected: "#31304B",
-		Text: "#F3F3F5", Muted: "#A0A0B1", Accent: "#F4F900",
-		Error: "#FF8484", ErrorPanel: "#3B232D", Progress: "#45445B", Paused: "#FFC957",
+		Background: "#100F0F", Panel: "#24211F", Selected: "#342B28",
+		Text: "#EFE8DF", Muted: "#9E938A", Accent: "#B26C58",
+		Error: "#FF8484", ErrorPanel: "#3B232D", Progress: "#514A46", Paused: "#D5AA70",
 	}
 	if theme.Colors != wantColors {
 		t.Fatalf("default colors = %+v, want %+v", theme.Colors, wantColors)

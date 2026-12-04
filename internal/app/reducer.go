@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image"
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
@@ -41,7 +42,28 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		case ScreenHome:
 			state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex+e.Delta, 0, state.HomeItemCount()-1)
 		case ScreenTracks:
-			state.Navigation.TrackIndex = clamp(state.Navigation.TrackIndex+e.Delta, 0, max(0, len(state.Library.Tracks)-1))
+			trackCount := len(state.Library.Tracks)
+			selected := clamp(state.Navigation.TrackIndex, 0, max(0, trackCount-1))
+			if e.VisibleRows > 0 {
+				maxOffset := max(0, trackCount-e.VisibleRows)
+				offset := clamp(state.Navigation.TrackScrollOffset, 0, maxOffset)
+				if selected < offset {
+					offset = selected
+				} else if selected >= offset+e.VisibleRows {
+					offset = selected - e.VisibleRows + 1
+				}
+
+				selected = clamp(selected+e.Delta, 0, max(0, trackCount-1))
+				if selected < offset {
+					offset = selected
+				} else if selected >= offset+e.VisibleRows {
+					offset = selected - e.VisibleRows + 1
+				}
+				state.Navigation.TrackScrollOffset = clamp(offset, 0, maxOffset)
+			} else {
+				selected = clamp(selected+e.Delta, 0, max(0, trackCount-1))
+			}
+			state.Navigation.TrackIndex = selected
 		case ScreenSettings:
 			state.Navigation.SettingsIndex = clamp(state.Navigation.SettingsIndex+e.Delta, 0, state.SettingsItemCount()-1)
 		}
@@ -76,6 +98,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			break
 		}
 		return Reduce(state, SelectPressed{})
+	case OpenNowPlaying:
+		if state.Player.HasTrack {
+			state.Screen = ScreenNowPlaying
+		}
 	case SelectPressed:
 		switch state.Screen {
 		case ScreenHome:
@@ -145,7 +171,12 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				if state.Settings.Shuffle {
 					state = rebuildOrder(state, state.Player.Track.ID, "")
 				}
-				return startTrack(state, state.Player.Track)
+				screen := state.Screen
+				state, commands := startTrack(state, state.Player.Track)
+				if screen == ScreenTracks {
+					state.Screen = screen
+				}
+				return state, commands
 			}
 		}
 	case NextPressed:
@@ -235,6 +266,16 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			}
 		}
 		state = rebuildOrder(state, currentTrackID(state), "")
+	case TrackArtworkLoaded:
+		if trackIndex(state.Library.Tracks, e.TrackID) < 0 {
+			break
+		}
+		artwork := make(map[music.TrackID]image.Image, len(state.Library.Artwork)+1)
+		for id, art := range state.Library.Artwork {
+			artwork[id] = art
+		}
+		artwork[e.TrackID] = e.Artwork
+		state.Library.Artwork = artwork
 	case LibraryLoadFailed:
 		state.Library.Refreshing = false
 		state.Error = e.Err.Error()
@@ -331,8 +372,13 @@ func startTrack(state AppState, track music.Track) (AppState, []command) {
 }
 
 func stepTrack(state AppState, delta int) (AppState, []command) {
+	screen := state.Screen
 	if state.Settings.Shuffle {
-		return stepShuffledTrack(state, delta)
+		state, commands := stepShuffledTrack(state, delta)
+		if screen == ScreenTracks {
+			state.Screen = screen
+		}
+		return state, commands
 	}
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
@@ -353,7 +399,11 @@ func stepTrack(state AppState, delta int) (AppState, []command) {
 		index = (index + delta + len(tracks)) % len(tracks)
 	}
 	state.Navigation.TrackIndex = index
-	return startTrack(state, tracks[index])
+	state, commands := startTrack(state, tracks[index])
+	if screen == ScreenTracks {
+		state.Screen = screen
+	}
+	return state, commands
 }
 
 func clamp(value, low, high int) int {

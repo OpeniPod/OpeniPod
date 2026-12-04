@@ -74,23 +74,23 @@ type Theme struct {
 	NowPlaying     NowPlaying `json:"now_playing"`
 }
 
-// Default provides the built-in cover-first player design.
+// Default provides the built-in vinyl-first player design.
 // Every call returns fresh slices that callers can modify independently.
 func Default() Theme {
 	return Theme{
 		Version: Version,
 		Name:    "Default",
 		Colors: Colors{
-			Background: "#12112B",
-			Panel:      "#202039",
-			Selected:   "#31304B",
-			Text:       "#F3F3F5",
-			Muted:      "#A0A0B1",
-			Accent:     "#F4F900",
+			Background: "#100F0F",
+			Panel:      "#24211F",
+			Selected:   "#342B28",
+			Text:       "#EFE8DF",
+			Muted:      "#9E938A",
+			Accent:     "#B26C58",
 			Error:      "#FF8484",
 			ErrorPanel: "#3B232D",
-			Progress:   "#45445B",
-			Paused:     "#FFC957",
+			Progress:   "#514A46",
+			Paused:     "#D5AA70",
 		},
 		BodySize:       13,
 		SmallSize:      10,
@@ -100,15 +100,15 @@ func Default() Theme {
 		TrackGap:       2,
 		NowPlaying: NowPlaying{
 			Order:          []string{"artwork", "metadata", "progress", "transport", "status", "seek"},
-			Artwork:        "cover",
-			ArtworkSize:    184,
+			Artwork:        "vinyl",
+			ArtworkSize:    208,
 			MetadataHeight: 44, TransportHeight: 40, SeekHeight: 24, ProgressHeight: 6, BlockGap: 6,
 			ArtworkAlign: "center",
 			ShowArtist:   true,
 			ShowModes:    true,
 			ShowNeedle:   true,
 			Animate:      true,
-			VinylColor:   "#31304B",
+			VinylColor:   "#1D1C1A",
 			VinylPalette: []string{},
 		},
 	}

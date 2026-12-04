@@ -79,6 +79,14 @@ recoverable error events and reports fatal failures once at the Run boundary,
 with component and operation context. Main preserves the failing exit status
 without logging the same error again.
 
+The Tracks screen keeps a bounded window of decoded thumbnails in
+`LibraryState`. App loads missing artwork on a cancellable worker and publishes
+`TrackArtworkLoaded` events; rendering and pointer handling perform no file I/O.
+Its bottom mini-player remains fixed while the list scrolls, and activating its
+metadata opens Now Playing without changing the current track. Keyboard
+navigation keeps the selected row moving within the visible list until it
+reaches an edge, then scrolls the rows inside the fixed list area.
+
 `internal/logging` configures JSON file output or priority-prefixed journal
 streams. `cmd/player` passes its `slog.Logger` through `app.WithLogger`; App
 does not know about Linux journal configuration or files. Logging performs no

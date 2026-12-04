@@ -43,8 +43,11 @@ type Window struct {
 }
 
 type pointerPress struct {
-	control ui.Control
-	point   image.Point
+	control          ui.Control
+	point            image.Point
+	dragged          bool
+	lastSeekFraction int
+	hasSeeked        bool
 }
 
 const (
@@ -168,6 +171,7 @@ func (w *Window) Run(ctx context.Context, events chan<- app.Event) error {
 		case error:
 			return fmt.Errorf("window: %w", e)
 		}
+		input = w.addTrackViewportRows(input)
 		if input != nil {
 			select {
 			case <-ctx.Done():
@@ -182,8 +186,26 @@ func (w *Window) Run(ctx context.Context, events chan<- app.Event) error {
 	return nil
 }
 
-// pointerEvent activates a control after a matching, non-dragging click. The
-// mutex keeps the hit regions and window size in the same frame.
+func (w *Window) addTrackViewportRows(input app.Event) app.Event {
+	scroll, ok := input.(app.Scroll)
+	if !ok {
+		return input
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.haveState || w.lastState.Screen != app.ScreenTracks {
+		return input
+	}
+	for _, control := range w.controls {
+		if row, ok := control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks {
+			scroll.VisibleRows++
+		}
+	}
+	return scroll
+}
+
+// pointerEvent tracks timeline drags and activates controls after clicks. The
+// mutex keeps hit regions and window size in the same frame.
 func (w *Window) pointerEvent(event mouse.Event) app.Event {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -209,6 +231,26 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 				delta := point.Sub(w.press.point)
 				if abs(delta.Y) > max(abs(delta.X), dragTolerance) {
 					w.press = nil
+					return nil
+				}
+				control, ok := controlAt(w.controls, w.press.point)
+				if !ok || control != w.press.control || control.Bounds.Dx() < 2 {
+					w.press = nil
+					return nil
+				}
+				marker := w.press.control.Event.(app.SeekTo)
+				marker.Fraction = seekFraction(control.Bounds, point.X)
+				if !w.press.hasSeeked || marker.Fraction != w.press.lastSeekFraction {
+					w.press.lastSeekFraction = marker.Fraction
+					w.press.hasSeeked = true
+					return marker
+				}
+			case app.ItemActivated:
+				if event, ok := w.press.control.Event.(app.ItemActivated); ok && event.Screen == app.ScreenTracks &&
+					abs(point.Y-w.press.point.Y) > abs(point.X-w.press.point.X) {
+					w.press.dragged = true
+				} else {
+					w.press = nil
 				}
 			default:
 				w.press = nil
@@ -224,16 +266,46 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		if !ok {
 			return nil
 		}
+		if row, ok := press.control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks &&
+			(press.dragged || dragged(press.point, point)) {
+			deltaY := press.point.Y - point.Y
+			deltaX := press.point.X - point.X
+			if abs(deltaY) <= abs(deltaX) || abs(deltaY) < dragTolerance {
+				return nil
+			}
+			step := 0
+			for _, control := range w.controls {
+				other, ok := control.Event.(app.ItemActivated)
+				if !ok || other.Screen != app.ScreenTracks || other.Index == row.Index {
+					continue
+				}
+				if difference := abs(control.Bounds.Min.Y - press.control.Bounds.Min.Y); difference > 0 &&
+					(step == 0 || difference < step) {
+					step = difference
+				}
+			}
+			if step == 0 {
+				step = press.control.Bounds.Dy()
+			}
+			delta := max(1, (abs(deltaY)+step/2)/max(1, step))
+			if deltaY < 0 {
+				delta = -delta
+			}
+			return app.Scroll{Delta: delta}
+		}
 		if marker, seek := press.control.Event.(app.SeekTo); seek {
 			delta := point.Sub(press.point)
 			if abs(delta.Y) > max(abs(delta.X), dragTolerance) {
 				return nil
 			}
-			control, ok := controlAt(w.controls, point)
+			control, ok := controlAt(w.controls, press.point)
 			if !ok || control != press.control || control.Bounds.Dx() < 2 {
 				return nil
 			}
-			marker.Fraction = app.SeekFractionMax * (point.X - control.Bounds.Min.X) / (control.Bounds.Dx() - 1)
+			marker.Fraction = seekFraction(control.Bounds, point.X)
+			if press.hasSeeked && marker.Fraction == press.lastSeekFraction {
+				return nil
+			}
 			return marker
 		}
 		if dragged(press.point, point) {
@@ -275,6 +347,11 @@ func controlAt(controls []ui.Control, point image.Point) (ui.Control, bool) {
 		}
 	}
 	return ui.Control{}, false
+}
+
+func seekFraction(bounds image.Rectangle, x int) int {
+	x = min(max(x, bounds.Min.X), bounds.Max.X-1)
+	return app.SeekFractionMax * (x - bounds.Min.X) / (bounds.Dx() - 1)
 }
 
 func abs(value int) int {
