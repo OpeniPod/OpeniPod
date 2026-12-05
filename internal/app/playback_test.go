@@ -61,7 +61,7 @@ func TestSettingsSelectionAndDefaults(t *testing.T) {
 		}
 	}
 	state, _ = Reduce(state, Scroll{Delta: 100})
-	if state.Navigation.SettingsIndex != SettingsShuffle {
+	if state.Navigation.SettingsIndex != SettingsSleepTimer {
 		t.Fatalf("settings upper bound = %d", state.Navigation.SettingsIndex)
 	}
 	state, _ = Reduce(state, Scroll{Delta: -100})

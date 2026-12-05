@@ -235,10 +235,7 @@ func (d *Display) renderModernControls(img *image.RGBA, s app.AppState, l screen
 	// Header back is always available without consuming the cover's height.
 	d.roundedRect(img, l.back, 9, colorPanel)
 	d.drawText(img, d.smallFace, "BACK", l.back.Min.X+6, l.back.Min.Y+18, colorText)
-	label, tint := "NOW PLAYING", colorMuted
-	if s.Library.Refreshing {
-		label, tint = "UPDATING...", colorAccent
-	}
+	label, tint := nowPlayingHeaderLabel(s, d.smallFace, contentRight-l.back.Max.X-8)
 	d.drawText(img, d.smallFace, label, contentRight-measure(d.smallFace, label), l.headerTextY, tint)
 
 	if !l.previous.Empty() {
@@ -272,6 +269,23 @@ func (d *Display) renderModernControls(img *image.RGBA, s app.AppState, l screen
 	d.roundedRect(img, image.Rect(bar.Min.X, bar.Min.Y, bar.Min.X+bar.Dx()*percentage/100, bar.Max.Y), 2, colorAccent)
 	label = fmt.Sprintf("%d%%", percentage)
 	d.drawText(img, d.smallFace, label, bar.Max.X+7, l.volumeValue, colorMuted)
+}
+
+func nowPlayingHeaderLabel(s app.AppState, face font.Face, available int) (string, color.Color) {
+	label, tint := "NOW PLAYING", colorMuted
+	if s.Library.Refreshing {
+		label, tint = "UPDATING...", colorAccent
+	}
+	if s.SleepTimer.Duration > 0 {
+		timerLabel := "Sleep " + s.SleepTimer.Countdown()
+		combined := label + "  " + timerLabel
+		if measure(face, combined) <= available {
+			label = combined
+		} else {
+			label = timerLabel
+		}
+	}
+	return label, tint
 }
 
 // The glyphs are rasterized from shapes, so playback symbols remain legible

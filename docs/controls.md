@@ -58,6 +58,21 @@ Repeat One applies to automatic completion, not manual Next/Previous. Manual
 navigation wraps in the current library/shuffled order. See
 [repeat and shuffle](repeat-shuffle.md) for the full behavior.
 
+## Sleep timer
+
+Activate **Sleep timer** in Settings with Enter or a tap to cycle
+**Off → 15 min → 30 min → 60 min → Off**. Selecting an interval starts it
+immediately, replacing any previous deadline. Off cancels the countdown.
+Settings displays the chosen interval and remaining `MM:SS`; Now Playing shows
+`Sleep MM:SS` while active. Use the Settings page controls on a small window
+to reach rows outside the visible page, or navigate with `j`/`k`.
+
+The countdown continues during pause and track changes. At expiry the current
+track pauses, keeping its position, and the timer switches Off. If playback is
+already stopped or paused, it stays that way. Repeat and Shuffle do not override
+the sleep pause; Play or a new track selection resumes normal playback.
+The application stays open. The timer is not saved and is Off on the next launch.
+
 ## Themes
 
 Activate the Themes row in Settings to reload the JSON catalog and cycle

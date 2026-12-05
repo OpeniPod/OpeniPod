@@ -154,6 +154,17 @@ automatic playback stops at the end; manual navigation still wraps. Modes are
 restored after restart and default to Off in older files. See the
 [shuffle research and behavior](docs/repeat-shuffle.md) for details and tests.
 
+**Sleep timer** in Settings cycles **Off → 15 min → 30 min → 60 min → Off**
+with Enter or a tap. Selecting a new interval restarts its countdown; Off
+cancels it. Settings shows the interval and time remaining, and Now Playing
+shows a compact countdown. At expiry, playback pauses at its current position
+and the app stays open. Repeat and Shuffle do not restart playback after expiry;
+press Play or choose a track to continue manually.
+
+The countdown continues while paused, while navigating, and across track
+changes. The timer belongs to the current session and starts Off after a
+restart; it does not change the stored volume or playback modes.
+
 Diagnostics default to a separate JSON file at
 `$XDG_STATE_HOME/openipod/player.log` (or
 `$HOME/.local/state/openipod/player.log`). Use `--log-level=debug` for more

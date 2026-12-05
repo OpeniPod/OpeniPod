@@ -58,6 +58,8 @@ type App struct {
 	ui                  Renderer
 	settingsTimer       *time.Timer
 	settingsSavePending bool
+	sleepClock          sleepClock
+	sleepWake           sleepWakeup
 	savedSettings       SettingsState
 	logger              *slog.Logger
 	systemVolume        func(context.Context, int) error
@@ -94,13 +96,14 @@ func WithThemeLoader(load func() ([]theme.Entry, error)) Option {
 
 func New(player Player, library Library, storage Storage, input Input, ui Renderer, options ...Option) *App {
 	a := &App{
-		state:   AppState{Screen: ScreenHome, Settings: DefaultSettings(), shuffleSeed: rand.Uint64()},
-		player:  player,
-		library: library,
-		storage: storage,
-		input:   input,
-		ui:      ui,
-		logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		state:      AppState{Screen: ScreenHome, Settings: DefaultSettings(), shuffleSeed: rand.Uint64()},
+		player:     player,
+		library:    library,
+		storage:    storage,
+		input:      input,
+		ui:         ui,
+		logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		sleepClock: realSleepClock{},
 	}
 	for _, option := range options {
 		option(a)
@@ -111,6 +114,7 @@ func New(player Player, library Library, storage Storage, input Input, ui Render
 // Run owns all state mutations. Input collection and explicit library refreshes
 // run in separate, cancellable workers.
 func (a *App) Run(ctx context.Context) (runErr error) {
+	defer a.stopSleepWake()
 	a.logger.Info("application started", "component", "app", "operation", "start")
 	stopReason := "input_eof"
 	defer func() {
@@ -249,6 +253,11 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		case <-runCtx.Done():
 			stopReason = "cancelled"
 			return nil
+		case <-a.sleepWakeChannel():
+			a.stopSleepWake()
+			if err := a.apply(runCtx, sleepTimerTick{}); err != nil {
+				return err
+			}
 		case event := <-a.refreshResults:
 			if runCtx.Err() != nil {
 				stopReason = "cancelled"
@@ -306,6 +315,10 @@ func (a *App) apply(ctx context.Context, event Event) error {
 
 // update applies an event and its commands without rendering intermediate states.
 func (a *App) update(ctx context.Context, event Event) error {
+	return a.updateSleep(ctx, event)
+}
+
+func (a *App) process(ctx context.Context, event Event) error {
 	if volume, ok := event.(SystemVolumeChanged); ok {
 		if a.systemVolume != nil {
 			if err := a.systemVolume(ctx, volume.Delta); err != nil && ctx.Err() == nil {
@@ -335,6 +348,8 @@ func (a *App) update(ctx context.Context, event Event) error {
 
 func (a *App) execute(ctx context.Context, command command) error {
 	switch c := command.(type) {
+	case setSleepTimer:
+		return a.update(ctx, SleepTimerChanged{Duration: c.duration})
 	case playTrack:
 		if err := a.player.Play(ctx, c.track); err != nil {
 			return failed("player", "play", err, "track_id", c.track.ID)
