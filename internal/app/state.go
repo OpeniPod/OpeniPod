@@ -69,6 +69,7 @@ const (
 	SettingsVolume
 	SettingsRepeat
 	SettingsShuffle
+	SettingsSleepTimer
 	SettingsThemes
 )
 
@@ -122,7 +123,7 @@ func (s AppState) SettingsItemCount() int {
 	if s.ThemesEnabled {
 		return SettingsThemes + 1
 	}
-	return SettingsShuffle + 1
+	return SettingsSleepTimer + 1
 }
 
 type AppState struct {
@@ -135,7 +136,10 @@ type AppState struct {
 	Player        PlayerState
 	Library       LibraryState
 	Settings      SettingsState
+	SleepTimer    SleepTimerState
 	Error         string
+	sleepExpired  bool
+	resumePending bool
 
 	// Session state, not persisted settings. PRNG inputs keep Reduce deterministic.
 	playbackOrder     []music.TrackID

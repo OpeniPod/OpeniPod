@@ -274,8 +274,26 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	waitFor("Repeat All", func(s app.AppState) bool { return s.Settings.Repeat == app.RepeatAll })
 	click(app.ItemActivated{Screen: app.ScreenSettings, Index: app.SettingsRepeat})
 	waitFor("Repeat One", func(s app.AppState) bool { return s.Settings.Repeat == app.RepeatOne })
+	// Settings pages preserve usable touch targets on the reference display.
+	previousSelection := state.Navigation.SettingsIndex
+	pageTurned := false
+	for _, control := range ui.ControlsForSize(state, responsiveCanvas(window.size)) {
+		if scroll, ok := control.Event.(app.Scroll); ok && scroll.Delta > 0 {
+			click(scroll)
+			waitFor("next Settings page", func(s app.AppState) bool { return s.Navigation.SettingsIndex != previousSelection })
+			pageTurned = true
+			break
+		}
+	}
+	if !pageTurned {
+		t.Fatal("Settings has no next page control")
+	}
 	click(app.ItemActivated{Screen: app.ScreenSettings, Index: app.SettingsShuffle})
 	waitFor("Shuffle On", func(s app.AppState) bool { return s.Settings.Shuffle })
+	for _, duration := range []time.Duration{15 * time.Minute, 30 * time.Minute, 60 * time.Minute, 0} {
+		click(app.ItemActivated{Screen: app.ScreenSettings, Index: app.SettingsSleepTimer})
+		waitFor("Sleep timer interval", func(s app.AppState) bool { return s.SleepTimer.Duration == duration })
+	}
 	if state.Player.Status != app.StatusPaused || state.Player.Track.ID != tracks[7].ID {
 		t.Fatalf("settings interrupted paused playback: %+v", state.Player)
 	}

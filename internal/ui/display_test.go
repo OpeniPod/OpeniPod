@@ -215,13 +215,15 @@ func TestSettingsSelectionFollowsSelectedItem(t *testing.T) {
 		{name: "volume", selected: app.SettingsVolume},
 		{name: "repeat", selected: app.SettingsRepeat},
 		{name: "shuffle", selected: app.SettingsShuffle},
+		{name: "sleep timer", selected: app.SettingsSleepTimer},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			img := display.Render(app.AppState{
+			state := app.AppState{
 				Screen:     app.ScreenSettings,
 				Navigation: app.NavigationState{SettingsIndex: test.selected},
-			})
-			for _, row := range layoutFor(app.AppState{}).settingsRows {
+			}
+			img := display.Render(state)
+			for _, row := range layoutFor(state).settingsRows {
 				want := parseThemeColor(theme.Default().Colors.Panel)
 				if row.Index == test.selected {
 					want = parseThemeColor(theme.Default().Colors.Accent)
@@ -258,8 +260,9 @@ func TestSettingsRendersEqualizerPreset(t *testing.T) {
 func TestSettingsControlsAndModeLabels(t *testing.T) {
 	display := newTestDisplay(t)
 	state := app.AppState{Screen: app.ScreenSettings, Settings: app.DefaultSettings()}
-	before := display.Render(state)
 	for _, index := range []int{app.SettingsVolume, app.SettingsRepeat, app.SettingsShuffle} {
+		state.Navigation.SettingsIndex = index
+		before := display.Render(state)
 		found := false
 		for _, control := range Controls(state) {
 			if event, ok := control.Event.(app.ItemActivated); ok && event.Index == index {
@@ -274,18 +277,19 @@ func TestSettingsControlsAndModeLabels(t *testing.T) {
 		if !found {
 			t.Fatalf("setting %d has no pointer control", index)
 		}
+		var region image.Rectangle
+		for _, row := range layoutFor(state).settingsRows {
+			if row.Index == index {
+				region = row.Bounds
+				break
+			}
+		}
+		if region.Empty() || imagesEqualInRect(before, display.Render(state), region) {
+			t.Fatalf("setting %d label did not change", index)
+		}
 	}
 	if state.Settings.Volume != 60 || state.Settings.Repeat != app.RepeatAll || !state.Settings.Shuffle {
 		t.Fatalf("pointer settings = %+v", state.Settings)
-	}
-	// Keep selection identical when comparing value pixels, not highlights.
-	state.Navigation.SettingsIndex = 0
-	after := display.Render(state)
-	for _, index := range []int{app.SettingsVolume, app.SettingsRepeat, app.SettingsShuffle} {
-		region := layoutFor(state).settingsRows[index].Bounds
-		if imagesEqualInRect(before, after, region) {
-			t.Fatalf("setting %d label did not change", index)
-		}
 	}
 }
 

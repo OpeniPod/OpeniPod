@@ -36,6 +36,16 @@ func (refreshLibrary) isCommand() {}
 // Reduce computes a state transition and its side effects without performing I/O.
 func Reduce(state AppState, event Event) (AppState, []command) {
 	switch e := event.(type) {
+	case sleepTimerSet:
+		if !validSleepDuration(e.duration) {
+			break
+		}
+		state.SleepTimer = SleepTimerState{}
+		if e.duration > 0 {
+			state.SleepTimer = SleepTimerState{Duration: e.duration, Remaining: e.duration, Deadline: e.now.Add(e.duration)}
+		}
+	case sleepTimerTick:
+		return tickSleepTimer(state, e.now)
 	case Scroll:
 		switch state.Screen {
 		case ScreenHome:
@@ -88,6 +98,8 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				state.Screen = ScreenSettings
 			case HomeContinueListening:
 				if state.CanContinueListening() {
+					state.sleepExpired = false
+					state.resumePending = true
 					state.Screen = ScreenNowPlaying
 					return state, []command{resumePlayback{}}
 				}
@@ -117,6 +129,8 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				return Reduce(state, RepeatChanged{Mode: nextRepeat(state.Settings.Repeat)})
 			case SettingsShuffle:
 				return Reduce(state, ShuffleChanged{Enabled: !state.Settings.Shuffle})
+			case SettingsSleepTimer:
+				return state, []command{setSleepTimer{nextSleepDuration(state.SleepTimer.Duration)}}
 			case SettingsThemes:
 				if state.ThemesEnabled {
 					return state, []command{cycleTheme{}}
@@ -124,6 +138,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			}
 		case ScreenTracks:
 			if len(state.Library.Tracks) > 0 {
+				state.sleepExpired = false
 				track := state.Library.Tracks[state.Navigation.TrackIndex]
 				if state.Settings.Shuffle {
 					state = rebuildOrder(state, track.ID, "")
@@ -135,10 +150,12 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		state.Screen = ScreenHome
 		state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex, 0, state.HomeItemCount()-1)
 	case PlayPausePressed:
+		state.sleepExpired = false
 		switch state.Player.Status {
 		case StatusPlaying:
 			return state, []command{pausePlayback{}}
 		case StatusPaused:
+			state.resumePending = true
 			return state, []command{resumePlayback{}}
 		case StatusStopped:
 			if state.Player.HasTrack {
@@ -149,8 +166,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			}
 		}
 	case NextPressed:
+		state.sleepExpired = false
 		return stepTrack(state, 1)
 	case PreviousPressed:
+		state.sleepExpired = false
 		return stepTrack(state, -1)
 	case SeekTo:
 		if state.Screen != ScreenNowPlaying ||
@@ -244,12 +263,16 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			break
 		}
 		state.Player.Track = e.Track
+		state.resumePending = false
 		state.Player.HasTrack = true
 		state.Player.Status = StatusPlaying
 		state.Player.Position = 0
 		state.Settings.LastTrackID = e.Track.ID
 		state.Settings.LastPosition = 0
 		state.Error = ""
+		if state.sleepExpired {
+			return state, []command{pausePlayback{}}
+		}
 	case PlaybackRestored:
 		state.Player.Track = e.Track
 		state.Player.HasTrack = true
@@ -278,6 +301,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		if state.Player.Status == StatusStarting {
 			break
 		}
+		state.resumePending = false
+		if state.sleepExpired {
+			return state, nil
+		}
 		state.Player.Status = StatusPlaying
 	case PlaybackPositionChanged:
 		if state.Player.Status == StatusStarting ||
@@ -291,6 +318,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			state.Settings.LastPosition = state.Player.Position
 		}
 	case TrackFinished:
+		if state.sleepExpired {
+			state.Player.Status = StatusStopped
+			return state, nil
+		}
 		if state.Player.Status == StatusPlaying && state.Player.HasTrack &&
 			state.Player.Track.ID == state.Settings.LastTrackID {
 			// A completed track can be played again from its beginning.
@@ -298,6 +329,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		}
 		return finishTrack(state)
 	case PlaybackError:
+		state.resumePending = false
 		state.Player.Status = StatusStopped
 		state.Error = e.Err.Error()
 	case AudioOutputLost:
@@ -318,6 +350,7 @@ func seek(state AppState, delta time.Duration) (AppState, []command) {
 }
 
 func startTrack(state AppState, track music.Track) (AppState, []command) {
+	state.resumePending = false
 	state.Screen = ScreenNowPlaying
 	state.Player.Track = track
 	state.Player.HasTrack = true

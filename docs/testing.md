@@ -1,5 +1,29 @@
 # Testing guide
 
+## Sleep timer
+
+Sleep-timer tests advance a controlled clock instead of waiting real minutes.
+They cover interval cycling, rearming, cancellation, countdown on pause,
+deadline priority over track completion, repeat/shuffle, delayed start/resume
+confirmations, manual continuation, shutdown cleanup, and session-only state.
+UI tests check timer rows, countdowns, Settings paging and touch regions at
+240×320 and larger sizes, including modern themed Now Playing.
+
+Generate PNG previews without starting a window or an audio device:
+
+```sh
+OPENIPOD_SLEEP_PREVIEW_DIR=/tmp/openipod-sleep-previews \
+  go test ./internal/ui -run '^TestSleepTimerPreviewPNGs$' -count=1
+```
+
+For human acceptance, start music, open Settings and select Sleep timer.
+Check Off → 15 min → 30 min → 60 min → Off, then select 15 min and open
+Now Playing. The countdown must remain visible and continue while paused and
+after changing tracks. At expiry, music must pause without closing the app,
+and Play must resume it. Restarting must leave the timer Off. Check the same
+controls in the default theme and a custom theme. Physical suspend and phone
+touch delivery require a device check; desktop tests do not establish them.
+
 Run `go test ./...` for normal tests and `go test -race ./...` when touching
 concurrency. Before a PR, run `make check`; it checks formatting, runs both test
 commands, and runs `go vet ./...`.

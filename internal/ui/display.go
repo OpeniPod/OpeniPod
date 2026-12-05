@@ -87,14 +87,19 @@ type itemRegion struct {
 // Keeping the row rectangles here prevents a visual row and its hit region from
 // drifting apart as screens are reflowed.
 type screenLayout struct {
-	homeRows      []itemRegion
-	settingsRows  []itemRegion
-	trackRows     []itemRegion
-	trackPrevious image.Rectangle
-	trackNext     image.Rectangle
-	trackPageRows int
-	canPageUp     bool
-	canPageDown   bool
+	homeRows            []itemRegion
+	settingsRows        []itemRegion
+	trackRows           []itemRegion
+	trackPrevious       image.Rectangle
+	trackNext           image.Rectangle
+	trackPageRows       int
+	canPageUp           bool
+	canPageDown         bool
+	settingsPageRows    int
+	settingsCanPageUp   bool
+	settingsCanPageDown bool
+	settingsPrevious    image.Rectangle
+	settingsNext        image.Rectangle
 
 	playbackInfo    image.Rectangle
 	playbackModes   image.Rectangle
@@ -151,31 +156,36 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 	rowHeight, rowStep, rowMargin = defaultTheme.TrackRowHeight, defaultTheme.TrackRowHeight+defaultTheme.TrackGap, defaultTheme.Margin
 	trackPageRows := max(1, 1+(contentBottom-25-trackFirstY-rowHeight)/rowStep)
 	trackPageRows = min(trackPageRows, 12)
+	settingsCount := state.SettingsItemCount()
+	settingsTop := 64
+	settingsAvailable := max(1, contentBottom-13-settingsTop)
+	settingsPageRows := min(max(1, settingsAvailable/33), max(1, settingsCount))
 
 	layout := screenLayout{
-		trackPageRows:   trackPageRows,
-		playbackInfo:    image.Rect(margin, contentBottom-82, margin+97, contentBottom-59),
-		playbackModes:   image.Rect(margin+105, contentBottom-82, contentRight, contentBottom-59),
-		progress:        image.Rect(margin, contentBottom-29, contentRight, contentBottom-21),
-		positionText:    contentBottom - 4,
-		durationText:    contentBottom - 4,
-		back:            image.Rect(margin, footerRule, 61, transportBottom),
-		previous:        image.Rect(63, footerRule, 110, transportBottom),
-		playPause:       image.Rect(112, footerRule, 166, transportBottom),
-		next:            image.Rect(168, footerRule, contentRight, transportBottom),
-		volumeDown:      image.Rect(margin, volumeTop, 53, volumeBottom),
-		volumeUp:        image.Rect(187, volumeTop, contentRight, volumeBottom),
-		volumeText:      volumeTop + 15,
-		volumeBar:       image.Rect(106, volumeTop+10, 157, volumeTop+17),
-		volumeValue:     volumeTop + 15,
-		contentBottom:   contentBottom,
-		errorTop:        errorTop,
-		errorBottom:     errorBottom,
-		footerRuleY:     footerRule,
-		transportTop:    footerRule,
-		transportBottom: transportBottom,
-		volumeTop:       volumeTop,
-		volumeBottom:    volumeBottom,
+		trackPageRows:    trackPageRows,
+		settingsPageRows: settingsPageRows,
+		playbackInfo:     image.Rect(margin, contentBottom-82, margin+97, contentBottom-59),
+		playbackModes:    image.Rect(margin+105, contentBottom-82, contentRight, contentBottom-59),
+		progress:         image.Rect(margin, contentBottom-29, contentRight, contentBottom-21),
+		positionText:     contentBottom - 4,
+		durationText:     contentBottom - 4,
+		back:             image.Rect(margin, footerRule, 61, transportBottom),
+		previous:         image.Rect(63, footerRule, 110, transportBottom),
+		playPause:        image.Rect(112, footerRule, 166, transportBottom),
+		next:             image.Rect(168, footerRule, contentRight, transportBottom),
+		volumeDown:       image.Rect(margin, volumeTop, 53, volumeBottom),
+		volumeUp:         image.Rect(187, volumeTop, contentRight, volumeBottom),
+		volumeText:       volumeTop + 15,
+		volumeBar:        image.Rect(106, volumeTop+10, 157, volumeTop+17),
+		volumeValue:      volumeTop + 15,
+		contentBottom:    contentBottom,
+		errorTop:         errorTop,
+		errorBottom:      errorBottom,
+		footerRuleY:      footerRule,
+		transportTop:     footerRule,
+		transportBottom:  transportBottom,
+		volumeTop:        volumeTop,
+		volumeBottom:     volumeBottom,
 	}
 	homeStep := min(62, 39+max(0, height-ScreenHeight)/2)
 	homeCount := state.HomeItemCount()
@@ -188,16 +198,21 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 			Bounds: image.Rect(margin, y, contentRight, y+34), Index: i,
 		})
 	}
-	settingsCount := state.SettingsItemCount()
-	settingsHeight := min(29, (contentBottom-13-35)/settingsCount)
-	settingsAvailable := max(settingsCount*settingsHeight, contentBottom-13-35)
-	settingsGap := (settingsAvailable - settingsCount*settingsHeight) / max(1, settingsCount-1)
-	for i := 0; i < settingsCount; i++ {
-		y := 35 + i*(settingsHeight+settingsGap)
+	selectedSettings := clamp(state.Navigation.SettingsIndex, 0, max(0, settingsCount-1))
+	settingsStart := selectedSettings / settingsPageRows * settingsPageRows
+	settingsEnd := min(settingsStart+settingsPageRows, settingsCount)
+	settingsRows := settingsEnd - settingsStart
+	settingsHeight := min(29, (settingsAvailable-4*max(0, settingsRows-1))/max(1, settingsRows))
+	for i := settingsStart; i < settingsEnd; i++ {
+		y := settingsTop + (i-settingsStart)*(settingsHeight+4)
 		layout.settingsRows = append(layout.settingsRows, itemRegion{
 			Bounds: image.Rect(margin, y, contentRight, y+settingsHeight), Index: i,
 		})
 	}
+	layout.settingsPrevious = image.Rect(margin, 35, 82, 61)
+	layout.settingsNext = image.Rect(158, 35, contentRight, 61)
+	layout.settingsCanPageUp = settingsStart > 0
+	layout.settingsCanPageDown = settingsEnd < settingsCount
 
 	if modernNowPlaying(state) {
 		applyModernLayout(&layout, state, height, activeTheme(state))
@@ -277,6 +292,14 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		}
 	case app.ScreenSettings:
 		appendItems(layout.settingsRows, app.ScreenSettings)
+		if layout.settingsCanPageUp {
+			controls = append(controls, Control{Bounds: layout.settingsPrevious.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: -layout.settingsPageRows}})
+		}
+		if layout.settingsCanPageDown {
+			controls = append(controls, Control{Bounds: layout.settingsNext.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: layout.settingsPageRows}})
+		}
 	}
 
 	if seekControlsAvailable(state) && state.Player.Track.Duration > 0 && !layout.progressHit.Empty() {
@@ -563,7 +586,7 @@ func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout s
 }
 
 func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout screenLayout) {
-	selected := clamp(state.Navigation.SettingsIndex, 0, len(layout.settingsRows)-1)
+	selected := clamp(state.Navigation.SettingsIndex, 0, state.SettingsItemCount()-1)
 	shuffle := "Off"
 	if state.Settings.Shuffle {
 		shuffle = "On"
@@ -574,6 +597,7 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 		fmt.Sprintf("Volume: %d%%", state.Settings.Volume),
 		"Repeat: " + state.Settings.Repeat.String(),
 		"Shuffle: " + shuffle,
+		"Sleep timer: " + state.SleepTimer.Label(),
 	}
 	if state.ThemesEnabled {
 		name := "Default"
@@ -585,9 +609,19 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 	if state.Library.Refreshing {
 		labels[app.SettingsUpdateLibrary] = "Updating Library..."
 	}
-	for i, region := range layout.settingsRows {
-		d.drawClickableRow(img, region.Bounds, i == selected)
-		d.drawText(img, d.bodyFace, d.truncate(labels[i], region.Bounds.Dx()-22, d.bodyFace), region.Bounds.Min.X+11, region.Bounds.Min.Y+min(20, region.Bounds.Dy()-5), colorText)
+	for _, region := range layout.settingsRows {
+		d.drawClickableRow(img, region.Bounds, region.Index == selected)
+		d.drawText(img, d.bodyFace, d.truncate(labels[region.Index], region.Bounds.Dx()-22, d.bodyFace), region.Bounds.Min.X+11, region.Bounds.Min.Y+min(20, region.Bounds.Dy()-5), colorText)
+	}
+	if layout.settingsCanPageUp {
+		d.drawButton(img, layout.settingsPrevious, "UP", colorText)
+	} else {
+		d.drawButton(img, layout.settingsPrevious, "UP", colorMuted)
+	}
+	if layout.settingsCanPageDown {
+		d.drawButton(img, layout.settingsNext, "DOWN", colorText)
+	} else {
+		d.drawButton(img, layout.settingsNext, "DOWN", colorMuted)
 	}
 	hints := []string{
 		"Scan music folder for changes",
@@ -595,6 +629,7 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 		"Enter: +10; use +/- to adjust",
 		"Cycle Off / All / One",
 		"Toggle shuffled playback",
+		"Cycle Off / 15 / 30 / 60 minutes",
 	}
 	if state.ThemesEnabled {
 		hints = append(hints, "Cycle installed JSON themes")

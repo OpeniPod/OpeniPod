@@ -123,6 +123,18 @@ pass boundaries, refresh behavior, research and reproducible checks.
 
 ## Concurrency and shutdown
 
+The sleep timer is session state in `AppState`, separate from `SettingsState`.
+The reducer selects Off/15/30/60-minute intervals; App supplies timestamps and
+owns a stoppable wakeup in its existing event loop. While active, the wakeup
+updates the displayed countdown once per second, independently of playback
+events. Deadline checks also run before incoming events so a queued
+`TrackFinished` cannot start another track after expiry. Expiry disables the
+timer and requests `Player.Pause` once for active playback. An in-flight start
+is paused when confirmed; automatic completion stays suppressed until an
+explicit playback action. UI only renders the state and emits normal Settings
+activation events. Cancelling, replacing, and shutting down stop the wakeup;
+no additional worker goroutine or storage format is introduced.
+
 The native window event worker sends input events to a buffered channel. The
 App loop selects input events, player events, refresh results and context
 cancellation, then
