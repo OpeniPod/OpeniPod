@@ -43,8 +43,13 @@ type Window struct {
 }
 
 type pointerPress struct {
-	control ui.Control
-	point   image.Point
+	control          ui.Control
+	point            image.Point
+	dragged          bool
+	lastSeekFraction int
+	hasSeeked        bool
+	lastScrollOffset int
+	hasScrolled      bool
 }
 
 const (
@@ -102,6 +107,23 @@ func (w *Window) Render(state app.AppState) error {
 	return w.present()
 }
 
+// Animating reports whether the current frame has a short-lived transition.
+func (w *Window) Animating() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.haveState &&
+		(w.lastState.Screen == app.ScreenNowPlaying || w.lastState.Screen == app.ScreenHome) && w.display.Animating()
+}
+
+func (w *Window) NextFrameDeadline() time.Time {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.frame == nil {
+		return time.Time{}
+	}
+	return w.display.NextFrameDeadline()
+}
+
 // UseNativePanel is retained for compatibility; the system owns its panel.
 func (w *Window) UseNativePanel() {
 	w.mu.Lock()
@@ -147,7 +169,7 @@ func (w *Window) Run(ctx context.Context, events chan<- app.Event) error {
 		var input app.Event
 		switch e := event.(type) {
 		case key.Event:
-			input, _ = keyEvent(e)
+			input = w.keyAction(e)
 		case mouse.Event:
 			input = w.pointerEvent(e)
 		case lifecycle.Event:
@@ -182,13 +204,61 @@ func (w *Window) Run(ctx context.Context, events chan<- app.Event) error {
 	return nil
 }
 
-// pointerEvent activates a control after a matching, non-dragging click. The
-// mutex keeps the hit regions and window size in the same frame.
+func (w *Window) keyAction(event key.Event) app.Event {
+	input, _ := keyEvent(event)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.display.PulseTransport(input)
+	return input
+}
+
+func (w *Window) sleepSliderEvent(point image.Point, press *pointerPress) app.Event {
+	control, ok := controlAt(w.controls, press.point)
+	if !ok || control != press.control {
+		return nil
+	}
+	change := control.Event.(app.SleepEditorAdjusted)
+	change.Fraction = seekFraction(control.Bounds, point.X)
+	if press.hasSeeked && press.lastSeekFraction == change.Fraction {
+		return nil
+	}
+	press.hasSeeked, press.lastSeekFraction = true, change.Fraction
+	return change
+}
+
+// pointerEvent keeps hover and hit testing in the same frame as the pointer action.
 func (w *Window) pointerEvent(event mouse.Event) app.Event {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	pressed := w.press != nil || event.Button == mouse.ButtonLeft
+	input := w.pointerAction(event)
+	if w.display != nil {
+		w.display.PulseTransport(input)
+	}
+	if event.Direction != mouse.DirNone || pressed || w.display == nil {
+		return input
+	}
+	point, inside := w.logicalPoint(event)
+	control, hit := controlAt(w.controls, point)
+	_, back := control.Event.(app.BackPressed)
+	if w.display.SetBackHovered(inside && hit && back) && input == nil {
+		return app.FrameRequested{}
+	}
+	return input
+}
 
 	switch {
+	case (event.Button == mouse.ButtonWheelUp || event.Button == mouse.ButtonWheelDown) &&
+		(event.Direction == mouse.DirStep || event.Direction == mouse.DirPress):
+		point, ok := w.logicalPoint(event)
+		if !ok || !point.In(w.trackViewportBounds()) {
+			return nil
+		}
+		delta := 1
+		if event.Button == mouse.ButtonWheelUp {
+			delta = -1
+		}
+		return app.TrackListScrolled{Delta: delta, VisibleRows: w.visibleTrackRows()}
 	case event.Button == mouse.ButtonLeft && event.Direction == mouse.DirPress:
 		w.press = nil
 		point, ok := w.logicalPoint(event)
@@ -198,12 +268,26 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		control, ok := controlAt(w.controls, point)
 		if ok {
 			w.press = &pointerPress{control: control, point: point}
+			if _, ok := control.Event.(app.SleepEditorAdjusted); ok {
+				return w.sleepSliderEvent(point, w.press)
+			}
+			if _, ok := control.Event.(app.TrackListScrolledTo); ok {
+				return w.scrollbarEvent(point, w.press)
+			}
 		}
 	case event.Direction == mouse.DirNone && w.press != nil:
 		point, ok := w.logicalPoint(event)
 		if !ok {
 			w.press = nil
-		} else if dragged(w.press.point, point) {
+			return nil
+		}
+		if _, ok := w.press.control.Event.(app.SleepEditorAdjusted); ok {
+			return w.sleepSliderEvent(point, w.press)
+		}
+		if _, ok := w.press.control.Event.(app.TrackListScrolledTo); ok {
+			return w.scrollbarEvent(point, w.press)
+		}
+		if dragged(w.press.point, point) {
 			switch w.press.control.Event.(type) {
 			case app.SeekTo:
 				delta := point.Sub(w.press.point)
@@ -223,6 +307,39 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		point, ok := w.logicalPoint(event)
 		if !ok {
 			return nil
+		}
+		if _, ok := press.control.Event.(app.SleepEditorAdjusted); ok {
+			return w.sleepSliderEvent(point, press)
+		}
+		if _, ok := press.control.Event.(app.TrackListScrolledTo); ok {
+			return w.scrollbarEvent(point, press)
+		}
+		if row, ok := press.control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks &&
+			(press.dragged || dragged(press.point, point)) {
+			deltaY := press.point.Y - point.Y
+			deltaX := press.point.X - point.X
+			if abs(deltaY) <= abs(deltaX) || abs(deltaY) < dragTolerance {
+				return nil
+			}
+			step := 0
+			for _, control := range w.controls {
+				other, ok := control.Event.(app.ItemActivated)
+				if !ok || other.Screen != app.ScreenTracks || other.Index == row.Index {
+					continue
+				}
+				if difference := abs(control.Bounds.Min.Y - press.control.Bounds.Min.Y); difference > 0 &&
+					(step == 0 || difference < step) {
+					step = difference
+				}
+			}
+			if step == 0 {
+				step = press.control.Bounds.Dy()
+			}
+			delta := max(1, (abs(deltaY)+step/2)/max(1, step))
+			if deltaY < 0 {
+				delta = -delta
+			}
+			return app.TrackListScrolled{Delta: delta, VisibleRows: w.visibleTrackRows()}
 		}
 		if marker, seek := press.control.Event.(app.SeekTo); seek {
 			delta := point.Sub(press.point)

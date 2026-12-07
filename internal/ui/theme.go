@@ -61,6 +61,10 @@ func (d *Display) renderThemeArtwork(img *image.RGBA, s app.AppState, r image.Re
 	if r.Empty() {
 		return
 	}
+	if t.NowPlaying.Artwork == "cassette" {
+		d.renderCassette(img, s, r, t)
+		return
+	}
 	if t.NowPlaying.Artwork == "cover" {
 		d.fillRect(img, r, colorPanel)
 		if s.Artwork != nil && !s.Artwork.Bounds().Empty() {

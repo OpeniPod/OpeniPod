@@ -15,6 +15,7 @@ const (
 	ScreenTracks
 	ScreenNowPlaying
 	ScreenSettings
+	ScreenFavorites
 )
 
 type PlaybackStatus uint8
@@ -26,7 +27,12 @@ const (
 	StatusPaused
 )
 
-const HomeContinueListening = 3
+const (
+	HomeLibrary = iota
+	HomeFavorites
+	HomeSettings
+	HomeContinueListening
+)
 
 // CanContinueListening requires a successfully prepared, paused decoder whose
 // track is still present in the library.
@@ -62,14 +68,9 @@ type LibraryState struct {
 	Refreshing bool
 }
 
-// Keep the existing Update Library and Equalizer row indices stable.
 const (
 	SettingsUpdateLibrary = iota
-	SettingsEqualizer
 	SettingsVolume
-	SettingsRepeat
-	SettingsShuffle
-	SettingsSleepTimer
 	SettingsThemes
 )
 
@@ -123,7 +124,7 @@ func (s AppState) SettingsItemCount() int {
 	if s.ThemesEnabled {
 		return SettingsThemes + 1
 	}
-	return SettingsSleepTimer + 1
+	return SettingsVolume + 1
 }
 
 type AppState struct {
@@ -137,6 +138,8 @@ type AppState struct {
 	Library       LibraryState
 	Settings      SettingsState
 	SleepTimer    SleepTimerState
+	SleepEditor   SleepEditorState
+	TrackOptions  TrackOptionsPage
 	Error         string
 	sleepExpired  bool
 	resumePending bool

@@ -49,17 +49,85 @@ var (
 )
 
 type Display struct {
-	titleFace   font.Face
-	bodyFace    font.Face
-	smallFace   font.Face
-	parsedFont  *opentype.Font
-	scaledFaces *displayFaces
-	scaleX      float64
-	scaleY      float64
-	canvasSize  image.Point
-	palette     *theme.Colors
-	themeFonts  *displayFaces
-	fontSizes   [3]int
+	titleFace     font.Face
+	bodyFace      font.Face
+	smallFace     font.Face
+	parsedFont    *opentype.Font
+	scaledFaces   *displayFaces
+	scaleX        float64
+	scaleY        float64
+	canvasSize    image.Point
+	palette       *theme.Colors
+	themeFonts    *displayFaces
+	fontSizes     [3]int
+	vinyl         *vinylArtwork
+	cassette      *cassetteArtwork
+	vinylMotion   *vinylRotation
+	tonearm       *tonearmMotion
+	titleMarquee  *titleMarquee
+	artistMarquee *titleMarquee
+	background    *displayBackground
+	thumbnails    *trackThumbnails
+	scrollbar     *trackScrollbarAnimation
+	backHover     *backHoverAnimation
+	transport     *transportFeedback
+	scrollbarHeld bool
+}
+
+type vinylRotation struct {
+	mu               sync.Mutex
+	angle            float64
+	updated          time.Time
+	speed            float64
+	targetSpeed      float64
+	rampFrom         float64
+	rampTo           float64
+	rampStarted      time.Time
+	ramping          bool
+	track            music.Track
+	outgoingTrack    music.Track
+	trackInitialized bool
+	outgoingTrackSet bool
+	stoppingForTrack bool
+	trackStoppedAt   time.Time
+	initialized      bool
+}
+
+type vinylTrackTransition struct {
+	outgoingTrack music.Track
+	active        bool
+	sliding       bool
+	progress      float64
+}
+
+type tonearmMotion struct {
+	mu          sync.Mutex
+	initialized bool
+	active      bool
+	progress    float64
+	from        float64
+	to          float64
+	started     time.Time
+	tracking    bool
+
+	positionInitialized bool
+	trackID             music.TrackID
+	position            time.Duration
+	positionAt          time.Time
+	playing             bool
+	seekSequence        uint64
+	seekActive          bool
+	seekFrom            float64
+	seekTo              float64
+	seekStarted         time.Time
+}
+
+type vinylArtwork struct {
+	mu     sync.Mutex
+	source *image.NRGBA
+	tinted *image.NRGBA
+	tint   color.RGBA
+	accent color.RGBA
 }
 
 type displayFaces struct {
@@ -87,45 +155,48 @@ type itemRegion struct {
 // Keeping the row rectangles here prevents a visual row and its hit region from
 // drifting apart as screens are reflowed.
 type screenLayout struct {
-	homeRows            []itemRegion
-	settingsRows        []itemRegion
-	trackRows           []itemRegion
-	trackPrevious       image.Rectangle
-	trackNext           image.Rectangle
-	trackPageRows       int
-	canPageUp           bool
-	canPageDown         bool
-	settingsPageRows    int
-	settingsCanPageUp   bool
-	settingsCanPageDown bool
-	settingsPrevious    image.Rectangle
-	settingsNext        image.Rectangle
+	homeRows           []itemRegion
+	homeArtwork        image.Rectangle
+	homeDetails        image.Rectangle
+	homePrevious       image.Rectangle
+	homePlayPause      image.Rectangle
+	homeNext           image.Rectangle
+	homeProgress       image.Rectangle
+	homeProgressHit    image.Rectangle
+	settingsRows       []itemRegion
+	settingsVolumeDown image.Rectangle
+	settingsVolumeUp   image.Rectangle
+	trackRows          []itemRegion
+	trackVisibleRows   int
+	trackScrollbar     image.Rectangle
+	trackThumb         image.Rectangle
+	miniPlayer         image.Rectangle
+	miniArtwork        image.Rectangle
+	miniOpen           image.Rectangle
+	miniPrevious       image.Rectangle
+	miniPlayPause      image.Rectangle
+	miniNext           image.Rectangle
 
-	playbackInfo    image.Rectangle
 	playbackModes   image.Rectangle
+	repeatButton    image.Rectangle
+	shuffleButton   image.Rectangle
 	progress        image.Rectangle
 	progressHit     image.Rectangle // expanded touch target around the thin modern rail
 	modern          bool
-	headerTextY     int
+	trackOptions    image.Rectangle
+	statusFooter    image.Rectangle
 	positionText    int
 	durationText    int
 	back            image.Rectangle
 	previous        image.Rectangle
 	playPause       image.Rectangle
 	next            image.Rectangle
-	volumeDown      image.Rectangle
-	volumeUp        image.Rectangle
-	volumeText      int
-	volumeBar       image.Rectangle
-	volumeValue     int
 	contentBottom   int
 	errorTop        int
 	errorBottom     int
 	footerRuleY     int
 	transportTop    int
 	transportBottom int
-	volumeTop       int
-	volumeBottom    int
 	themed          bool
 	metadata        image.Rectangle
 	artwork         image.Rectangle
@@ -149,8 +220,6 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 	errorBottom := height - 70
 	footerRule := height - 66
 	transportBottom := height - 36
-	volumeTop := height - 32
-	volumeBottom := height - 2
 	rowHeight, rowStep, rowMargin := trackRowHeight, trackRowStep, margin
 	defaultTheme := activeTheme(state)
 	rowHeight, rowStep, rowMargin = defaultTheme.TrackRowHeight, defaultTheme.TrackRowHeight+defaultTheme.TrackGap, defaultTheme.Margin
@@ -162,9 +231,13 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 	settingsPageRows := min(max(1, settingsAvailable/33), max(1, settingsCount))
 
 	layout := screenLayout{
-		trackPageRows:    trackPageRows,
-		settingsPageRows: settingsPageRows,
-		playbackInfo:     image.Rect(margin, contentBottom-82, margin+97, contentBottom-59),
+		trackVisibleRows: trackVisibleRows,
+		miniPlayer:       image.Rect(10, miniTop, ScreenWidth-10, height-5),
+		miniArtwork:      image.Rect(17, miniTop+7, 49, miniTop+39),
+		miniOpen:         image.Rect(10, miniTop, 134, height-5),
+		miniPrevious:     image.Rect(137, miniTop+4, 163, height-4),
+		miniPlayPause:    image.Rect(167, miniTop+4, 193, height-4),
+		miniNext:         image.Rect(197, miniTop+4, 223, height-4),
 		playbackModes:    image.Rect(margin+105, contentBottom-82, contentRight, contentBottom-59),
 		progress:         image.Rect(margin, contentBottom-29, contentRight, contentBottom-21),
 		positionText:     contentBottom - 4,
@@ -173,30 +246,18 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 		previous:         image.Rect(63, footerRule, 110, transportBottom),
 		playPause:        image.Rect(112, footerRule, 166, transportBottom),
 		next:             image.Rect(168, footerRule, contentRight, transportBottom),
-		volumeDown:       image.Rect(margin, volumeTop, 53, volumeBottom),
-		volumeUp:         image.Rect(187, volumeTop, contentRight, volumeBottom),
-		volumeText:       volumeTop + 15,
-		volumeBar:        image.Rect(106, volumeTop+10, 157, volumeTop+17),
-		volumeValue:      volumeTop + 15,
 		contentBottom:    contentBottom,
 		errorTop:         errorTop,
 		errorBottom:      errorBottom,
 		footerRuleY:      footerRule,
 		transportTop:     footerRule,
 		transportBottom:  transportBottom,
-		volumeTop:        volumeTop,
-		volumeBottom:     volumeBottom,
 	}
-	homeStep := min(62, 39+max(0, height-ScreenHeight)/2)
-	homeCount := state.HomeItemCount()
-	if homeCount > 3 {
-		homeStep = min(homeStep, (contentBottom-20-39-34)/(homeCount-1))
+	if state.Screen == app.ScreenTracks && state.Library.Refreshing {
+		layout.statusFooter = image.Rect(margin, trackListBottom, contentRight, trackListBottom+16)
 	}
-	for i := 0; i < homeCount; i++ {
-		y := 39 + i*homeStep
-		layout.homeRows = append(layout.homeRows, itemRegion{
-			Bounds: image.Rect(margin, y, contentRight, y+34), Index: i,
-		})
+	if state.Screen == app.ScreenHome {
+		applyHomeLayout(&layout, state, height)
 	}
 	selectedSettings := clamp(state.Navigation.SettingsIndex, 0, max(0, settingsCount-1))
 	settingsStart := selectedSettings / settingsPageRows * settingsPageRows
@@ -209,26 +270,41 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 			Bounds: image.Rect(margin, y, contentRight, y+settingsHeight), Index: i,
 		})
 	}
-	layout.settingsPrevious = image.Rect(margin, 35, 82, 61)
-	layout.settingsNext = image.Rect(158, 35, contentRight, 61)
-	layout.settingsCanPageUp = settingsStart > 0
-	layout.settingsCanPageDown = settingsEnd < settingsCount
+	volumeRow := layout.settingsRows[app.SettingsVolume].Bounds
+	layout.settingsVolumeDown = image.Rect(volumeRow.Max.X-65, volumeRow.Min.Y+1, volumeRow.Max.X-35, volumeRow.Max.Y-1)
+	layout.settingsVolumeUp = image.Rect(volumeRow.Max.X-30, volumeRow.Min.Y+1, volumeRow.Max.X, volumeRow.Max.Y-1)
 
 	if modernNowPlaying(state) {
 		applyModernLayout(&layout, state, height, activeTheme(state))
+	}
+	if state.Screen != app.ScreenHome {
+		layout.back = image.Rect(margin, 0, margin+64, 27)
 	}
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
 		return layout
 	}
 	selected := clamp(state.Navigation.TrackIndex, 0, len(tracks)-1)
-	start := selected / layout.trackPageRows * layout.trackPageRows
-	end := min(start+layout.trackPageRows, len(tracks))
+	maxStart := max(0, len(tracks)-layout.trackVisibleRows)
+	start := clamp(state.Navigation.TrackScrollOffset, 0, maxStart)
+	if selected < start {
+		start = selected
+	} else if selected >= start+layout.trackVisibleRows {
+		start = selected - layout.trackVisibleRows + 1
+	}
+	start = clamp(start, 0, maxStart)
+	rowRight := ScreenWidth - rowMargin
+	if maxStart > 0 {
+		layout.trackScrollbar = image.Rect(rowRight-10, trackFirstY, rowRight+8, trackListBottom)
+		layout.trackThumb = TrackScrollbarThumb(layout.trackScrollbar, start, layout.trackVisibleRows, len(tracks))
+		rowRight = layout.trackScrollbar.Min.X - 4
+	}
+	end := min(start+layout.trackVisibleRows, len(tracks))
 	for i := start; i < end; i++ {
 		row := i - start
 		layout.trackRows = append(layout.trackRows, itemRegion{
 			Bounds: image.Rect(rowMargin, trackFirstY+row*rowStep,
-				ScreenWidth-rowMargin, trackFirstY+row*rowStep+rowHeight),
+				rowRight, trackFirstY+row*rowStep+rowHeight),
 			Index: i,
 		})
 	}
@@ -263,16 +339,21 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 	contentOffset := (size.X - ScreenWidth) / 2
 	layout := layoutForSize(state, size.Y)
 	controls := make([]Control, 0, 13)
+	if state.Screen == app.ScreenNowPlaying && state.TrackOptions != app.TrackOptionsClosed {
+		return trackPopupControls(state, layout, size)
+	}
 	appendItems := func(rows []itemRegion, screen app.Screen) {
 		for _, row := range rows {
 			event := app.ItemActivated{Screen: screen, Index: row.Index}
 			if screen == app.ScreenTracks {
 				event.TrackID = state.Library.Tracks[row.Index].ID
-			} else if screen == app.ScreenHome && row.Index == app.HomeContinueListening {
-				event.TrackID = state.Player.Track.ID
+			}
+			bounds := row.Bounds
+			if screen == app.ScreenSettings && row.Index == app.SettingsVolume {
+				bounds.Max.X = layout.settingsVolumeDown.Min.X - 3
 			}
 			controls = append(controls, Control{
-				Bounds: row.Bounds.Add(image.Pt(contentOffset, 0)),
+				Bounds: bounds.Add(image.Pt(contentOffset, 0)),
 				Event:  event,
 			})
 		}
@@ -280,44 +361,71 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 	switch state.Screen {
 	case app.ScreenHome:
 		appendItems(layout.homeRows, app.ScreenHome)
+		open := app.Event(app.OpenNowPlaying{})
+		if state.CanContinueListening() {
+			open = app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeContinueListening, TrackID: state.Player.Track.ID}
+		} else if !state.Player.HasTrack {
+			open = app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeLibrary}
+		}
+		controls = append(controls,
+			Control{Bounds: layout.homeArtwork.Add(image.Pt(contentOffset, 0)), Event: open},
+			Control{Bounds: layout.homeDetails.Add(image.Pt(contentOffset, 0)), Event: open},
+			Control{Bounds: layout.homePrevious.Add(image.Pt(contentOffset, 0)), Event: app.PreviousPressed{}},
+			Control{Bounds: layout.homePlayPause.Add(image.Pt(contentOffset, 0)), Event: app.PlayPausePressed{}},
+			Control{Bounds: layout.homeNext.Add(image.Pt(contentOffset, 0)), Event: app.NextPressed{}},
+		)
 	case app.ScreenTracks:
 		appendItems(layout.trackRows, app.ScreenTracks)
-		if layout.canPageUp {
-			controls = append(controls, Control{Bounds: layout.trackPrevious.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: -layout.trackPageRows}})
-		}
-		if layout.canPageDown {
-			controls = append(controls, Control{Bounds: layout.trackNext.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: layout.trackPageRows}})
+		if !layout.trackScrollbar.Empty() {
+			controls = append(controls, Control{
+				Bounds: layout.trackScrollbar.Add(image.Pt(contentOffset, 0)),
+				Event:  app.TrackListScrolledTo{Offset: layout.trackRows[0].Index, VisibleRows: layout.trackVisibleRows, TrackCount: len(state.Library.Tracks)},
+			})
 		}
 	case app.ScreenSettings:
 		appendItems(layout.settingsRows, app.ScreenSettings)
-		if layout.settingsCanPageUp {
-			controls = append(controls, Control{Bounds: layout.settingsPrevious.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: -layout.settingsPageRows}})
-		}
-		if layout.settingsCanPageDown {
-			controls = append(controls, Control{Bounds: layout.settingsNext.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: layout.settingsPageRows}})
-		}
+		controls = append(controls,
+			Control{Bounds: layout.settingsVolumeDown.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: -10}},
+			Control{Bounds: layout.settingsVolumeUp.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: 10}},
+		)
 	}
 
-	if seekControlsAvailable(state) && state.Player.Track.Duration > 0 && !layout.progressHit.Empty() {
+	progressHit := layout.progressHit
+	if state.Screen == app.ScreenHome {
+		progressHit = layout.homeProgressHit
+	}
+	if seekControlsAvailable(state) && state.Player.Track.Duration > 0 && !progressHit.Empty() {
 		// The desktop adapter maps pointer position to Fraction on release.
 		controls = append(controls, Control{
-			Bounds: layout.progressHit.Add(image.Pt(contentOffset, 0)),
+			Bounds: progressHit.Add(image.Pt(contentOffset, 0)),
 			Event:  app.SeekTo{TrackID: state.Player.Track.ID},
 		})
 	}
 
-	controls = append(controls,
-		Control{Bounds: layout.back.Add(image.Pt(contentOffset, 0)), Event: app.BackPressed{}},
-		Control{Bounds: layout.previous.Add(image.Pt(contentOffset, 0)), Event: app.PreviousPressed{}},
-		Control{Bounds: layout.playPause.Add(image.Pt(contentOffset, 0)), Event: app.PlayPausePressed{}},
-		Control{Bounds: layout.next.Add(image.Pt(contentOffset, 0)), Event: app.NextPressed{}},
-		Control{Bounds: layout.volumeDown.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: -10}},
-		Control{Bounds: layout.volumeUp.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: 10}},
-	)
+	if state.Screen != app.ScreenHome {
+		controls = append(controls, Control{Bounds: layout.back.Add(image.Pt(contentOffset, 0)), Event: app.BackPressed{}})
+	}
+	if layout.modern {
+		controls = append(controls, Control{Bounds: layout.trackOptions.Add(image.Pt(contentOffset, 0)), Event: app.TrackOptionsChanged{Page: app.TrackOptionsMenu}})
+		controls = append(controls,
+			Control{Bounds: layout.repeatButton.Add(image.Pt(contentOffset, 0)), Event: app.RepeatPressed{}},
+			Control{Bounds: layout.shuffleButton.Add(image.Pt(contentOffset, 0)), Event: app.ShufflePressed{}},
+		)
+	}
+	if layout.modern {
+		controls = append(controls,
+			Control{Bounds: layout.previous.Add(image.Pt(contentOffset, 0)), Event: app.PreviousPressed{}},
+			Control{Bounds: layout.playPause.Add(image.Pt(contentOffset, 0)), Event: app.PlayPausePressed{}},
+			Control{Bounds: layout.next.Add(image.Pt(contentOffset, 0)), Event: app.NextPressed{}},
+		)
+	} else if state.Screen != app.ScreenHome && state.Player.HasTrack {
+		controls = append(controls,
+			Control{Bounds: layout.miniOpen.Add(image.Pt(contentOffset, 0)), Event: app.OpenNowPlaying{}},
+			Control{Bounds: layout.miniPrevious.Add(image.Pt(contentOffset, 0)), Event: app.PreviousPressed{}},
+			Control{Bounds: layout.miniPlayPause.Add(image.Pt(contentOffset, 0)), Event: app.PlayPausePressed{}},
+			Control{Bounds: layout.miniNext.Add(image.Pt(contentOffset, 0)), Event: app.NextPressed{}},
+		)
+	}
 	return controls
 }
 
@@ -326,7 +434,7 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 func (d *Display) UseNativePanel() {}
 
 func seekControlsAvailable(state app.AppState) bool {
-	if state.Screen != app.ScreenNowPlaying || !state.Player.HasTrack {
+	if (state.Screen != app.ScreenNowPlaying && state.Screen != app.ScreenHome) || !state.Player.HasTrack {
 		return false
 	}
 	return state.Player.Status == app.StatusPlaying || state.Player.Status == app.StatusPaused
@@ -344,8 +452,309 @@ func NewDisplay() (*Display, error) {
 	}
 	return &Display{
 		titleFace: faces.title, bodyFace: faces.body, smallFace: faces.small,
-		parsedFont: parsed,
+		parsedFont: parsed, vinyl: &vinylArtwork{
+			source: vinyl, platter: platter, tonearm: tonearm, tonearmShadow: tonearmShadow,
+		},
+		cassette: &cassetteArtwork{}, vinylMotion: &vinylRotation{},
+		tonearm: &tonearmMotion{}, titleMarquee: &titleMarquee{},
+		artistMarquee: &titleMarquee{},
+		background:    &displayBackground{},
+		thumbnails:    &trackThumbnails{},
+		scrollbar:     &trackScrollbarAnimation{},
+		backHover:     &backHoverAnimation{},
+		transport:     &transportFeedback{},
 	}, nil
+}
+
+func (m *vinylRotation) update(spinning bool, track music.Track, animate bool, now time.Time) float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.initialized {
+		m.initialized = true
+		m.updated = now
+	} else {
+		m.advance(now)
+	}
+	if !animate {
+		m.speed = 0
+		m.targetSpeed = 0
+		m.ramping = false
+		m.stoppingForTrack = false
+		m.trackStoppedAt = time.Time{}
+		m.outgoingTrackSet = false
+		m.track = track
+		m.trackInitialized = true
+		return m.angle
+	}
+	trackChanged := m.trackInitialized && m.track.ID != track.ID
+	if trackChanged && m.track.ID != "" && !m.stoppingForTrack {
+		m.outgoingTrack = m.track
+		m.outgoingTrackSet = true
+		m.stoppingForTrack = true
+		m.trackStoppedAt = time.Time{}
+	}
+	m.track = track
+	m.trackInitialized = true
+
+	targetSpeed := 0.0
+	if spinning {
+		targetSpeed = vinylTargetAngularSpeed
+	}
+	if m.stoppingForTrack {
+		if m.speed > 0 {
+			targetSpeed = 0
+		} else if m.trackStoppedAt.IsZero() {
+			m.trackStoppedAt = now
+			targetSpeed = 0
+		} else if now.Sub(m.trackStoppedAt) <= vinylTrackSlideDuration {
+			targetSpeed = 0
+		} else {
+			m.stoppingForTrack = false
+			m.trackStoppedAt = time.Time{}
+			m.outgoingTrackSet = false
+		}
+	}
+	m.setTarget(targetSpeed, now)
+	return m.angle
+}
+
+func (m *vinylRotation) advance(now time.Time) {
+	if !now.After(m.updated) {
+		return
+	}
+	if !m.ramping {
+		m.angle += m.speed * now.Sub(m.updated).Seconds()
+	} else {
+		rampEnd := m.rampStarted.Add(vinylSpinTransitionDuration)
+		segmentEnd := now
+		if segmentEnd.After(rampEnd) {
+			segmentEnd = rampEnd
+		}
+		duration := vinylSpinTransitionDuration.Seconds()
+		startProgress := clampUnit(m.updated.Sub(m.rampStarted).Seconds() / duration)
+		endProgress := clampUnit(segmentEnd.Sub(m.rampStarted).Seconds() / duration)
+		m.angle += m.rampFrom*duration*(endProgress-startProgress) +
+			(m.rampTo-m.rampFrom)*duration*
+				(smootherstepIntegral(endProgress)-smootherstepIntegral(startProgress))
+		if now.After(rampEnd) {
+			m.angle += m.rampTo * now.Sub(rampEnd).Seconds()
+		}
+		if !now.Before(rampEnd) {
+			m.speed = m.rampTo
+			m.ramping = false
+		} else {
+			m.speed = m.rampFrom + (m.rampTo-m.rampFrom)*smootherstep(endProgress)
+		}
+	}
+	m.angle = math.Mod(m.angle, 2*math.Pi)
+	m.updated = now
+}
+
+func (m *vinylRotation) setTarget(speed float64, now time.Time) {
+	if speed == m.targetSpeed {
+		return
+	}
+	m.targetSpeed = speed
+	m.rampFrom = m.speed
+	m.rampTo = speed
+	m.rampStarted = now
+	m.ramping = m.speed != speed
+	if !m.ramping {
+		m.speed = speed
+	}
+}
+
+func (m *vinylRotation) animating() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.speed > 0 || m.targetSpeed > 0 || m.ramping || m.stoppingForTrack
+}
+
+func (m *vinylRotation) stoppingForTrackChange() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.stoppingForTrack
+}
+
+func (m *vinylRotation) trackTransition(now time.Time) vinylTrackTransition {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	transition := vinylTrackTransition{
+		outgoingTrack: m.outgoingTrack,
+		active:        m.stoppingForTrack && m.outgoingTrackSet,
+	}
+	if !transition.active || m.trackStoppedAt.IsZero() {
+		return transition
+	}
+	transition.sliding = true
+	progress := now.Sub(m.trackStoppedAt).Seconds() / vinylTrackSlideDuration.Seconds()
+	transition.progress = clampUnit(progress)
+	return transition
+}
+
+func clampUnit(value float64) float64 { return max(0, min(1, value)) }
+
+func smootherstep(value float64) float64 {
+	value = clampUnit(value)
+	return value * value * value * (value*(value*6-15) + 10)
+}
+
+func smootherstepIntegral(value float64) float64 {
+	value = clampUnit(value)
+	square := value * value
+	fourth := square * square
+	fifth := fourth * value
+	sixth := fifth * value
+	return sixth - 3*fifth + 2.5*fourth
+}
+
+func (m *tonearmMotion) update(onRecord, animate, explicitTarget bool, now time.Time) float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	target := 0.0
+	if onRecord {
+		target = 1
+	}
+	if !m.initialized {
+		m.initialized = true
+		if !animate || !explicitTarget {
+			m.progress, m.from, m.to = target, target, target
+			return target
+		}
+		m.progress, m.from, m.to = 1-target, 1-target, target
+		m.started = now
+		m.active = m.from != m.to
+		return m.progress
+	}
+
+	m.advance(now)
+	if !animate {
+		m.active = false
+		m.progress, m.from, m.to = target, target, target
+		return target
+	}
+	if target != m.to {
+		m.from, m.to = m.progress, target
+		m.started = now
+		m.active = m.from != m.to
+	}
+	return m.advance(now)
+}
+
+func (m *tonearmMotion) animating(now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.advance(now)
+	return m.active || m.tracking
+}
+
+func (m *tonearmMotion) playbackProgress(s app.AppState, animate bool, now time.Time) float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	duration := s.Player.Track.Duration
+	trackChanged := !m.positionInitialized || m.trackID != s.Player.Track.ID
+	currentProgress := 0.0
+	if !trackChanged {
+		currentProgress = m.visualProgress(duration, now)
+	}
+
+	status := s.Player.Status
+	position := s.Player.Position
+	if status == app.StatusStarting {
+		position = 0
+	}
+	if trackChanged {
+		m.positionInitialized = true
+		m.trackID = s.Player.Track.ID
+		m.position = position
+		m.positionAt = now
+		m.seekActive = false
+	} else {
+		currentPosition := m.position
+		if m.playing {
+			currentPosition += now.Sub(m.positionAt)
+		}
+		switch {
+		case position != m.position:
+			m.position = position
+			m.positionAt = now
+		case m.playing && status != app.StatusPlaying:
+			m.position = currentPosition
+			m.positionAt = now
+		case !m.playing && status == app.StatusPlaying:
+			m.position = position
+			m.positionAt = now
+		}
+	}
+	if s.TonearmSeek.Sequence != m.seekSequence {
+		m.seekSequence = s.TonearmSeek.Sequence
+		if s.TonearmSeek.Sequence != 0 && s.TonearmSeek.TrackID == s.Player.Track.ID && duration > 0 {
+			target := math.Max(0, math.Min(1, float64(s.TonearmSeek.Position)/float64(duration)))
+			m.seekFrom, m.seekTo = currentProgress, target
+			m.seekStarted = now
+			m.seekActive = animate && currentProgress != target
+			if !animate {
+				m.position = s.TonearmSeek.Position
+				m.positionAt = now
+			}
+		}
+	}
+	m.playing = status == app.StatusPlaying
+	m.tracking = animate && (m.playing || m.seekActive)
+
+	if m.seekActive {
+		elapsed := now.Sub(m.seekStarted)
+		fraction := float64(elapsed) / float64(app.TonearmTransitionDuration)
+		if fraction < 1 {
+			fraction = math.Max(0, fraction)
+			eased := fraction * fraction * (3 - 2*fraction)
+			return m.seekFrom + (m.seekTo-m.seekFrom)*eased
+		}
+		m.seekActive = false
+		m.tracking = animate && m.playing
+	}
+	return m.visualProgress(duration, now)
+}
+
+func (m *tonearmMotion) visualProgress(duration time.Duration, now time.Time) float64 {
+	if duration <= 0 {
+		return 0
+	}
+	if m.seekActive {
+		fraction := math.Max(0, math.Min(1,
+			float64(now.Sub(m.seekStarted))/float64(app.TonearmTransitionDuration)))
+		eased := fraction * fraction * (3 - 2*fraction)
+		return m.seekFrom + (m.seekTo-m.seekFrom)*eased
+	}
+	position := m.position
+	if m.playing {
+		position += now.Sub(m.positionAt)
+	}
+	progress := float64(position) / float64(duration)
+	return math.Max(0, math.Min(1, progress))
+}
+
+func (m *tonearmMotion) advance(now time.Time) float64 {
+	if !m.active {
+		return m.progress
+	}
+	fraction := float64(now.Sub(m.started)) / float64(app.TonearmTransitionDuration)
+	fraction = math.Max(0, math.Min(1, fraction))
+	eased := fraction * fraction * (3 - 2*fraction)
+	m.progress = m.from + (m.to-m.from)*eased
+	if fraction >= 1 {
+		m.progress = m.to
+		m.active = false
+	}
+	return m.progress
+}
+
+// Animating reports whether a visual transition still needs frames.
+func (d *Display) Animating() bool {
+	return d.tonearm.animating(time.Now()) || d.vinylMotion.animating() ||
+		d.titleMarquee.animating() || d.artistMarquee.animating() || d.cassette.motion.animating
 }
 
 func newDisplayFaces(parsed *opentype.Font, scale float64, sizesPoints [3]int) (*displayFaces, error) {
@@ -473,23 +882,43 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 	renderer.canvasSize = logicalSize
 	renderer.scaledFaces = faces
 	d = &renderer
+	if !time.Now().Before(d.transport.until) {
+		*d.transport = transportFeedback{}
+	}
+	if state.Screen != app.ScreenNowPlaying && state.Screen != app.ScreenHome {
+		d.vinylMotion.update(false, state.Player.Track, false, time.Now())
+		d.syncTonearm(state)
+		d.titleMarquee.stop()
+		d.artistMarquee.stop()
+	}
 
 	img := image.NewRGBA(image.Rectangle{Max: pixelSize})
 	draw.Draw(img, img.Bounds(), image.NewUniform(d.themeColor(colorBackground)), image.Point{}, draw.Src)
 	contentBounds := scaleRect(image.Rect(0, 0, ScreenWidth, logicalSize.Y), scaleX, scaleY)
 	content := image.NewRGBA(image.Rectangle{Max: contentBounds.Size()})
-	draw.Draw(content, content.Bounds(), image.NewUniform(d.themeColor(colorBackground)), image.Point{}, draw.Src)
-	layout := layoutForSize(state, logicalSize.Y)
+	if activeTheme(state).NowPlaying.Artwork == "cassette" {
+		d.renderCassetteBackground(content)
+	} else {
+		d.renderGradientBackground(content, layout)
+	}
 
 	if !layout.modern {
-		d.drawText(content, d.titleFace, screenTitle(state.Screen), margin, 22, colorText)
-		if state.Library.Refreshing {
-			const label = "Updating..."
-			d.drawText(content, d.smallFace, label, contentRight-measure(d.smallFace, label), 22, colorAccent)
+		if state.Screen == app.ScreenHome {
+			header, tint := screenTitle(state.Screen), colorMuted
+			if state.Library.Refreshing {
+				header, tint = "UPDATING...", colorAccent
+			}
+			d.renderStatusHeader(content, header, tint, margin, 22)
+		} else {
+			d.renderNavigationHeader(content, state, layout.back)
 		}
 		d.fillRect(content, image.Rect(margin, headerRuleY, contentRight, headerRuleY+1), colorPanel)
 	}
 
+	if state.Screen != app.ScreenHome && state.Screen != app.ScreenNowPlaying ||
+		activeTheme(state).NowPlaying.Artwork != "cassette" {
+		d.cassette.motion.animating = false
+	}
 	switch state.Screen {
 	case app.ScreenHome:
 		d.renderHome(content, state, layout)
@@ -499,6 +928,8 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 		d.renderNowPlaying(content, state, layout)
 	case app.ScreenSettings:
 		d.renderSettings(content, state, layout)
+	case app.ScreenFavorites:
+		d.renderFavorites(content)
 	}
 
 	errorMessage := state.Error
@@ -509,33 +940,16 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 		d.renderError(content, errorMessage, layout)
 	}
 	d.renderGlobalControls(content, state, layout)
-	contentX := (logicalSize.X - ScreenWidth) / 2
-	contentRect := scaleRect(image.Rect(contentX, 0, contentX+ScreenWidth, logicalSize.Y), scaleX, scaleY)
-	draw.Draw(img, contentRect, content, image.Point{}, draw.Src)
+	d.renderStatusFooter(content, state, layout.statusFooter)
+	if state.Screen == app.ScreenNowPlaying && state.TrackOptions != app.TrackOptionsClosed {
+		d.renderTrackPopup(content, state, layout)
+	}
+	if content != img {
+		contentX := (logicalSize.X - ScreenWidth) / 2
+		contentRect := scaleRect(image.Rect(contentX, 0, contentX+ScreenWidth, logicalSize.Y), scaleX, scaleY)
+		draw.Draw(img, contentRect, content, image.Point{}, draw.Src)
+	}
 	return img
-}
-
-func (d *Display) renderHome(img *image.RGBA, state app.AppState, layout screenLayout) {
-	labels := []string{"Tracks", "Now Playing", "Settings", "Continue listening"}
-	for _, region := range layout.homeRows {
-		i, row := region.Index, region.Bounds
-		d.drawClickableRow(img, row, i == clamp(state.Navigation.HomeIndex, 0, len(layout.homeRows)-1))
-		if i == app.HomeContinueListening {
-			d.drawText(img, d.bodyFace, labels[i], row.Min.X+12, row.Min.Y+15, colorText)
-			position := displayClock(state.Player.Position)
-			titleWidth := row.Dx() - 24 - measure(d.smallFace, position) - 8
-			d.drawText(img, d.smallFace, d.truncate(state.Player.Track.Title, titleWidth, d.smallFace), row.Min.X+12, row.Min.Y+28, colorMuted)
-			d.drawText(img, d.smallFace, position, row.Max.X-12-measure(d.smallFace, position), row.Min.Y+28, colorMuted)
-		} else {
-			d.drawText(img, d.bodyFace, labels[i], row.Min.X+12, row.Min.Y+23, colorText)
-		}
-	}
-	count := len(state.Library.Tracks)
-	label := "tracks"
-	if count == 1 {
-		label = "track"
-	}
-	d.drawText(img, d.smallFace, fmt.Sprintf("%d %s in library", count, label), margin, layout.contentBottom-10, colorMuted)
 }
 
 func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout screenLayout) {
@@ -547,38 +961,7 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 		return
 	}
 
-	selected := clamp(state.Navigation.TrackIndex, 0, len(tracks)-1)
-	for _, region := range layout.trackRows {
-		i := region.Index
-		row := region.Bounds
-		titleWidth := row.Dx() - 20
-		d.drawClickableRow(img, row, i == selected)
-		d.drawText(img, d.bodyFace,
-			d.truncate(tracks[i].Title, titleWidth, d.bodyFace),
-			row.Min.X+10, row.Min.Y+16, colorText)
-		artist := tracks[i].Artist
-		if artist == "" {
-			artist = "Unknown artist"
-		}
-		d.drawText(img, d.smallFace,
-			d.truncate(artist, titleWidth, d.smallFace),
-			row.Min.X+10, row.Min.Y+29, colorMuted)
-	}
-
-	// The pager shares its rectangles with Controls. Disabled buttons remain
-	// visible as feedback, but are omitted from Controls at the boundaries.
-	if layout.canPageUp {
-		d.drawButton(img, layout.trackPrevious, "UP", colorText)
-	} else {
-		d.drawButton(img, layout.trackPrevious, "UP", colorMuted)
-	}
-	if layout.canPageDown {
-		d.drawButton(img, layout.trackNext, "DOWN", colorText)
-	} else {
-		d.drawButton(img, layout.trackNext, "DOWN", colorMuted)
-	}
-	d.drawText(img, d.smallFace, fmt.Sprintf("%d / %d", selected+1, len(tracks)),
-		97, layout.contentBottom-9, colorMuted)
+	d.renderTrackScrollbar(img, layout)
 }
 
 func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout screenLayout) {
@@ -586,21 +969,13 @@ func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout s
 }
 
 func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout screenLayout) {
-	selected := clamp(state.Navigation.SettingsIndex, 0, state.SettingsItemCount()-1)
-	shuffle := "Off"
-	if state.Settings.Shuffle {
-		shuffle = "On"
-	}
+	selected := clamp(state.Navigation.SettingsIndex, 0, len(layout.settingsRows)-1)
 	labels := []string{
 		"Update Library",
-		"Equalizer: " + state.Settings.Equalizer.String(),
 		fmt.Sprintf("Volume: %d%%", state.Settings.Volume),
-		"Repeat: " + state.Settings.Repeat.String(),
-		"Shuffle: " + shuffle,
-		"Sleep timer: " + state.SleepTimer.Label(),
 	}
 	if state.ThemesEnabled {
-		name := "Default"
+		name := theme.Default().Name
 		if t := state.SelectedTheme(); t != nil {
 			name = t.Name
 		}
@@ -609,27 +984,19 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 	if state.Library.Refreshing {
 		labels[app.SettingsUpdateLibrary] = "Updating Library..."
 	}
-	for _, region := range layout.settingsRows {
-		d.drawClickableRow(img, region.Bounds, region.Index == selected)
-		d.drawText(img, d.bodyFace, d.truncate(labels[region.Index], region.Bounds.Dx()-22, d.bodyFace), region.Bounds.Min.X+11, region.Bounds.Min.Y+min(20, region.Bounds.Dy()-5), colorText)
+	for i, region := range layout.settingsRows {
+		d.drawTransparentRow(img, region.Bounds, i == selected, i < len(layout.settingsRows)-1)
+		textWidth := region.Bounds.Dx() - 22
+		if i == app.SettingsVolume {
+			textWidth = layout.settingsVolumeDown.Min.X - region.Bounds.Min.X - 14
+		}
+		d.drawText(img, d.bodyFace, d.truncate(labels[i], textWidth, d.bodyFace), region.Bounds.Min.X+11, region.Bounds.Min.Y+min(20, region.Bounds.Dy()-5), colorText)
 	}
-	if layout.settingsCanPageUp {
-		d.drawButton(img, layout.settingsPrevious, "UP", colorText)
-	} else {
-		d.drawButton(img, layout.settingsPrevious, "UP", colorMuted)
-	}
-	if layout.settingsCanPageDown {
-		d.drawButton(img, layout.settingsNext, "DOWN", colorText)
-	} else {
-		d.drawButton(img, layout.settingsNext, "DOWN", colorMuted)
-	}
+	d.drawButton(img, layout.settingsVolumeDown, "−", colorText)
+	d.drawButton(img, layout.settingsVolumeUp, "+", colorText)
 	hints := []string{
 		"Scan music folder for changes",
-		"Cycle sound preset",
-		"Enter: +10; use +/- to adjust",
-		"Cycle Off / All / One",
-		"Toggle shuffled playback",
-		"Cycle Off / 15 / 30 / 60 minutes",
+		"Enter: +10; use − / + to adjust",
 	}
 	if state.ThemesEnabled {
 		hints = append(hints, "Cycle installed JSON themes")
@@ -649,40 +1016,81 @@ func (d *Display) renderError(img *image.RGBA, message string, layout screenLayo
 }
 
 func (d *Display) renderGlobalControls(img *image.RGBA, state app.AppState, layout screenLayout) {
+	if state.Screen == app.ScreenHome {
+		return
+	}
 	if layout.modern {
 		d.renderModernControls(img, state, layout)
 		return
 	}
-	for _, button := range []struct {
-		bounds image.Rectangle
-		label  string
-	}{
-		{layout.back, "BACK"},
-		{layout.previous, "PREV"},
-		{layout.playPause, playbackButtonLabel(state.Player.Status)},
-		{layout.next, "NEXT"},
-	} {
-		d.drawButton(img, button.bounds, button.label, colorText)
-	}
-
-	d.drawButton(img, layout.volumeDown, "-", colorText)
-	d.drawButton(img, layout.volumeUp, "+", colorText)
-	volume := clamp(state.Settings.Volume, 0, 100)
-	d.drawText(img, d.smallFace, "VOLUME", 58, layout.volumeText, colorMuted)
-	volumeBar := layout.volumeBar
-	d.fillRect(img, volumeBar, colorProgress)
-	if filled := volumeBar.Dx() * volume / 100; filled > 0 {
-		d.fillRect(img, image.Rect(volumeBar.Min.X, volumeBar.Min.Y,
-			volumeBar.Min.X+filled, volumeBar.Max.Y), colorAccent)
-	}
-	d.drawText(img, d.smallFace, fmt.Sprintf("%d%%", volume), 162, layout.volumeValue, colorText)
+	d.renderMiniPlayer(img, state, layout)
 }
 
-func playbackButtonLabel(status app.PlaybackStatus) string {
-	if status == app.StatusPlaying {
-		return "PAUSE"
+func (d *Display) renderMiniPlayer(img *image.RGBA, state app.AppState, layout screenLayout) {
+	d.roundedRect(img, layout.miniPlayer, 9, colorPanel)
+	track := state.Player.Track
+	if !state.Player.HasTrack {
+		d.drawText(img, d.smallFace, "Nothing playing", layout.miniPlayer.Min.X+13,
+			layout.miniPlayer.Min.Y+layout.miniPlayer.Dy()/2+4, colorMuted)
+		return
 	}
-	return "PLAY"
+	cover := state.Artwork
+	if cover == nil {
+		cover = state.Library.Artwork[track.ID]
+	}
+	d.drawTrackArtwork(img, layout.miniArtwork, cover)
+	title := track.Title
+	if title == "" {
+		title = "Unknown title"
+	}
+	artist := track.Artist
+	if artist == "" {
+		artist = "Unknown artist"
+	}
+	metadataWidth := layout.miniOpen.Max.X - layout.miniArtwork.Max.X - 9
+	d.drawText(img, d.smallFace, d.fitText(title, metadataWidth, d.smallFace),
+		layout.miniArtwork.Max.X+7, layout.miniPlayer.Min.Y+19, colorText)
+	d.drawText(img, d.smallFace, d.fitText(artist, metadataWidth, d.smallFace),
+		layout.miniArtwork.Max.X+7, layout.miniPlayer.Min.Y+34, colorMuted)
+
+	d.drawSkipIcon(img, d.transportBounds(layout.miniPrevious, app.PreviousPressed{}), false)
+	if state.Player.Status == app.StatusPlaying {
+		d.drawPauseIcon(img, d.transportBounds(layout.miniPlayPause, app.PlayPausePressed{}))
+	} else {
+		d.drawPlayIcon(img, d.transportBounds(layout.miniPlayPause, app.PlayPausePressed{}))
+	}
+	d.drawSkipIcon(img, d.transportBounds(layout.miniNext, app.NextPressed{}), true)
+}
+
+func (d *Display) drawTrackArtwork(img *image.RGBA, rect image.Rectangle, artwork image.Image) {
+	if rect.Empty() {
+		return
+	}
+	if artwork != nil && !artwork.Bounds().Empty() {
+		source := artwork.Bounds()
+		side := min(source.Dx(), source.Dy())
+		source = image.Rect(source.Min.X+(source.Dx()-side)/2, source.Min.Y+(source.Dy()-side)/2,
+			source.Min.X+(source.Dx()+side)/2, source.Min.Y+(source.Dy()+side)/2)
+		xdraw.BiLinear.Scale(img, scaleRect(rect, d.scaleX, d.scaleY), artwork, source, draw.Src, nil)
+		d.roundCoverCorners(img, rect, 4)
+		return
+	}
+	d.roundedRect(img, rect, 4, colorSelected)
+	centerX, centerY := rect.Min.X+rect.Dx()/2, rect.Min.Y+rect.Dy()/2
+	d.fillRect(img, image.Rect(centerX-7, centerY-1, centerX-4, centerY+7), colorAccent)
+	d.fillRect(img, image.Rect(centerX-2, centerY-5, centerX+1, centerY+7), colorText)
+	d.fillRect(img, image.Rect(centerX+3, centerY-3, centerX+6, centerY+7), colorMuted)
+}
+
+func trackDuration(duration time.Duration) string {
+	if duration <= 0 {
+		return "--:--"
+	}
+	seconds := max(0, int64(duration/time.Second))
+	if seconds >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+	}
+	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 }
 
 func (d *Display) drawClickableRow(img *image.RGBA, row image.Rectangle, selected bool) {
@@ -693,7 +1101,7 @@ func (d *Display) drawClickableRow(img *image.RGBA, row image.Rectangle, selecte
 }
 
 func (d *Display) drawButton(img *image.RGBA, bounds image.Rectangle, label string, c color.Color) {
-	d.fillRect(img, bounds, colorPanel)
+	d.roundedRect(img, bounds, 4, colorPanel)
 	width := measure(d.smallFace, label)
 	d.drawText(img, d.smallFace, label,
 		bounds.Min.X+(bounds.Dx()-width)/2, bounds.Min.Y+(bounds.Dy()+d.smallFace.Metrics().Ascent.Ceil()-d.smallFace.Metrics().Descent.Ceil())/2, c)

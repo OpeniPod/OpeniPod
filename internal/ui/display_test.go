@@ -144,6 +144,178 @@ func TestRenderSizeAndControlsUseResponsiveCanvas(t *testing.T) {
 	t.Fatal("wide canvas has no centered Home control")
 }
 
+func TestTracksUseScrollableRowsAndStickyMiniPlayer(t *testing.T) {
+	display := newTestDisplay(t)
+	tracks := make([]music.Track, 20)
+	for i := range tracks {
+		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i)), Title: "A long track title", Artist: "An artist"}
+	}
+	state := app.AppState{
+		Screen:     app.ScreenTracks,
+		Navigation: app.NavigationState{TrackIndex: 10},
+		Player: app.PlayerState{
+			Track:    music.Track{ID: tracks[10].ID, Title: tracks[10].Title, Artist: tracks[10].Artist},
+			HasTrack: true, Status: app.StatusPlaying,
+		},
+		Library: app.LibraryState{Tracks: tracks},
+	}
+	layout := layoutForSize(state, ScreenHeight)
+	if len(layout.trackRows) == 0 || layout.trackRows[0].Index != 5 || layout.trackRows[len(layout.trackRows)-1].Index != 10 {
+		t.Fatalf("visible window = %+v, want indexes 5 through 10", layout.trackRows)
+	}
+	for _, row := range layout.trackRows {
+		if row.Bounds.Max.Y > layout.miniPlayer.Min.Y-6 {
+			t.Errorf("track row %v overlaps sticky player %v", row.Bounds, layout.miniPlayer)
+		}
+	}
+	controls := display.ControlsForSize(state, image.Pt(ScreenWidth, ScreenHeight))
+	for _, pair := range []struct {
+		event  app.Event
+		bounds image.Rectangle
+	}{
+		{app.OpenNowPlaying{}, layout.miniOpen},
+		{app.PreviousPressed{}, layout.miniPrevious},
+		{app.PlayPausePressed{}, layout.miniPlayPause},
+		{app.NextPressed{}, layout.miniNext},
+	} {
+		if !themeUIHasControl(controls, pair.event, pair.bounds) {
+			t.Errorf("missing mini-player control %T at %v", pair.event, pair.bounds)
+		}
+	}
+	img := display.Render(state)
+	centerX := (layout.miniPlayPause.Min.X + layout.miniPlayPause.Max.X) / 2
+	centerY := (layout.miniPlayPause.Min.Y + layout.miniPlayPause.Max.Y) / 2
+	if got, want := img.RGBAAt(centerX, centerY-10), parseThemeColor(theme.Default().Colors.Panel); got != want {
+		t.Errorf("mini-player transport has a circular background: got %v, want panel %v", got, want)
+	}
+	paused := state
+	paused.Player.Status = app.StatusPaused
+	if pausedImage := display.Render(paused); imagesEqualInRect(img, pausedImage, layout.miniPlayPause) {
+		t.Fatal("mini-player button did not switch between pause and play icons")
+	}
+}
+
+func TestHomeRowsHighlightSelection(t *testing.T) {
+	display := newTestDisplay(t)
+	state := app.AppState{Screen: app.ScreenHome}
+	img := display.Render(state)
+	layout := layoutFor(state)
+	row := layout.homeRows[0].Bounds
+
+	state.Navigation.HomeIndex = 1
+	otherSelection := display.Render(state)
+	point := image.Pt(row.Min.X+4, row.Min.Y+6)
+	if got, want := img.RGBAAt(point.X, point.Y), otherSelection.RGBAAt(point.X, point.Y); got == want {
+		t.Fatal("selected home row has no panel highlight")
+	}
+	if got, want := img.RGBAAt(row.Min.X+1, row.Min.Y+8), parseThemeColor(theme.Default().Colors.Accent); got != want {
+		t.Fatalf("selected home row marker = %v, want %v", got, want)
+	}
+	if got, want := otherSelection.RGBAAt(row.Min.X+5, row.Max.Y), parseThemeColor(theme.Default().Colors.Panel); got != want {
+		t.Fatalf("home row separator = %v, want %v", got, want)
+	}
+}
+
+func TestTrackViewportStaysInPlaceAsSelectionMovesUp(t *testing.T) {
+	tracks := make([]music.Track, 20)
+	for i := range tracks {
+		tracks[i].ID = music.TrackID(fmt.Sprintf("track-%d", i))
+	}
+	state := app.AppState{
+		Screen: app.ScreenTracks,
+		Navigation: app.NavigationState{
+			TrackIndex:        19,
+			TrackScrollOffset: 14,
+		},
+		Library: app.LibraryState{Tracks: tracks},
+	}
+	atBottom := layoutFor(state)
+	state.Navigation.TrackIndex = 18
+	movingUp := layoutFor(state)
+	if len(atBottom.trackRows) != len(movingUp.trackRows) {
+		t.Fatalf("visible row count changed: bottom=%d moving up=%d",
+			len(atBottom.trackRows), len(movingUp.trackRows))
+	}
+	for i := range atBottom.trackRows {
+		if atBottom.trackRows[i] != movingUp.trackRows[i] {
+			t.Fatalf("viewport moved before selection reached its top: bottom=%+v moving up=%+v",
+				atBottom.trackRows, movingUp.trackRows)
+		}
+	}
+	if got := movingUp.trackRows[0].Index; got != 14 {
+		t.Fatalf("first visible track = %d, want 14", got)
+	}
+}
+
+func TestTopEdgeShowsScreenHeader(t *testing.T) {
+	display := newTestDisplay(t)
+	headings := map[app.Screen]string{
+		app.ScreenTracks: "Tracks", app.ScreenNowPlaying: "OpeniPod", app.ScreenSettings: "Settings",
+	}
+	for _, visual := range []theme.Theme{theme.Default(), theme.Cassette()} {
+		for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks, app.ScreenNowPlaying, app.ScreenSettings} {
+			state := themeUITestState(visual, screen)
+			state.Library.Refreshing = true
+			state.SleepTimer = app.SleepTimerState{Duration: 15 * time.Minute, Remaining: 14 * time.Minute}
+			layout := layoutFor(state)
+			img := display.Render(state)
+			want := image.NewRGBA(img.Bounds())
+			background := *display
+			background.palette = &visual.Colors
+			background.scaleX, background.scaleY = 1, 1
+			background.canvasSize = img.Bounds().Size()
+			background.drawBackground(want, layout, visual.NowPlaying.Artwork == "cassette")
+			bottom := 24
+			if screen == app.ScreenHome &&
+				countPixelsInRect(img, image.Rect(margin, 25, contentRight, 50), parseThemeColor(visual.Colors.Text)) == 0 {
+				t.Errorf("%s Home is missing the OpeniPod title", visual.Name)
+			}
+			if screen != app.ScreenHome {
+				background.renderBackHeader(want, layout.back, time.Now())
+				bottom = backButtonSize
+			}
+			if title := headings[screen]; title != "" {
+				background.renderScreenHeading(want, layout.back, title)
+				if countPixelsInRect(img, image.Rect(ScreenWidth/2, 0, contentRight, bottom), parseThemeColor(visual.Colors.Text)) == 0 {
+					t.Errorf("%s heading %q is missing from the right side", visual.Name, title)
+				}
+			}
+			if !imagesEqualInRect(img, want, image.Rect(0, 0, ScreenWidth, bottom)) {
+				t.Errorf("%s screen %v drew additional content in the top row", visual.Name, screen)
+			}
+		}
+	}
+}
+
+func TestTrackArtworkAndDurationAreRendered(t *testing.T) {
+	display := newTestDisplay(t)
+	cover := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			cover.SetRGBA(x, y, color.RGBA{R: 220, G: 35, B: 45, A: 255})
+		}
+	}
+	track := music.Track{ID: "covered", Title: "Track", Artist: "Artist", Duration: 4*time.Minute + 7*time.Second}
+	state := app.AppState{
+		Screen: app.ScreenTracks,
+		Library: app.LibraryState{
+			Tracks:  []music.Track{track},
+			Artwork: map[music.TrackID]image.Image{track.ID: cover},
+		},
+	}
+	img := display.Render(state)
+	artwork := layoutFor(state).trackRows[0].Bounds
+	if got := img.RGBAAt(artwork.Min.X+20, artwork.Min.Y+16); got != (color.RGBA{R: 220, G: 35, B: 45, A: 255}) {
+		t.Fatalf("track cover center = %v", got)
+	}
+	if got := trackDuration(track.Duration); got != "4:07" {
+		t.Fatalf("track duration = %q, want 4:07", got)
+	}
+	if got := trackDuration(0); got != "--:--" {
+		t.Fatalf("unknown duration = %q, want --:--", got)
+	}
+}
+
 func TestRenderPixelsRasterizesFontsAtOutputResolution(t *testing.T) {
 	display := newTestDisplay(t)
 	state := app.AppState{
@@ -213,9 +385,6 @@ func TestSettingsSelectionFollowsSelectedItem(t *testing.T) {
 		{name: "update library", selected: 0},
 		{name: "equalizer", selected: 1},
 		{name: "volume", selected: app.SettingsVolume},
-		{name: "repeat", selected: app.SettingsRepeat},
-		{name: "shuffle", selected: app.SettingsShuffle},
-		{name: "sleep timer", selected: app.SettingsSleepTimer},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := app.AppState{
@@ -236,16 +405,34 @@ func TestSettingsSelectionFollowsSelectedItem(t *testing.T) {
 	}
 }
 
-func TestSettingsRendersEqualizerPreset(t *testing.T) {
+func TestSettingsRowsAreTransparentAndSeparated(t *testing.T) {
+	display := newTestDisplay(t)
+	state := app.AppState{Screen: app.ScreenSettings, Navigation: app.NavigationState{SettingsIndex: 0}}
+	img := display.Render(state)
+	otherSelection := state
+	otherSelection.Navigation.SettingsIndex = 1
+	otherImg := display.Render(otherSelection)
+	row := layoutFor(state).settingsRows[0].Bounds
+	point := image.Pt(row.Min.X+4, row.Min.Y+5)
+	if got, want := img.RGBAAt(point.X, point.Y), otherImg.RGBAAt(point.X, point.Y); got != want {
+		t.Fatalf("settings row has an opaque background: selected=%v unselected=%v", got, want)
+	}
+	if got, want := img.RGBAAt(row.Min.X+5, row.Max.Y), parseThemeColor(theme.Default().Colors.Panel); got != want {
+		t.Fatalf("settings row separator = %v, want %v", got, want)
+	}
+}
+
+func TestTrackPopupRendersEqualizerPreset(t *testing.T) {
 	display := newTestDisplay(t)
 	settingsState := func(preset app.EqualizerPreset) app.AppState {
 		return app.AppState{
-			Screen:     app.ScreenSettings,
-			Navigation: app.NavigationState{SettingsIndex: 1},
-			Settings:   app.SettingsState{Equalizer: preset},
+			Screen:       app.ScreenNowPlaying,
+			TrackOptions: app.TrackOptionsEqualizer,
+			Settings:     app.SettingsState{Equalizer: preset},
 		}
 	}
-	region := layoutFor(app.AppState{}).settingsRows[app.SettingsEqualizer].Bounds
+	state := settingsState(app.EqualizerOff)
+	region := trackPopupBounds(state, layoutFor(state).trackOptions, ScreenHeight)
 	off := display.Render(settingsState(app.EqualizerOff))
 	bassBoost := display.Render(settingsState(app.EqualizerBassBoost))
 	vocal := display.Render(settingsState(app.EqualizerVocal))
@@ -260,7 +447,7 @@ func TestSettingsRendersEqualizerPreset(t *testing.T) {
 func TestSettingsControlsAndModeLabels(t *testing.T) {
 	display := newTestDisplay(t)
 	state := app.AppState{Screen: app.ScreenSettings, Settings: app.DefaultSettings()}
-	for _, index := range []int{app.SettingsVolume, app.SettingsRepeat, app.SettingsShuffle} {
+	for _, index := range []int{app.SettingsVolume} {
 		state.Navigation.SettingsIndex = index
 		before := display.Render(state)
 		found := false
@@ -288,8 +475,17 @@ func TestSettingsControlsAndModeLabels(t *testing.T) {
 			t.Fatalf("setting %d label did not change", index)
 		}
 	}
-	if state.Settings.Volume != 60 || state.Settings.Repeat != app.RepeatAll || !state.Settings.Shuffle {
+	if state.Settings.Volume != 60 {
 		t.Fatalf("pointer settings = %+v", state.Settings)
+	}
+	// Keep selection identical when comparing value pixels, not highlights.
+	state.Navigation.SettingsIndex = 0
+	after := display.Render(state)
+	for _, index := range []int{app.SettingsVolume} {
+		region := layoutFor(state).settingsRows[index].Bounds
+		if imagesEqualInRect(before, after, region) {
+			t.Fatalf("setting %d label did not change", index)
+		}
 	}
 }
 
@@ -388,15 +584,34 @@ func TestControlsOmitTrackActivationForEmptyLibrary(t *testing.T) {
 }
 
 func TestControlsExposeGlobalActionsOnEveryScreen(t *testing.T) {
-	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenTracks, app.ScreenNowPlaying, app.ScreenSettings} {
-		controls := Controls(app.AppState{Screen: screen})
-		for _, event := range []app.Event{
-			app.BackPressed{}, app.PreviousPressed{}, app.PlayPausePressed{}, app.NextPressed{},
-			app.VolumeChanged{Delta: -10}, app.VolumeChanged{Delta: 10},
-		} {
+	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenNowPlaying, app.ScreenSettings} {
+		controls := Controls(app.AppState{Screen: screen, Player: app.PlayerState{HasTrack: true}})
+		events := []app.Event{app.PreviousPressed{}, app.PlayPausePressed{}, app.NextPressed{}}
+		if screen != app.ScreenHome {
+			events = append(events, app.BackPressed{})
+		}
+		if screen == app.ScreenSettings {
+			events = append(events, app.VolumeChanged{Delta: -10}, app.VolumeChanged{Delta: 10})
+		}
+		for _, event := range events {
 			if !hasControlEvent(controls, event) {
 				t.Errorf("screen %v missing control event %#v", screen, event)
 			}
+		}
+	}
+	state := app.AppState{
+		Screen: app.ScreenTracks,
+		Player: app.PlayerState{HasTrack: true},
+	}
+	controls := Controls(state)
+	for _, event := range []app.Event{app.BackPressed{}, app.OpenNowPlaying{}, app.PreviousPressed{}, app.PlayPausePressed{}, app.NextPressed{}} {
+		if !hasControlEvent(controls, event) {
+			t.Errorf("Tracks mini-player missing control event %#v", event)
+		}
+	}
+	for _, event := range []app.Event{app.VolumeChanged{Delta: -10}, app.VolumeChanged{Delta: 10}} {
+		if hasControlEvent(controls, event) {
+			t.Errorf("Tracks still exposes global control event %#v", event)
 		}
 	}
 }
@@ -569,6 +784,14 @@ func TestLibraryRefreshStatusVisibleAcrossScreens(t *testing.T) {
 		idle := display.Render(state)
 		state.Library.Refreshing = true
 		busy := display.Render(state)
+		layout := layoutFor(state)
+		region := layout.statusFooter
+		switch screen {
+		case app.ScreenHome:
+			region = layout.homeRows[app.HomeLibrary].Bounds
+		case app.ScreenSettings:
+			region = layout.settingsRows[app.SettingsUpdateLibrary].Bounds
+		}
 		if imagesEqualInRect(idle, busy, header) || countPixelsInRect(busy, header, parseThemeColor(theme.Default().Colors.Accent)) == 0 {
 			t.Errorf("screen %v did not show refresh status at the reclaimed top edge", screen)
 		}
@@ -581,25 +804,22 @@ func TestLibraryRefreshStatusVisibleAcrossScreens(t *testing.T) {
 	}
 }
 
-func TestContinueListeningRowAndHitArea(t *testing.T) {
+func TestContinueListeningHeroAndHitArea(t *testing.T) {
 	display := newTestDisplay(t)
 	track := music.Track{ID: "saved", Title: "A very long saved track title to check clipping", Duration: time.Minute}
 	state, _ := app.Reduce(app.AppState{Library: app.LibraryState{Tracks: []music.Track{track}}}, app.PlaybackRestored{Track: track, Position: 15 * time.Second})
 	for _, size := range []image.Point{image.Pt(ScreenWidth, ScreenHeight), image.Pt(ScreenWidth, 427), image.Pt(569, ScreenHeight)} {
 		layout := layoutForSize(state, size.Y)
-		if len(layout.homeRows) != 4 {
-			t.Fatalf("home rows = %d, want four", len(layout.homeRows))
+		if len(layout.homeRows) != 3 {
+			t.Fatalf("home rows = %d, want three", len(layout.homeRows))
 		}
-		row := layout.homeRows[app.HomeContinueListening].Bounds
-		if row.Min.Y < layout.homeRows[2].Bounds.Max.Y || row.Max.Y > layout.contentBottom-20 {
-			t.Fatalf("continue row overlaps another row or track count: %v", row)
-		}
+		row := layout.homeArtwork
 		want := row.Add(image.Pt((size.X-ScreenWidth)/2, 0))
 		event := app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeContinueListening, TrackID: track.ID}
 		found := false
 		for _, control := range ControlsForSize(state, size) {
 			if control.Event == event {
-				found = control.Bounds == want
+				found = found || control.Bounds == want
 			}
 		}
 		if !found {

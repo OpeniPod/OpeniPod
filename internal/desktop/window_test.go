@@ -162,7 +162,7 @@ func TestWindowResizeFillsSurfaceAndCentersWideContent(t *testing.T) {
 
 func TestWindowResizeUsesTallCanvasAndPinsBottomControls(t *testing.T) {
 	window, native := newTestWindow(t)
-	state := app.AppState{Screen: app.ScreenHome}
+	state := app.AppState{Screen: app.ScreenSettings, Player: app.PlayerState{HasTrack: true}}
 	if err := window.Render(state); err != nil {
 		t.Fatal(err)
 	}
@@ -178,11 +178,11 @@ func TestWindowResizeUsesTallCanvasAndPinsBottomControls(t *testing.T) {
 		t.Fatalf("presented surface = %v, want 720x1280", got)
 	}
 	for _, control := range window.controls {
-		if control.Event == (app.NextPressed{}) && control.Bounds.Min.Y != 361 {
-			t.Fatalf("transport control top = %d, want 361", control.Bounds.Min.Y)
+		if control.Event == (app.NextPressed{}) && control.Bounds.Min.Y != 379 {
+			t.Fatalf("transport control top = %d, want 379", control.Bounds.Min.Y)
 		}
-		if control.Event == (app.VolumeChanged{Delta: 10}) && control.Bounds.Max.Y != 425 {
-			t.Fatalf("volume control bottom = %d, want 425", control.Bounds.Max.Y)
+		if control.Event == (app.VolumeChanged{Delta: 10}) && control.Bounds.Max.Y >= 367 {
+			t.Fatalf("volume control overlaps footer: bottom = %d", control.Bounds.Max.Y)
 		}
 	}
 }

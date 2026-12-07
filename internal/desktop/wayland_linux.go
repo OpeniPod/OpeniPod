@@ -57,7 +57,7 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 			_ = window.resizeWithScale(image.Pt(width, height), scale)
 		},
 		Key: func(keyval, state uint32) bool {
-			event, _ := keyEvent(waylandKeyEvent(keyval, state))
+			event := window.keyAction(waylandKeyEvent(keyval, state))
 			return send(event)
 		},
 		Pointer: func(x, y float64, kind int) bool {
@@ -71,7 +71,7 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 			send(window.pointerEvent(event))
 			return true
 		},
-		Scroll: func(delta int) bool { return send(app.Scroll{Delta: delta}) },
+		Scroll: func(delta int) bool { return send(window.scrollEvent(delta)) },
 		Blur:   window.cancelPointer,
 		Close:  cancel,
 		Draw: func(cr uintptr) {

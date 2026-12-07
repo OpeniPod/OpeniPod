@@ -21,19 +21,19 @@ func TestTapUsesRenderedPixelAtSmallSize(t *testing.T) {
 	}
 	receive(t, native.frames)
 	frame := receive(t, native.frames)
-	if frame.RGBAAt(12, 19) == frame.RGBAAt(12, 18) || frame.RGBAAt(12, 19) != frame.RGBAAt(12, 20) {
-		t.Fatal("expected the first visible row to start at y=19")
+	if frame.RGBAAt(8, 100) == frame.RGBAAt(8, 99) || frame.RGBAAt(8, 100) != frame.RGBAAt(8, 101) {
+		t.Fatal("expected the first visible row to start at y=100")
 	}
 
-	// The center of destination pixel (12, 19) maps to logical pixel (25, 39).
+	// The center of destination pixel (8, 100) maps to logical pixel (17, 201).
 	// That is the visible top edge of the first Home control. Mapping the
-	// destination edge instead would produce y=38 and miss it.
-	press := mouse.Event{X: 12, Y: 19, Button: mouse.ButtonLeft, Direction: mouse.DirPress}
+	// destination edge instead would produce y=200 and miss it.
+	press := mouse.Event{X: 8, Y: 100, Button: mouse.ButtonLeft, Direction: mouse.DirPress}
 	if got := window.pointerEvent(press); got != nil {
 		t.Fatalf("press emitted %#v before release", got)
 	}
 	press.Direction = mouse.DirRelease
-	want := app.ItemActivated{Screen: app.ScreenHome, Index: 0}
+	want := app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeLibrary}
 	if got := window.pointerEvent(press); got != want {
 		t.Fatalf("tap at visible edge = %#v, want %#v", got, want)
 	}
@@ -41,7 +41,7 @@ func TestTapUsesRenderedPixelAtSmallSize(t *testing.T) {
 
 func TestTapNeedsMatchingPressAndRelease(t *testing.T) {
 	window, _ := newTestWindow(t)
-	if err := window.Render(app.AppState{Screen: app.ScreenHome}); err != nil {
+	if err := window.Render(app.AppState{Screen: app.ScreenSettings}); err != nil {
 		t.Fatal(err)
 	}
 	first := logicalMouseEvent(image.Pt(50, 55), mouse.DirRelease)
@@ -58,7 +58,7 @@ func TestTapNeedsMatchingPressAndRelease(t *testing.T) {
 
 func TestTapCancelsAfterDragEvenWhenPointerReturns(t *testing.T) {
 	window, _ := newTestWindow(t)
-	if err := window.Render(app.AppState{Screen: app.ScreenHome}); err != nil {
+	if err := window.Render(app.AppState{Screen: app.ScreenSettings}); err != nil {
 		t.Fatal(err)
 	}
 	window.pointerEvent(logicalMouseEvent(image.Pt(50, 55), mouse.DirPress))
@@ -75,7 +75,9 @@ func TestTapSurvivesRepaintAndAllowsSmallPointerJitter(t *testing.T) {
 	if err := window.Render(state); err != nil {
 		t.Fatal(err)
 	}
-	window.pointerEvent(logicalMouseEvent(image.Pt(50, 55), mouse.DirPress))
+	want := app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeLibrary}
+	press := clickControl(t, state, want, window.size)
+	window.pointerEvent(press)
 	if err := window.Render(state); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +89,7 @@ func TestTapSurvivesRepaintAndAllowsSmallPointerJitter(t *testing.T) {
 
 func TestResizeCancelsPendingTap(t *testing.T) {
 	window, _ := newTestWindow(t)
-	if err := window.Render(app.AppState{Screen: app.ScreenHome}); err != nil {
+	if err := window.Render(app.AppState{Screen: app.ScreenSettings}); err != nil {
 		t.Fatal(err)
 	}
 	window.pointerEvent(logicalMouseEvent(image.Pt(50, 55), mouse.DirPress))
@@ -101,7 +103,7 @@ func TestResizeCancelsPendingTap(t *testing.T) {
 
 func TestFocusLossCancelsPendingTap(t *testing.T) {
 	window, native := newTestWindow(t)
-	if err := window.Render(app.AppState{Screen: app.ScreenHome}); err != nil {
+	if err := window.Render(app.AppState{Screen: app.ScreenSettings}); err != nil {
 		t.Fatal(err)
 	}
 	press := logicalMouseEvent(image.Pt(50, 55), mouse.DirPress)
@@ -122,6 +124,26 @@ func TestFocusLossCancelsPendingTap(t *testing.T) {
 	case got := <-events:
 		t.Fatalf("unexpected event after focus loss: %#v", got)
 	default:
+	}
+}
+
+func TestTrackListSwipeScrollsRows(t *testing.T) {
+	window, _ := newTestWindow(t)
+	tracks := make([]music.Track, 20)
+	for i := range tracks {
+		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i))}
+	}
+	state := app.AppState{Screen: app.ScreenTracks, Library: app.LibraryState{Tracks: tracks}}
+	if err := window.Render(state); err != nil {
+		t.Fatal(err)
+	}
+	start := image.Pt(50, 121)
+	end := image.Pt(50, 50)
+	window.pointerEvent(logicalMouseEvent(start, mouse.DirPress))
+	window.pointerEvent(logicalMouseEvent(end, mouse.DirNone))
+	press := *window.press
+	if got := window.pointerEvent(logicalMouseEvent(end, mouse.DirRelease)); got != (app.TrackListScrolled{Delta: 2, VisibleRows: 6}) {
+		t.Fatalf("upward track-list swipe = %#v, want two rows down; press=%+v rows=%+v", got, press, window.controls)
 	}
 }
 

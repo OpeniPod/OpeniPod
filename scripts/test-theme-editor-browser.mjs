@@ -335,6 +335,34 @@ async function main() {
   })()`);
   console.log('PASS: both native-renderer PNG previews loaded in isolated Chromium');
 
+  if (process.argv.includes('--cassette')) {
+    await setControl('#status', 'paused', 'change');
+    await pause(500);
+    const colors = await evaluate('JSON.stringify(theme.colors)');
+    const before = await images();
+    await setControl('#artwork select', 'cassette');
+    await waitImages(before, ['playing'], 480);
+    assert.equal(await evaluate('JSON.stringify(theme.colors)'), colors,
+      'cassette selection changed the classic palette');
+    await pause(400);
+    const pausedHash = await vinylHash();
+    await pause(500);
+    assert.equal(await vinylHash(), pausedHash, 'paused cassette moved');
+    await setControl('#status', 'playing', 'change');
+    await ready('cassette reel animation', async () => {
+      const current = await vinylHash();
+      return current !== pausedHash ? current : false;
+    }, 5000);
+    await evaluate("document.getElementById('reset').click()");
+    await waitFor('original vinyl restored', "document.querySelector('#artwork select').value === 'vinyl'");
+    assert.equal(await evaluate('JSON.stringify(theme.colors)'), colors);
+    assert.deepEqual(errors, [], `browser errors: ${errors.join('; ')}`);
+    assert.deepEqual(badResponses, []);
+    console.log('PASS: detailed cassette renders, rotates, freezes on pause and preserves the classic palette');
+    console.log('PASS: original vinyl restored; isolated browser and editor will be stopped');
+    return;
+  }
+
   // Editor appearance is independent from the exported player theme.
   const originalTheme = await evaluate('JSON.stringify(theme)');
   const appearance = async () => evaluate('({mode:document.documentElement.dataset.editorTheme, background:getComputedStyle(document.documentElement).backgroundColor})');
@@ -416,7 +444,7 @@ async function main() {
   const exported=await ready('downloaded JSON file',async()=>JSON.parse(await readFile(downloadPath,'utf8')));
   assert.deepEqual(exported,savedTheme);
   await evaluate("document.getElementById('reset').click()");
-  await waitFor('reset before import',`theme.name==='Default'`);
+  await waitFor('reset before import',`theme.name==='Vinyl'`);
   const {root}=await cdp('DOM.getDocument');
   const {nodeId}=await cdp('DOM.querySelector',{nodeId:root.nodeId,selector:'#file'});
   await cdp('DOM.setFileInputFiles',{nodeId,files:[downloadPath]});
@@ -427,7 +455,7 @@ async function main() {
   if (screenshotDir) await writeFile(path.join(screenshotDir,'browser-roundtrip.json'),JSON.stringify(exported,null,2)+'\n');
 
   await evaluate("document.getElementById('reset').click()");
-  await waitFor('reset before vinyl',`theme.name==='Default'`);
+  await waitFor('reset before vinyl',`theme.name==='Vinyl'`);
   const beforeShort=await images();
   await setControl('#height',320,'change');
   await waitImages(beforeShort);
@@ -489,7 +517,7 @@ async function main() {
   const clicked = await evaluate(`(() => {document.getElementById('reset').click();return true;})()`);
   assert.ok(clicked);
   await waitFor('default reset in editor', `(() => {
-    return document.querySelector('#identity input')?.value==='Default' &&
+    return document.querySelector('#identity input')?.value==='Vinyl' &&
       document.querySelector('#artwork select')?.value==='cover' &&
       document.querySelectorAll('#layout input[type=number]')[4]?.value==='33' &&
       document.querySelector('#colors input[type=color]')?.value==='#12112b';

@@ -12,6 +12,12 @@ type Event interface{ isEvent() }
 
 type Scroll struct{ Delta int }
 
+type TrackListScrolled struct{ Delta, VisibleRows int }
+type TrackListScrolledTo struct{ Offset, VisibleRows, TrackCount int }
+
+func (TrackListScrolled) isEvent()   {}
+func (TrackListScrolledTo) isEvent() {}
+
 // ItemActivated selects and activates an absolute row index. Screen lets the
 // reducer ignore clicks queued from a screen that is no longer open. TrackID
 // identifies the rendered track row even if a background refresh replaces it.
@@ -43,6 +49,12 @@ func (SystemVolumeChanged) isEvent() {}
 
 type RepeatChanged struct{ Mode RepeatMode }
 type ShuffleChanged struct{ Enabled bool }
+type RepeatPressed struct{}
+type ShufflePressed struct{}
+
+func (RepeatPressed) isEvent()  {}
+func (ShufflePressed) isEvent() {}
+
 type QuitRequested struct{}
 
 const SeekStep = 5 * time.Second

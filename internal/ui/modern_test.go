@@ -21,6 +21,157 @@ func modernTestState() app.AppState {
 	return s
 }
 
+func TestDefaultNowPlayingUsesLargeVinylAndStatusIndicators(t *testing.T) {
+	s := modernTestState()
+	if got := activeTheme(s).NowPlaying.Artwork; got != "vinyl" {
+		t.Fatalf("default artwork = %q, want vinyl", got)
+	}
+	layout := layoutForSize(s, ScreenHeight)
+	if layout.artwork.Dx() < ScreenWidth/2 || layout.artwork.Dx() != layout.artwork.Dy() {
+		t.Fatalf("default vinyl is not prominent and square: %v", layout.artwork)
+	}
+	display := newTestDisplay(t)
+	sourceBounds := display.vinyl.source.Bounds()
+	if sourceBounds.Dx() != sourceBounds.Dy() || display.vinyl.source.NRGBAAt(sourceBounds.Min.X, sourceBounds.Min.Y).A != 0 {
+		t.Fatalf("embedded vinyl should be a square transparent PNG: %v", sourceBounds)
+	}
+	img := display.Render(s)
+	for _, point := range []image.Point{image.Pt(168, 11), image.Pt(192, 4), image.Pt(207, 6)} {
+		if got := img.RGBAAt(point.X, point.Y); got == parseThemeColor(theme.Default().Colors.Background) {
+			t.Errorf("status indicator not drawn at %v", point)
+		}
+	}
+	for _, control := range Controls(s) {
+		if _, ok := control.Event.(app.VolumeChanged); ok {
+			t.Fatalf("Now Playing exposed hidden volume control: %+v", control)
+		}
+	}
+}
+
+func TestNowPlayingUsesPlaybackControlsAndFlipsNextIcon(t *testing.T) {
+	display := newTestDisplay(t)
+	display.scaleX, display.scaleY = 1, 1
+	bounds := image.Rect(0, 0, 40, 40)
+	previous := image.NewRGBA(bounds)
+	next := image.NewRGBA(bounds)
+	display.drawSkipIcon(previous, bounds, false)
+	display.drawSkipIcon(next, bounds, true)
+	centerX := func(img *image.RGBA) float64 {
+		var alphaSum uint64
+		var weightedX float64
+		for y := 0; y < bounds.Dy(); y++ {
+			for x := 0; x < bounds.Dx(); x++ {
+				alpha := uint64(img.RGBAAt(x, y).A)
+				alphaSum += alpha
+				weightedX += float64(x) * float64(alpha)
+			}
+		}
+		return weightedX / float64(alphaSum)
+	}
+	midpoint := float64(bounds.Dx()-1) / 2
+	if previousCenter, nextCenter := centerX(previous), centerX(next); previousCenter <= midpoint || nextCenter >= midpoint {
+		t.Fatalf("skip icon centers = %.1f / %.1f, want previous right of and next left of midpoint %.1f",
+			previousCenter, nextCenter, midpoint)
+	}
+
+	playingState := modernTestState()
+	playingState.Player.Status = app.StatusPlaying
+	playing := display.Render(playingState)
+	pausedState := playingState
+	pausedState.Player.Status = app.StatusPaused
+	paused := display.Render(pausedState)
+	if imagesEqualInRect(playing, paused, layoutFor(playingState).playPause) {
+		t.Fatal("play and pause states rendered the same playback button")
+	}
+}
+
+func TestSkipIconHasGapBetweenTriangleAndBar(t *testing.T) {
+	display := newTestDisplay(t)
+	display.scaleX, display.scaleY = 1, 1
+	bounds := image.Rect(0, 0, 100, 100)
+	img := image.NewRGBA(bounds)
+	display.drawSkipIcon(img, bounds, false)
+	if got := img.RGBAAt(58, 50); got.A == 0 {
+		t.Fatal("skip triangle is missing")
+	}
+	if got := img.RGBAAt(60, 50); got.A != 0 {
+		t.Fatalf("gap between triangle and bar is filled: %v", got)
+	}
+	if got := img.RGBAAt(67, 50); got.A == 0 {
+		t.Fatal("skip bar is missing")
+	}
+}
+
+func TestGoPauseIconHasTwoRoundedBars(t *testing.T) {
+	display := newTestDisplay(t)
+	display.scaleX, display.scaleY = 1, 1
+	bounds := image.Rect(0, 0, 40, 40)
+	img := image.NewRGBA(bounds)
+	display.drawPauseIcon(img, bounds)
+	for _, point := range []image.Point{image.Pt(14, 20), image.Pt(25, 20)} {
+		if got := img.RGBAAt(point.X, point.Y); got.A == 0 {
+			t.Errorf("pause bar is missing at %v", point)
+		}
+	}
+	if got := img.RGBAAt(20, 20); got.A != 0 {
+		t.Errorf("pause icon gap is filled: %v", got)
+	}
+	if got := img.RGBAAt(8, 8); got.A != 0 {
+		t.Errorf("pause icon has a square corner: %v", got)
+	}
+}
+
+func TestGoPlayIconIsRoundedAndPointsRight(t *testing.T) {
+	display := newTestDisplay(t)
+	display.scaleX, display.scaleY = 1, 1
+	bounds := image.Rect(0, 0, 40, 40)
+	img := image.NewRGBA(bounds)
+	display.drawPlayIcon(img, bounds)
+	if got := img.RGBAAt(28, 20); got.A == 0 {
+		t.Fatal("play icon has no filled right-pointing tip")
+	}
+	if got := img.RGBAAt(8, 8); got.A != 0 {
+		t.Fatalf("play icon has a square corner at %v", got)
+	}
+}
+
+func TestNowPlayingTransportButtonsHaveNoCircleBackground(t *testing.T) {
+	display := newTestDisplay(t)
+	state := modernTestState()
+	img := display.Render(state)
+	layout := layoutFor(state)
+	for _, control := range []struct {
+		bounds image.Rectangle
+		fill   string
+	}{
+		{layout.previous, activeTheme(state).Colors.Panel},
+		{layout.playPause, activeTheme(state).Colors.Accent},
+		{layout.next, activeTheme(state).Colors.Panel},
+	} {
+		bounds := control.bounds
+		point := image.Pt((bounds.Min.X+bounds.Max.X)/2, bounds.Min.Y+1)
+		if got, fill := img.RGBAAt(point.X, point.Y), parseThemeColor(control.fill); got == fill {
+			t.Errorf("transport button at %v still has its circle background at %v: %v",
+				bounds, point, got)
+		}
+	}
+}
+
+func TestNowPlayingBackgroundGlowsAroundVinylAndDarkensAtEdges(t *testing.T) {
+	s := modernTestState()
+	display := newTestDisplay(t)
+	img := display.Render(s)
+	layout := layoutFor(s)
+	nearVinyl := img.RGBAAt(layout.artwork.Max.X+3, (layout.artwork.Min.Y+layout.artwork.Max.Y)/2)
+	edge := img.RGBAAt(0, ScreenHeight-1)
+	if nearVinyl.R+nearVinyl.G+nearVinyl.B <= edge.R+edge.G+edge.B {
+		t.Fatalf("background is not brighter beside the vinyl: near=%v edge=%v", nearVinyl, edge)
+	}
+	if edge != parseThemeColor(activeTheme(s).Colors.Background) {
+		t.Fatalf("outer edge = %v, want theme background %v", edge, activeTheme(s).Colors.Background)
+	}
+}
+
 func TestModernProgressSeekUsesFullTouchRegionAndStableTrackID(t *testing.T) {
 	for _, status := range []app.PlaybackStatus{app.StatusPlaying, app.StatusPaused} {
 		for _, size := range []image.Point{image.Pt(240, 320), image.Pt(240, 480), image.Pt(569, 480)} {
@@ -104,7 +255,7 @@ func TestModernNowPlayingOrderedBlocksAndControlsDisjoint(t *testing.T) {
 					if layout.playPause.Min.Y >= layout.metadata.Min.Y {
 						t.Errorf("modern theme block order not applied: %v %v", layout.playPause, layout.metadata)
 					}
-					regions := []image.Rectangle{layout.back, layout.previous, layout.playPause, layout.next, layout.volumeDown, layout.volumeUp, layout.metadata, layout.playbackInfo, layout.progressHit}
+					regions := []image.Rectangle{layout.back, layout.previous, layout.playPause, layout.next, layout.metadata, layout.progressHit}
 					if !layout.playbackModes.Empty() {
 						regions = append(regions, layout.playbackModes)
 					}
@@ -152,7 +303,7 @@ func TestModernNativePanelCompatibilityLeavesSameLayout(t *testing.T) {
 		d := newTestDisplay(t)
 		compat := newTestDisplay(t)
 		compat.UseNativePanel()
-		if layout.back.Min.Y != 3 {
+		if layout.back.Min.Y != 0 {
 			t.Fatalf("modern content did not reclaim former 18px top bar at %d: %v", h, layout.back)
 		}
 		normal := d.RenderSize(s, image.Pt(240, h))
