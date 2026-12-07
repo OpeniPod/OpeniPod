@@ -24,9 +24,9 @@ func TestScrollClampsSelection(t *testing.T) {
 		{"tracks lower bound", ScreenTracks, 0, -3, 0},
 		{"tracks upper bound", ScreenTracks, 1, 5, 1},
 		{"empty tracks", ScreenTracks, 0, 1, 0},
-		{"settings reaches equalizer", ScreenSettings, 0, 1, 1},
+		{"settings reaches volume", ScreenSettings, 0, 1, 1},
 		{"settings lower bound", ScreenSettings, 0, -2, 0},
-		{"settings upper bound", ScreenSettings, 1, 10, SettingsSleepTimer},
+		{"settings upper bound", ScreenSettings, 1, 10, SettingsVolume},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			state := AppState{
@@ -295,25 +295,21 @@ func TestSelectingUpdateLibraryRequestsRefresh(t *testing.T) {
 	}
 }
 
-func TestSettingsNavigationSelectsAndCyclesEqualizer(t *testing.T) {
-	state := AppState{Screen: ScreenSettings}
-	state, _ = Reduce(state, Scroll{Delta: 1})
-	if state.Navigation.SettingsIndex != 1 {
-		t.Fatalf("settings index = %d, want equalizer at 1", state.Navigation.SettingsIndex)
+func TestTrackOptionsBackReturnsToPlayerBeforeLeavingTrack(t *testing.T) {
+	state := AppState{Screen: ScreenNowPlaying}
+	for _, event := range []Event{
+		TrackOptionsChanged{Page: TrackOptionsMenu},
+		TrackOptionsChanged{Page: TrackOptionsEqualizer},
+		BackPressed{},
+	} {
+		state, _ = Reduce(state, event)
 	}
-	state, commands := Reduce(state, SelectPressed{})
-	if state.Settings.Equalizer != EqualizerBassBoost {
-		t.Fatalf("selected equalizer = %q, want Bass boost", state.Settings.Equalizer)
+	if state.TrackOptions != TrackOptionsMenu || state.Screen != ScreenNowPlaying {
+		t.Fatal("Back from Equalizer did not return to track menu")
 	}
-	if len(commands) != 2 {
-		t.Fatalf("commands = %#v, want set equalizer and save settings", commands)
-	}
-	if _, ok := commands[0].(setEqualizer); !ok {
-		t.Fatalf("first command = %#v, want set equalizer", commands[0])
-	}
-	state, _ = Reduce(state, Scroll{Delta: -1})
-	if state.Navigation.SettingsIndex != 0 {
-		t.Fatalf("settings index after moving back = %d, want Update Library at 0", state.Navigation.SettingsIndex)
+	state, _ = Reduce(state, BackPressed{})
+	if state.TrackOptions != TrackOptionsClosed || state.Screen != ScreenNowPlaying {
+		t.Fatal("Back from track menu left Now Playing")
 	}
 }
 

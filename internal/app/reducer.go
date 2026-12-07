@@ -36,6 +36,44 @@ func (refreshLibrary) isCommand() {}
 // Reduce computes a state transition and its side effects without performing I/O.
 func Reduce(state AppState, event Event) (AppState, []command) {
 	switch e := event.(type) {
+	case TrackListScrolled:
+		return scrollTrackViewport(state, state.Navigation.TrackScrollOffset+e.Delta, e.VisibleRows), nil
+	case TrackListScrolledTo:
+		if e.TrackCount == len(state.Library.Tracks) {
+			return scrollTrackViewport(state, e.Offset, e.VisibleRows), nil
+		}
+	case TrackOptionsChanged:
+		if state.Screen == ScreenNowPlaying && e.Page <= TrackOptionsEqualizer &&
+			(e.Page != TrackOptionsEqualizer || state.TrackOptions == TrackOptionsMenu) {
+			state.TrackOptions = e.Page
+			state.SleepEditor = SleepEditorState{}
+		}
+	case EqualizerSelected:
+		if state.Screen == ScreenNowPlaying && state.TrackOptions == TrackOptionsEqualizer && e.Preset.Valid() {
+			state.TrackOptions = TrackOptionsMenu
+			if e.Preset != state.Settings.Equalizer {
+				state.Settings.Equalizer = e.Preset
+				return state, []command{setEqualizer{e.Preset}, saveSettings{}}
+			}
+		}
+	case SleepEditorOpened:
+		if state.Screen == ScreenNowPlaying && state.TrackOptions == TrackOptionsMenu && !state.SleepEditor.Open {
+			state.SleepEditor = sleepEditorFor(state.SleepTimer)
+		}
+	case SleepEditorAdjusted:
+		if state.Screen == ScreenNowPlaying && state.SleepEditor.Open &&
+			e.Part >= 0 && e.Part < len(state.SleepEditor.Parts) && e.Fraction >= 0 && e.Fraction <= SeekFractionMax {
+			state.SleepEditor.Parts[e.Part] = (e.Fraction*SleepPartLimit(e.Part) + SeekFractionMax/2) / SeekFractionMax
+		}
+	case SleepEditorApplied, SleepEditorCleared:
+		if state.Screen == ScreenNowPlaying && state.SleepEditor.Open {
+			duration := state.SleepEditor.duration()
+			if _, clear := event.(SleepEditorCleared); clear {
+				duration = 0
+			}
+			state.SleepEditor = SleepEditorState{}
+			return state, []command{setSleepTimer{duration}}
+		}
 	case sleepTimerSet:
 		if !validSleepDuration(e.duration) {
 			break
@@ -90,11 +128,11 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		switch state.Screen {
 		case ScreenHome:
 			switch state.Navigation.HomeIndex {
-			case 0:
+			case HomeLibrary:
 				state.Screen = ScreenTracks
-			case 1:
-				state.Screen = ScreenNowPlaying
-			case 2:
+			case HomeFavorites:
+				state.Screen = ScreenFavorites
+			case HomeSettings:
 				state.Screen = ScreenSettings
 			case HomeContinueListening:
 				if state.CanContinueListening() {
@@ -113,24 +151,8 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				state.Library.Refreshing = true
 				state.Error = ""
 				return state, []command{refreshLibrary{}}
-			case SettingsEqualizer:
-				preset := EqualizerOff
-				switch state.Settings.Equalizer {
-				case EqualizerOff:
-					preset = EqualizerBassBoost
-				case EqualizerBassBoost:
-					preset = EqualizerVocal
-				}
-				state.Settings.Equalizer = preset
-				return state, []command{setEqualizer{preset}, saveSettings{}}
 			case SettingsVolume:
 				return Reduce(state, VolumeChanged{Delta: 10})
-			case SettingsRepeat:
-				return Reduce(state, RepeatChanged{Mode: nextRepeat(state.Settings.Repeat)})
-			case SettingsShuffle:
-				return Reduce(state, ShuffleChanged{Enabled: !state.Settings.Shuffle})
-			case SettingsSleepTimer:
-				return state, []command{setSleepTimer{nextSleepDuration(state.SleepTimer.Duration)}}
 			case SettingsThemes:
 				if state.ThemesEnabled {
 					return state, []command{cycleTheme{}}
@@ -143,10 +165,27 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				if state.Settings.Shuffle {
 					state = rebuildOrder(state, track.ID, "")
 				}
+				state.Screen = ScreenNowPlaying
 				return startTrack(state, track)
 			}
 		}
 	case BackPressed:
+		if state.SleepEditor.Open {
+			state.SleepEditor = SleepEditorState{}
+			break
+		}
+		if state.TrackOptions == TrackOptionsEqualizer {
+			state.TrackOptions = TrackOptionsMenu
+			break
+		}
+		if state.TrackOptions == TrackOptionsMenu {
+			state.TrackOptions = TrackOptionsClosed
+			break
+		}
+		if state.Screen == ScreenNowPlaying {
+			state.Screen = ScreenTracks
+			break
+		}
 		state.Screen = ScreenHome
 		state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex, 0, state.HomeItemCount()-1)
 	case PlayPausePressed:
@@ -158,6 +197,9 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			state.resumePending = true
 			return state, []command{resumePlayback{}}
 		case StatusStopped:
+			if !state.Player.HasTrack && state.Screen == ScreenHome && len(state.Library.Tracks) > 0 {
+				return stepTrack(state, 1)
+			}
 			if state.Player.HasTrack {
 				if state.Settings.Shuffle {
 					state = rebuildOrder(state, state.Player.Track.ID, "")
@@ -172,7 +214,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		state.sleepExpired = false
 		return stepTrack(state, -1)
 	case SeekTo:
-		if state.Screen != ScreenNowPlaying ||
+		if (state.Screen != ScreenNowPlaying && state.Screen != ScreenHome) ||
 			!state.Player.HasTrack || e.TrackID == "" || e.TrackID != state.Player.Track.ID ||
 			state.Player.Track.Duration <= 0 ||
 			(state.Player.Status != StatusPlaying && state.Player.Status != StatusPaused) ||
@@ -191,6 +233,14 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		if volume != state.Settings.Volume {
 			state.Settings.Volume = volume
 			return state, []command{setVolume{volume}, saveSettings{}}
+		}
+	case RepeatPressed:
+		if state.Screen == ScreenNowPlaying {
+			return Reduce(state, RepeatChanged{Mode: nextRepeat(state.Settings.Repeat)})
+		}
+	case ShufflePressed:
+		if state.Screen == ScreenNowPlaying {
+			return Reduce(state, ShuffleChanged{Enabled: !state.Settings.Shuffle})
 		}
 	case RepeatChanged:
 		if validRepeat(e.Mode) && e.Mode != state.Settings.Repeat {
@@ -351,7 +401,6 @@ func seek(state AppState, delta time.Duration) (AppState, []command) {
 
 func startTrack(state AppState, track music.Track) (AppState, []command) {
 	state.resumePending = false
-	state.Screen = ScreenNowPlaying
 	state.Player.Track = track
 	state.Player.HasTrack = true
 	state.Player.Status = StatusStarting
@@ -385,7 +434,6 @@ func stepTrack(state AppState, delta int) (AppState, []command) {
 	} else {
 		index = (index + delta + len(tracks)) % len(tracks)
 	}
-	state.Navigation.TrackIndex = index
 	return startTrack(state, tracks[index])
 }
 

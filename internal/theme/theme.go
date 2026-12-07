@@ -79,7 +79,7 @@ type Theme struct {
 func Default() Theme {
 	return Theme{
 		Version: Version,
-		Name:    "Default",
+		Name:    "Vinyl",
 		Colors: Colors{
 			Background: "#12112B",
 			Panel:      "#202039",
@@ -172,9 +172,9 @@ func Validate(t Theme) error {
 		}
 	}
 	switch t.NowPlaying.Artwork {
-	case "none", "cover", "vinyl":
+	case "none", "cover", "vinyl", "cassette":
 	default:
-		return fmt.Errorf("now_playing.artwork %q must be none, cover, or vinyl", t.NowPlaying.Artwork)
+		return fmt.Errorf("now_playing.artwork %q must be none, cover, vinyl, or cassette", t.NowPlaying.Artwork)
 	}
 	switch t.NowPlaying.ArtworkAlign {
 	case "left", "center", "right":

@@ -438,6 +438,120 @@ func (a *App) updateArtwork(ctx context.Context) {
 	a.artworkLoaded = true
 }
 
+// requestTrackArtwork loads a bounded window asynchronously so list rendering
+// never performs filesystem or metadata I/O.
+func (a *App) requestTrackArtwork(ctx context.Context) {
+	if a.state.Screen != ScreenTracks || a.loadArtwork == nil || a.workerResults == nil {
+		return
+	}
+	tracks := a.state.Library.Tracks
+	if len(tracks) == 0 {
+		return
+	}
+	selected := clamp(a.state.Navigation.TrackIndex, 0, len(tracks)-1)
+	start := max(0, selected-11)
+	if offset := a.state.Navigation.TrackScrollOffset; offset >= 0 && offset <= selected && selected < offset+12 {
+		start = offset
+	}
+	end := min(len(tracks), start+14)
+	wanted := make(map[music.TrackID]bool, end-start)
+	for _, track := range tracks[start:end] {
+		wanted[track.ID] = true
+	}
+	if a.state.Player.HasTrack {
+		for _, track := range tracks {
+			if track.ID == a.state.Player.Track.ID {
+				wanted[track.ID] = true
+				break
+			}
+		}
+	}
+
+	artwork := make(map[music.TrackID]image.Image, len(wanted))
+	for id, art := range a.state.Library.Artwork {
+		if wanted[id] {
+			artwork[id] = art
+		}
+	}
+	a.state.Library.Artwork = artwork
+	for id := range a.trackArtworkLoaded {
+		if !wanted[id] {
+			delete(a.trackArtworkLoaded, id)
+		}
+	}
+	if a.trackArtworkRunning {
+		return
+	}
+
+	var pending []music.Track
+	for _, track := range tracks[start:end] {
+		if a.trackArtworkLoaded[track.ID] || a.trackArtworkPending[track.ID] {
+			continue
+		}
+		pending = append(pending, track)
+	}
+	if a.state.Player.HasTrack && wanted[a.state.Player.Track.ID] &&
+		!a.trackArtworkLoaded[a.state.Player.Track.ID] && !a.trackArtworkPending[a.state.Player.Track.ID] {
+		for _, track := range tracks {
+			if track.ID == a.state.Player.Track.ID {
+				pending = append(pending, track)
+				break
+			}
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	if a.trackArtworkPending == nil {
+		a.trackArtworkPending = make(map[music.TrackID]bool)
+	}
+	for _, track := range pending {
+		a.trackArtworkPending[track.ID] = true
+	}
+	a.trackArtworkRunning = true
+	a.backgroundWorkers.Add(1)
+	go func() {
+		defer a.backgroundWorkers.Done()
+		for _, track := range pending {
+			if ctx.Err() != nil {
+				return
+			}
+			event := TrackArtworkLoaded{TrackID: track.ID, Artwork: a.loadArtwork(ctx, track)}
+			select {
+			case a.workerResults <- event:
+			case <-ctx.Done():
+				return
+			}
+		}
+		select {
+		case a.workerResults <- TrackArtworkBatchFinished{}:
+		case <-ctx.Done():
+		}
+	}()
+}
+
+func (a *App) wantsTrackArtwork(id music.TrackID) bool {
+	if a.state.Screen != ScreenTracks || id == "" {
+		return false
+	}
+	tracks := a.state.Library.Tracks
+	if len(tracks) == 0 {
+		return false
+	}
+	if a.state.Player.HasTrack && a.state.Player.Track.ID == id {
+		return true
+	}
+	selected := clamp(a.state.Navigation.TrackIndex, 0, len(tracks)-1)
+	start := max(0, selected-11)
+	end := min(len(tracks), start+14)
+	for _, track := range tracks[start:end] {
+		if track.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) reloadThemes(ctx context.Context, cycle bool) error {
 	if a.loadThemes == nil {
 		return nil

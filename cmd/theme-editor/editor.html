@@ -163,7 +163,7 @@
       {path:'track_gap',label:'Track row gap',min:2,max:8},
     ],
     artwork: [
-      {path:'now_playing.artwork',label:'Artwork style',type:'select',choices:['cover','vinyl','none']},
+      {path:'now_playing.artwork',label:'Artwork style',type:'select',choices:['cover','vinyl','cassette','none']},
       {path:'now_playing.artwork_align',label:'Artwork alignment',type:'select',choices:['left','center','right']},
       {path:'now_playing.artwork_size',label:'Artwork size',min:36,max:208},
       {path:'now_playing.metadata_height',label:'Track details height',min:32,max:44},
@@ -173,9 +173,8 @@
     ],
     features: [
       {path:'now_playing.show_artist',label:'Show artist',type:'checkbox'},
-      {path:'now_playing.show_modes',label:'Show repeat/shuffle modes',type:'checkbox'},
       {path:'now_playing.show_needle',label:'Show vinyl needle',type:'checkbox'},
-      {path:'now_playing.animate',label:'Animate vinyl',type:'checkbox'},
+      {path:'now_playing.animate',label:'Animate vinyl / cassette',type:'checkbox'},
     ],
     vinyl: [{path:'now_playing.vinyl_color',label:'Fixed vinyl color',type:'color',wide:true}],
   };
@@ -391,7 +390,7 @@
   // When animated vinyl is enabled, position advances at 4 Hz in the same
   // renderer used by the app. Skip a frame when an earlier PNG is pending.
   setInterval(() => {
-    if (!theme || theme.now_playing.artwork !== 'vinyl' || !theme.now_playing.animate ||
+    if (!theme || !['vinyl', 'cassette'].includes(theme.now_playing.artwork) || !theme.now_playing.animate ||
         el('status').value !== 'playing') return;
     positionMs = (positionMs + 250) % (180001);
     updateTime();

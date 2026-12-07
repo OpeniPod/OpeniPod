@@ -38,7 +38,7 @@ func TestAbsoluteSeekRejectsStaleAndInvalid(t *testing.T) {
 		}
 	}
 	for _, mutate := range []func(*AppState){
-		func(s *AppState) { s.Screen = ScreenHome },
+		func(s *AppState) { s.Screen = ScreenSettings },
 		func(s *AppState) { s.Player.HasTrack = false },
 		func(s *AppState) { s.Player.Status = StatusStarting },
 		func(s *AppState) { s.Player.Status = StatusStopped },
@@ -82,5 +82,34 @@ func TestDefaultCoverArtworkLoading(t *testing.T) {
 	a.updateArtwork(context.Background())
 	if a.state.Artwork != cover || calls != 3 {
 		t.Fatal("default cover lost when catalog disabled")
+	}
+}
+
+func TestTrackArtworkIncludesScrolledViewport(t *testing.T) {
+	tracks := make([]music.Track, 53)
+	for i := range tracks {
+		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprint(i))}
+	}
+	a := &App{
+		state: AppState{Screen: ScreenTracks, Library: LibraryState{Tracks: tracks},
+			Navigation: NavigationState{TrackIndex: 20, TrackScrollOffset: 20}},
+		workerResults: make(chan Event, 16),
+		loadArtwork:   func(context.Context, music.Track) image.Image { return image.NewRGBA(image.Rect(0, 0, 2, 2)) },
+	}
+	a.requestTrackArtwork(context.Background())
+	a.backgroundWorkers.Wait()
+	loaded := make(map[music.TrackID]bool)
+	for len(a.workerResults) > 0 {
+		if event, ok := (<-a.workerResults).(TrackArtworkLoaded); ok {
+			loaded[event.TrackID] = true
+		}
+	}
+	for _, track := range tracks[20:32] {
+		if !loaded[track.ID] {
+			t.Fatalf("visible track %s had no thumbnail request", track.ID)
+		}
+	}
+	if len(loaded) > 14 {
+		t.Fatal("scrolling removed thumbnail cache bound")
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/music"
 )
 
-func TestSelectingEqualizerCyclesAndRequestsEffects(t *testing.T) {
+func TestSelectingEqualizerFromTrackMenuRequestsEffects(t *testing.T) {
 	for _, test := range []struct {
 		from, want EqualizerPreset
 	}{
@@ -18,17 +18,18 @@ func TestSelectingEqualizerCyclesAndRequestsEffects(t *testing.T) {
 	} {
 		t.Run(test.from.String(), func(t *testing.T) {
 			state := AppState{
-				Screen:     ScreenSettings,
-				Navigation: NavigationState{SettingsIndex: 1},
-				Settings:   SettingsState{Volume: 70, Equalizer: test.from},
+				Screen:       ScreenNowPlaying,
+				TrackOptions: TrackOptionsEqualizer,
+				Settings:     SettingsState{Volume: 70, Equalizer: test.from},
 				Player: PlayerState{
 					Track: music.Track{ID: "current"}, HasTrack: true,
 					Status: StatusPaused, Position: 30 * time.Second,
 				},
 			}
-			got, commands := Reduce(state, SelectPressed{})
+			got, commands := Reduce(state, EqualizerSelected{Preset: test.want})
 			want := state
 			want.Settings.Equalizer = test.want
+			want.TrackOptions = TrackOptionsMenu
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("selected equalizer state = %+v, want %+v", got, want)
 			}

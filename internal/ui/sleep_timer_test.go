@@ -55,32 +55,6 @@ func TestSleepTimerSettingsRowsPageWithUsableTargets(t *testing.T) {
 
 func TestSleepTimerDisplayChangesOnlyRelevantRegions(t *testing.T) {
 	display := newTestDisplay(t)
-	off := app.AppState{Screen: app.ScreenSettings}
-	active := off
-	active.SleepTimer = app.SleepTimerState{Duration: 15 * time.Minute, Remaining: 14*time.Minute + 59*time.Second}
-	off.Navigation.SettingsIndex = app.SettingsSleepTimer
-	active.Navigation.SettingsIndex = app.SettingsSleepTimer
-	var row image.Rectangle
-	for _, candidate := range layoutFor(off).settingsRows {
-		if candidate.Index == app.SettingsSleepTimer {
-			row = candidate.Bounds
-		}
-	}
-	if row.Empty() {
-		t.Fatal("selected sleep timer row is not visible")
-	}
-	offImage, activeImage := display.Render(off), display.Render(active)
-	if imagesEqualInRect(offImage, activeImage, row) {
-		t.Fatal("sleep timer settings row did not show the active countdown")
-	}
-	if got := activeImage.RGBAAt(row.Min.X+1, row.Min.Y+5); got != parseThemeColor(theme.Default().Colors.Accent) {
-		t.Fatalf("sleep timer row is not selected: got %v", got)
-	}
-	update := off
-	update.Navigation.SettingsIndex = app.SettingsUpdateLibrary
-	if imagesEqualInRect(activeImage, display.Render(update), image.Rect(margin, contentBottom-14, contentRight, contentBottom)) {
-		t.Fatal("sleep timer selection retained the Update Library hint")
-	}
 
 	track := music.Track{ID: "demo", Title: "Afterglow", Artist: "OpeniPod", Duration: 3 * time.Minute}
 	for _, customTheme := range []bool{false, true} {
@@ -91,10 +65,23 @@ func TestSleepTimerDisplayChangesOnlyRelevantRegions(t *testing.T) {
 			themeState.Themes = []theme.Entry{{ID: "demo", Theme: custom}}
 			themeState.Settings.ThemeID = "demo"
 		}
+		themeState.TrackOptions = app.TrackOptionsMenu
 		activeState := themeState
-		activeState.SleepTimer = active.SleepTimer
-		if imagesEqualInRect(display.Render(themeState), display.Render(activeState), image.Rect(0, 0, ScreenWidth, headerRuleY)) {
-			t.Errorf("customTheme=%t Now Playing header did not show the active countdown", customTheme)
+		activeState.SleepTimer = app.SleepTimerState{Duration: 15 * time.Minute, Remaining: 14*time.Minute + 59*time.Second}
+		footer := trackPopupBounds(activeState, layoutFor(activeState).trackOptions, ScreenHeight)
+		if footer.Empty() || imagesEqualInRect(display.Render(themeState), display.Render(activeState), footer) {
+			t.Errorf("customTheme=%t track popup did not show the active countdown", customTheme)
+		}
+		activeState.TrackOptions = app.TrackOptionsClosed
+		themeState.TrackOptions = app.TrackOptionsClosed
+		footer = layoutFor(activeState).statusFooter
+		if !reflect.DeepEqual(layoutFor(themeState), layoutFor(activeState)) ||
+			!reflect.DeepEqual(Controls(themeState), Controls(activeState)) {
+			t.Errorf("customTheme=%t enabling the timer moved the player layout", customTheme)
+		}
+		if footer.Empty() || footer.Max.Y != ScreenHeight-4 ||
+			imagesEqualInRect(display.Render(themeState), display.Render(activeState), footer) {
+			t.Errorf("customTheme=%t active countdown is missing at the bottom of Now Playing", customTheme)
 		}
 	}
 
@@ -162,8 +149,23 @@ func TestSleepTimerPreviewPNGs(t *testing.T) {
 			}
 		}
 	}
-	state := app.AppState{Screen: app.ScreenSettings, Navigation: app.NavigationState{SettingsIndex: app.SettingsSleepTimer}, SleepTimer: app.SleepTimerState{Duration: 15 * time.Minute, Remaining: 14*time.Minute + 59*time.Second}}
-	writePreviewPNG(t, filepath.Join(dir, "settings-active.png"), display.Render(state))
+	state := app.AppState{Screen: app.ScreenNowPlaying, TrackOptions: app.TrackOptionsMenu, SleepEditor: app.SleepEditorState{Open: true, Parts: [3]int{1, 24, 35}}}
+	writePreviewPNG(t, filepath.Join(dir, "sleep-editor.png"), display.RenderPixels(state, image.Pt(240, 320), image.Pt(480, 640)))
+	menu := themeUITestState(theme.Cassette(), app.ScreenNowPlaying)
+	menu.Player.Track.Title, menu.Player.Track.Artist = "Samurai", "Basta & Guf"
+	menu.TrackOptions = app.TrackOptionsMenu
+	writePreviewPNG(t, filepath.Join(dir, "track-menu.png"), display.RenderPixels(menu, image.Pt(240, 320), image.Pt(480, 640)))
+	menu.SleepEditor = state.SleepEditor
+	writePreviewPNG(t, filepath.Join(dir, "cassette-sleep-menu.png"), display.RenderPixels(menu, image.Pt(240, 320), image.Pt(480, 640)))
+	menu.TrackOptions, menu.SleepEditor = app.TrackOptionsClosed, app.SleepEditorState{}
+	menu.SleepTimer = app.SleepTimerState{Duration: 15 * time.Minute, Remaining: 7*time.Minute + 7*time.Second}
+	writePreviewPNG(t, filepath.Join(dir, "cassette-now-playing.png"), display.RenderPixels(menu, image.Pt(240, 320), image.Pt(480, 640)))
+	display.cassette.motion.started = time.Now().Add(-cassetteEjectDuration - 20*time.Millisecond)
+	display.cassette.motion.replacing = true
+	writePreviewPNG(t, filepath.Join(dir, "cassette-mechanism.png"), display.RenderPixels(menu, image.Pt(240, 320), image.Pt(480, 640)))
+	empty := themeUITestState(theme.Cassette(), app.ScreenHome)
+	empty.Player = app.PlayerState{}
+	writePreviewPNG(t, filepath.Join(dir, "cassette-empty.png"), display.RenderPixels(empty, image.Pt(240, 320), image.Pt(480, 640)))
 }
 
 func writePreviewPNG(t *testing.T, path string, img image.Image) {

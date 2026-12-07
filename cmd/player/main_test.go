@@ -316,13 +316,16 @@ func TestRunMenuRefreshRecoversInvalidLibraryIndex(t *testing.T) {
 
 func TestRunPersistsEqualizerAndRestoresVolume(t *testing.T) {
 	settingsFile := filepath.Join(t.TempDir(), "settings.json")
-	args := []string{"--settings-file", settingsFile, "--music-dir", t.TempDir()}
+	musicDir := t.TempDir()
+	writePlayerTestFile(t, musicDir, "track.mp3")
+	args := []string{"--settings-file", settingsFile, "--music-dir", musicDir}
 	for i, preset := range []app.EqualizerPreset{app.EqualizerBassBoost, app.EqualizerVocal, app.EqualizerOff} {
 		events := []app.Event{
-			app.Scroll{Delta: 2},
+			app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeLibrary},
 			app.SelectPressed{},
-			app.Scroll{Delta: 1},
-			app.SelectPressed{},
+			app.TrackOptionsChanged{Page: app.TrackOptionsMenu},
+			app.TrackOptionsChanged{Page: app.TrackOptionsEqualizer},
+			app.EqualizerSelected{Preset: preset},
 		}
 		if i == 0 {
 			events = append(events, app.VolumeChanged{Delta: 20})
@@ -400,20 +403,22 @@ func TestRunFileLoggingRecordsFilesystemPlayback(t *testing.T) {
 	}
 }
 
-func TestRunPersistsPlaybackModesFromSettings(t *testing.T) {
+func TestRunPersistsPlaybackModesFromPlayer(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	args := []string{"--settings-file", path, "--music-dir", t.TempDir()}
-	// Existing keyboard events open Settings and activate the three new rows.
+	musicDir := t.TempDir()
+	writePlayerTestFile(t, musicDir, "track.mp3")
+	args := []string{"--settings-file", path, "--music-dir", musicDir}
 	first := runPlayer(t, args, eventInput{events: []app.Event{
 		app.Scroll{Delta: 2}, app.SelectPressed{},
 		app.Scroll{Delta: app.SettingsVolume}, app.SelectPressed{},
-		app.Scroll{Delta: 1}, app.SelectPressed{},
-		app.Scroll{Delta: 1}, app.SelectPressed{}, app.QuitRequested{},
+		app.BackPressed{}, app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeLibrary}, app.SelectPressed{},
+		app.RepeatPressed{}, app.ShufflePressed{}, app.QuitRequested{},
 	}})
 	if first.err != nil {
 		t.Fatal(first.err)
 	}
-	want := app.SettingsState{Volume: 60, Repeat: app.RepeatAll, Shuffle: true}
+	want := app.SettingsState{Volume: 60, Repeat: app.RepeatAll, Shuffle: true,
+		LastTrackID: lastState(t, first.states).Library.Tracks[0].ID}
 	if got := lastState(t, first.states).Settings; got != want {
 		t.Fatalf("selected settings = %+v, want %+v", got, want)
 	}

@@ -15,7 +15,7 @@ func TestDefaultMatchesPlayerAndRoundTrips(t *testing.T) {
 	if err := Validate(theme); err != nil {
 		t.Fatalf("default invalid: %v", err)
 	}
-	if theme.Version != 1 || theme.Name != "Default" || theme.BodySize != 13 ||
+	if theme.Version != 1 || theme.Name != "Vinyl" || theme.BodySize != 13 ||
 		theme.SmallSize != 10 || theme.TitleSize != 19 || theme.Margin != 16 ||
 		theme.TrackRowHeight != 33 || theme.TrackGap != 2 || theme.NowPlaying.Artwork != "cover" || theme.NowPlaying.ArtworkSize != 184 {
 		t.Fatalf("default differs from built-in player: %+v", theme)
@@ -152,9 +152,9 @@ func TestDecodeStrictShapeAndSize(t *testing.T) {
 		{"duplicate top field", strings.Replace(valid, `"name":`, `"name": "first", "name":`, 1)},
 		{"case alias", strings.Replace(valid, `"name":`, `"Name":`, 1)},
 		{"duplicate nested field", strings.Replace(valid, `"accent":`, `"accent": "#000000", "accent":`, 1)},
-		{"missing name", strings.Replace(valid, `"name": "Default",`, ``, 1)},
+		{"missing name", strings.Replace(valid, `"name": "Vinyl",`, ``, 1)},
 		{"missing boolean", strings.Replace(valid, `"animate": true,`, ``, 1)},
-		{"wrong string type", strings.Replace(valid, `"name": "Default"`, `"name": true`, 1)},
+		{"wrong string type", strings.Replace(valid, `"name": "Vinyl"`, `"name": true`, 1)},
 		{"wrong boolean type", strings.Replace(valid, `"show_modes": true`, `"show_modes": "yes"`, 1)},
 		{"fractional integer", strings.Replace(valid, `"margin": 16`, `"margin": 16.0`, 1)},
 		{"exponent integer", strings.Replace(valid, `"margin": 16`, `"margin": 1.6e1`, 1)},

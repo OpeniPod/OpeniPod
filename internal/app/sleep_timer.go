@@ -15,14 +15,49 @@ type SleepTimerState struct {
 
 func (s SleepTimerState) Countdown() string {
 	seconds := max(0, int((s.Remaining+time.Second-1)/time.Second))
+	if seconds >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+	}
 	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
 
-func (s SleepTimerState) Label() string {
-	if s.Duration == 0 {
-		return "Off"
+const MaxSleepHours = 23
+
+type SleepEditorState struct {
+	Open  bool
+	Parts [3]int
+}
+
+type SleepEditorOpened struct{}
+type SleepEditorApplied struct{}
+type SleepEditorCleared struct{}
+type SleepEditorAdjusted struct {
+	Part     int
+	Fraction int
+}
+
+func (SleepEditorOpened) isEvent()   {}
+func (SleepEditorApplied) isEvent()  {}
+func (SleepEditorCleared) isEvent()  {}
+func (SleepEditorAdjusted) isEvent() {}
+
+func SleepPartLimit(part int) int {
+	if part == 0 {
+		return MaxSleepHours
 	}
-	return fmt.Sprintf("%dm (%s)", int(s.Duration/time.Minute), s.Countdown())
+	return 59
+}
+
+func sleepEditorFor(timer SleepTimerState) SleepEditorState {
+	seconds := int(timer.Duration / time.Second)
+	if seconds == 0 {
+		seconds = 15 * 60
+	}
+	return SleepEditorState{Open: true, Parts: [3]int{seconds / 3600, seconds / 60 % 60, seconds % 60}}
+}
+
+func (s SleepEditorState) duration() time.Duration {
+	return time.Duration(s.Parts[0]*3600+s.Parts[1]*60+s.Parts[2]) * time.Second
 }
 
 // SleepTimerChanged arms a supported interval, or cancels with Duration zero.
@@ -41,21 +76,8 @@ func (sleepTimerSet) isEvent()   {}
 func (sleepTimerTick) isEvent()  {}
 func (setSleepTimer) isCommand() {}
 
-func nextSleepDuration(duration time.Duration) time.Duration {
-	switch duration {
-	case 0:
-		return 15 * time.Minute
-	case 15 * time.Minute:
-		return 30 * time.Minute
-	case 30 * time.Minute:
-		return 60 * time.Minute
-	default:
-		return 0
-	}
-}
-
 func validSleepDuration(duration time.Duration) bool {
-	return duration == 0 || duration == 15*time.Minute || duration == 30*time.Minute || duration == 60*time.Minute
+	return duration >= 0 && duration < (MaxSleepHours+1)*time.Hour && duration%time.Second == 0
 }
 
 func tickSleepTimer(state AppState, now time.Time) (AppState, []command) {

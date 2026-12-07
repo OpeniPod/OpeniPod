@@ -8,25 +8,25 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/music"
 )
 
-func TestSleepTimerMenuCyclesIntervals(t *testing.T) {
-	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
-	state := AppState{Screen: ScreenSettings, Navigation: NavigationState{SettingsIndex: SettingsSleepTimer}}
-	for _, duration := range []time.Duration{15 * time.Minute, 30 * time.Minute, 60 * time.Minute, 0} {
-		before := state.Settings
-		next, commands := Reduce(state, SelectPressed{})
-		if !reflect.DeepEqual(commands, []command{setSleepTimer{duration}}) || next.Settings != before {
-			t.Fatalf("select: commands=%#v settings=%+v", commands, next.Settings)
-		}
-		state, commands = Reduce(next, sleepTimerSet{duration: duration, now: now})
-		if state.SleepTimer.Duration != duration || state.SleepTimer.Remaining != duration || len(commands) != 0 {
-			t.Fatalf("set %v: state=%+v commands=%#v", duration, state.SleepTimer, commands)
-		}
-		if duration > 0 && state.SleepTimer.Deadline != now.Add(duration) {
-			t.Fatalf("deadline = %v, want %v", state.SleepTimer.Deadline, now.Add(duration))
-		}
+func TestSleepEditorAppliesCustomDurationAndBackKeepsActiveTimer(t *testing.T) {
+	state := AppState{Screen: ScreenNowPlaying, TrackOptions: TrackOptionsMenu}
+	state, _ = Reduce(state, SleepEditorOpened{})
+	for part, fraction := range []int{5000, 2500, 7500} {
+		state, _ = Reduce(state, SleepEditorAdjusted{Part: part, Fraction: fraction})
 	}
-	if state.SleepTimer != (SleepTimerState{}) {
-		t.Fatalf("Off retained timer data: %+v", state.SleepTimer)
+	want := 12*time.Hour + 15*time.Minute + 44*time.Second
+	state, commands := Reduce(state, SleepEditorApplied{})
+	if state.SleepEditor.Open || state.Screen != ScreenNowPlaying ||
+		!reflect.DeepEqual(commands, []command{setSleepTimer{want}}) {
+		t.Fatalf("apply: editor=%+v commands=%v", state.SleepEditor, commands)
+	}
+	state, _ = Reduce(state, sleepTimerSet{duration: want, now: time.Now()})
+	active := state.SleepTimer
+	state, _ = Reduce(state, SleepEditorOpened{})
+	state, _ = Reduce(state, SleepEditorAdjusted{Part: 0})
+	state, commands = Reduce(state, BackPressed{})
+	if state.Screen != ScreenNowPlaying || state.SleepEditor.Open || state.SleepTimer != active || len(commands) != 0 {
+		t.Fatal("Back committed the timer draft or left Now Playing")
 	}
 }
 
@@ -65,7 +65,7 @@ func TestSleepTimerTicksAcrossPlaybackStates(t *testing.T) {
 func TestSleepTimerRearmAndInvalidIntervals(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	state, _ := Reduce(AppState{}, sleepTimerSet{duration: 15 * time.Minute, now: now})
-	for _, duration := range []time.Duration{-time.Minute, time.Minute, 24 * time.Hour} {
+	for _, duration := range []time.Duration{-time.Minute, time.Millisecond, 24 * time.Hour} {
 		got, commands := Reduce(state, sleepTimerSet{duration: duration, now: now})
 		if !reflect.DeepEqual(got, state) || len(commands) != 0 {
 			t.Fatalf("invalid interval %v changed state", duration)
@@ -148,17 +148,15 @@ func TestSleepCountdownLabels(t *testing.T) {
 		want      string
 	}{
 		{15 * time.Minute, "15:00"},
+		{time.Hour + 32*time.Second, "1:00:32"},
 		{14*time.Minute + time.Second + time.Millisecond, "14:02"},
 		{time.Millisecond, "00:01"},
 		{0, "00:00"},
 	} {
 		state := SleepTimerState{Duration: 15 * time.Minute, Remaining: test.remaining}
-		if state.Countdown() != test.want || state.Label() != "15m ("+test.want+")" {
-			t.Fatalf("label = %q countdown = %q", state.Label(), state.Countdown())
+		if state.Countdown() != test.want {
+			t.Fatalf("countdown = %q", state.Countdown())
 		}
-	}
-	if (SleepTimerState{}).Label() != "Off" {
-		t.Fatal("inactive timer is not Off")
 	}
 }
 
