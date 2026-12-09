@@ -15,6 +15,9 @@ const (
 	ScreenTracks
 	ScreenNowPlaying
 	ScreenSettings
+	ScreenArtists
+	ScreenAlbums
+	ScreenAlbumTracks
 )
 
 type PlaybackStatus uint8
@@ -26,7 +29,11 @@ const (
 	StatusPaused
 )
 
-const HomeContinueListening = 3
+const (
+	HomeArtists           = 3
+	HomeAlbums            = 4
+	HomeContinueListening = 5
+)
 
 // CanContinueListening requires a successfully prepared, paused decoder whose
 // track is still present in the library.
@@ -137,11 +144,16 @@ type AppState struct {
 	Library       LibraryState
 	Settings      SettingsState
 	SleepTimer    SleepTimerState
+	Browse        BrowseState
 	Error         string
 	sleepExpired  bool
 	resumePending bool
 
-	// Session state, not persisted settings. PRNG inputs keep Reduce deterministic.
+	// Session playback scope and order are not persisted. PRNG inputs keep
+	// Reduce deterministic.
+	albumPlayback     bool
+	playbackAlbum     AlbumKey
+	albumReturn       bool
 	playbackOrder     []music.TrackID
 	shuffleSeed       uint64
 	shuffleGeneration uint64
@@ -149,6 +161,9 @@ type AppState struct {
 
 func (s AppState) clone() AppState {
 	s.Library.Tracks = append([]music.Track(nil), s.Library.Tracks...)
+	s.Browse.Artists = append([]ArtistGroup(nil), s.Browse.Artists...)
+	s.Browse.Albums = append([]AlbumGroup(nil), s.Browse.Albums...)
+	s.Browse.Tracks = append([]music.Track(nil), s.Browse.Tracks...)
 	s.Themes = append([]theme.Entry(nil), s.Themes...)
 	s.playbackOrder = append([]music.TrackID(nil), s.playbackOrder...)
 	return s

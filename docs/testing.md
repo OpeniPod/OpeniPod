@@ -1,5 +1,31 @@
 # Testing guide
 
+## Artists and albums
+
+Automated tests cover Unicode grouping, missing tags, identically titled
+albums from different artists, album track ordering, paging and stable row
+identities. Reducer tests check nested Back, selection after refresh, stale
+click rejection, snapshot isolation and browsing without changing playback.
+Playback checks exercise all Repeat/Shuffle combinations within an album,
+manual navigation, empty/deleted albums and return to full-library playback.
+
+Generate review PNGs without a native window or audio device:
+
+```sh
+OPENIPOD_BROWSE_PREVIEW_DIR=/tmp/openipod-browse-previews \
+  go test ./internal/ui -run '^TestBrowsePreviewPNGs$' -count=1
+```
+
+For human acceptance, open Artists, select an artist and album, and play a
+track. Confirm songs follow track numbers; Next/Previous and Repeat/Shuffle
+stay within that album. Browse another album during playback and confirm the
+active album does not change until a song is selected. Try the direct Albums
+entry, page buttons, Back, missing tags, long Cyrillic tags, an empty library
+and Update Library after removing an album. Repeat using keyboard and touch.
+Restart and confirm Continue listening restores the song and position, with
+full-library playback. Physical touch delivery and listening still require
+the target graphical session or phone.
+
 ## Sleep timer
 
 Sleep-timer tests advance a controlled clock instead of waiting real minutes.

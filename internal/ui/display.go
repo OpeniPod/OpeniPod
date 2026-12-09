@@ -88,8 +88,19 @@ type itemRegion struct {
 // drifting apart as screens are reflowed.
 type screenLayout struct {
 	homeRows            []itemRegion
+	homePrevious        image.Rectangle
+	homeNext            image.Rectangle
+	homePageRows        int
+	homeCanPageUp       bool
+	homeCanPageDown     bool
 	settingsRows        []itemRegion
 	trackRows           []itemRegion
+	browseRows          []itemRegion
+	browsePrevious      image.Rectangle
+	browseNext          image.Rectangle
+	browsePageRows      int
+	browseCanPageUp     bool
+	browseCanPageDown   bool
 	trackPrevious       image.Rectangle
 	trackNext           image.Rectangle
 	trackPageRows       int
@@ -187,17 +198,21 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 		volumeTop:        volumeTop,
 		volumeBottom:     volumeBottom,
 	}
-	homeStep := min(62, 39+max(0, height-ScreenHeight)/2)
 	homeCount := state.HomeItemCount()
-	if homeCount > 3 {
-		homeStep = min(homeStep, (contentBottom-20-39-34)/(homeCount-1))
-	}
-	for i := 0; i < homeCount; i++ {
-		y := 39 + i*homeStep
+	homePageRows := min(12, max(1, 1+(contentBottom-25-39-34)/39))
+	homeStart := clamp(state.Navigation.HomeIndex, 0, max(0, homeCount-1)) / homePageRows * homePageRows
+	homeEnd := min(homeStart+homePageRows, homeCount)
+	for i := homeStart; i < homeEnd; i++ {
+		y := 39 + (i-homeStart)*39
 		layout.homeRows = append(layout.homeRows, itemRegion{
 			Bounds: image.Rect(margin, y, contentRight, y+34), Index: i,
 		})
 	}
+	layout.homePageRows = homePageRows
+	layout.homePrevious = image.Rect(margin, contentBottom-25, 82, contentBottom)
+	layout.homeNext = image.Rect(158, contentBottom-25, contentRight, contentBottom)
+	layout.homeCanPageUp = homeStart > 0
+	layout.homeCanPageDown = homeEnd < homeCount
 	selectedSettings := clamp(state.Navigation.SettingsIndex, 0, max(0, settingsCount-1))
 	settingsStart := selectedSettings / settingsPageRows * settingsPageRows
 	settingsEnd := min(settingsStart+settingsPageRows, settingsCount)
@@ -216,6 +231,9 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 
 	if modernNowPlaying(state) {
 		applyModernLayout(&layout, state, height, activeTheme(state))
+	}
+	if state.Screen == app.ScreenArtists || state.Screen == app.ScreenAlbums || state.Screen == app.ScreenAlbumTracks {
+		layoutBrowseRows(&layout, state, height)
 	}
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
@@ -280,6 +298,14 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 	switch state.Screen {
 	case app.ScreenHome:
 		appendItems(layout.homeRows, app.ScreenHome)
+		if layout.homeCanPageUp {
+			controls = append(controls, Control{Bounds: layout.homePrevious.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: -layout.homePageRows}})
+		}
+		if layout.homeCanPageDown {
+			controls = append(controls, Control{Bounds: layout.homeNext.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: layout.homePageRows}})
+		}
 	case app.ScreenTracks:
 		appendItems(layout.trackRows, app.ScreenTracks)
 		if layout.canPageUp {
@@ -299,6 +325,19 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		if layout.settingsCanPageDown {
 			controls = append(controls, Control{Bounds: layout.settingsNext.Add(image.Pt(contentOffset, 0)),
 				Event: app.Scroll{Delta: layout.settingsPageRows}})
+		}
+	case app.ScreenArtists, app.ScreenAlbums, app.ScreenAlbumTracks:
+		for _, row := range layout.browseRows {
+			event := browseActivation(state, row.Index)
+			controls = append(controls, Control{Bounds: row.Bounds.Add(image.Pt(contentOffset, 0)), Event: event})
+		}
+		if layout.browseCanPageUp {
+			controls = append(controls, Control{Bounds: layout.browsePrevious.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: -layout.browsePageRows}})
+		}
+		if layout.browseCanPageDown {
+			controls = append(controls, Control{Bounds: layout.browseNext.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: layout.browsePageRows}})
 		}
 	}
 
@@ -499,6 +538,8 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 		d.renderNowPlaying(content, state, layout)
 	case app.ScreenSettings:
 		d.renderSettings(content, state, layout)
+	case app.ScreenArtists, app.ScreenAlbums, app.ScreenAlbumTracks:
+		d.renderBrowse(content, state, layout)
 	}
 
 	errorMessage := state.Error
@@ -516,10 +557,10 @@ func (d *Display) renderPixels(state app.AppState, logicalSize, pixelSize image.
 }
 
 func (d *Display) renderHome(img *image.RGBA, state app.AppState, layout screenLayout) {
-	labels := []string{"Tracks", "Now Playing", "Settings", "Continue listening"}
+	labels := []string{"Tracks", "Now Playing", "Settings", "Artists", "Albums", "Continue listening"}
 	for _, region := range layout.homeRows {
 		i, row := region.Index, region.Bounds
-		d.drawClickableRow(img, row, i == clamp(state.Navigation.HomeIndex, 0, len(layout.homeRows)-1))
+		d.drawClickableRow(img, row, i == clamp(state.Navigation.HomeIndex, 0, state.HomeItemCount()-1))
 		if i == app.HomeContinueListening {
 			d.drawText(img, d.bodyFace, labels[i], row.Min.X+12, row.Min.Y+15, colorText)
 			position := displayClock(state.Player.Position)
@@ -530,12 +571,28 @@ func (d *Display) renderHome(img *image.RGBA, state app.AppState, layout screenL
 			d.drawText(img, d.bodyFace, labels[i], row.Min.X+12, row.Min.Y+23, colorText)
 		}
 	}
-	count := len(state.Library.Tracks)
-	label := "tracks"
-	if count == 1 {
-		label = "track"
+	if layout.homeCanPageUp {
+		d.drawButton(img, layout.homePrevious, "UP", colorText)
+	} else {
+		d.drawButton(img, layout.homePrevious, "UP", colorMuted)
 	}
-	d.drawText(img, d.smallFace, fmt.Sprintf("%d %s in library", count, label), margin, layout.contentBottom-10, colorMuted)
+	if layout.homeCanPageDown {
+		d.drawButton(img, layout.homeNext, "DOWN", colorText)
+	} else {
+		d.drawButton(img, layout.homeNext, "DOWN", colorMuted)
+	}
+	if layout.homeCanPageUp || layout.homeCanPageDown {
+		start := clamp(state.Navigation.HomeIndex, 0, max(0, state.HomeItemCount()-1)) / layout.homePageRows * layout.homePageRows
+		end := min(start+layout.homePageRows, state.HomeItemCount())
+		d.drawText(img, d.smallFace, fmt.Sprintf("%d–%d / %d", start+1, end, state.HomeItemCount()), 94, layout.contentBottom-9, colorMuted)
+	} else {
+		count := len(state.Library.Tracks)
+		label := "tracks"
+		if count == 1 {
+			label = "track"
+		}
+		d.drawText(img, d.smallFace, fmt.Sprintf("%d %s in library", count, label), margin, layout.contentBottom-10, colorMuted)
+	}
 }
 
 func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout screenLayout) {
@@ -862,6 +919,12 @@ func screenTitle(screen app.Screen) string {
 		return "Now Playing"
 	case app.ScreenSettings:
 		return "Settings"
+	case app.ScreenArtists:
+		return "Artists"
+	case app.ScreenAlbums:
+		return "Albums"
+	case app.ScreenAlbumTracks:
+		return "Album tracks"
 	default:
 		return "Music"
 	}
