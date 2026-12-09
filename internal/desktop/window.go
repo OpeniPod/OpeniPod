@@ -147,7 +147,7 @@ func (w *Window) Run(ctx context.Context, events chan<- app.Event) error {
 		var input app.Event
 		switch e := event.(type) {
 		case key.Event:
-			input, _ = keyEvent(e)
+			input, _ = textKeyEvent(e)
 		case mouse.Event:
 			input = w.pointerEvent(e)
 		case lifecycle.Event:

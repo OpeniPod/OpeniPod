@@ -13,6 +13,7 @@ require (
 	golang.org/x/exp/shiny v0.0.0-20240909161429-701f63a606c0
 	golang.org/x/image v0.25.0
 	golang.org/x/mobile v0.0.0-20231127183840-76ac6878050a
+	golang.org/x/text v0.23.0
 )
 
 require (
@@ -26,5 +27,4 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/stretchr/testify v1.9.0 // indirect
 	golang.org/x/sys v0.29.0 // indirect
-	golang.org/x/text v0.23.0 // indirect
 )

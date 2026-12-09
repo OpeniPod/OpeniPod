@@ -80,6 +80,31 @@ through installed themes and Default. The selection is saved. The layout
 can move playback controls; their touch targets follow the visible buttons.
 See the [local editor and installation guide](themes.md).
 
+## Library search
+
+Open Tracks and activate **Search** or press `/`. The query field accepts
+physical keyboard input and the on-screen EN/RU keyboard. Use **123** for
+numbers and punctuation, **Space** for a word boundary, **Del** or Backspace
+to delete the last character, and **Clear** to reset the query.
+
+The match count updates during editing. On a small display the touch keyboard
+occupies the results area; activate **Done** or press Enter to hide it and
+browse matches. On a taller display, available space above the keyboard also
+shows results. Use the existing UP/DOWN page controls or arrow keys to navigate;
+tap a result or press Enter when editing has finished to play it. Tap the query
+field to reopen the keyboard. Back/Escape returns to Tracks.
+
+Search matches all query words across title, artist, and album, irrespective of
+case, including Cyrillic and canonically equivalent Unicode text. Empty queries
+show the complete library; unmatched queries show No matches. Query text is
+session-only. Selecting a result preserves the full-library playback order and
+existing Repeat/Shuffle modes.
+
+While the query field is active, printable shortcut keys, including `q`, `j`,
+`k`, Space, and `+`/`-`, insert text. Up/Down move to results, Enter finishes
+editing, and Ctrl+C quits. On-screen playback controls return when the touch
+keyboard is hidden; physical volume keys retain their system-volume function.
+
 ## System controls
 
 OpeniPod does not draw a status bar, battery indicator or quick-settings

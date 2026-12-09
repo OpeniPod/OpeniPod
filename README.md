@@ -119,6 +119,25 @@ Refresh failures retain the current in-memory track list and saved index.
 Without `--music-dir` (or with an empty value), the library uses `~/Music`.
 If that directory is missing or unreadable, the UI shows a library error.
 
+## Search the library
+
+Open **Tracks → Search**, or press `/` in Tracks. Type a title, artist, or
+album with a physical keyboard, or use the built-in **EN/RU** touch keyboard.
+The **123** page provides digits and punctuation. Matching ignores case and
+supports Cyrillic; all words in the query must appear somewhere in the track's
+title, artist, or album. The order follows the library, with no ranking or
+automatic filesystem scan.
+
+Matches update as you type. **Done** or Enter finishes editing and shows the
+results; select a result to play it. Tap the query field to edit it again,
+use **Del**/Backspace to remove the last character, or **Clear** to reset it.
+Back returns to the complete track list. The query stays available during the
+session but is not saved between launches. Search does not change the playback
+order, Repeat, or Shuffle; Next/Previous still use the full library.
+
+While editing, letters such as `j`, `k`, `q`, and Space enter text instead of
+triggering playback shortcuts. Escape returns to Tracks; Ctrl+C still quits.
+
 Settings are restored on startup and saved 500 ms after the last change.
 The last played track and position are checkpointed during playback (every
 five seconds when the position changes) and pending changes are saved before
