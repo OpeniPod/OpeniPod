@@ -20,6 +20,8 @@ func TestKeyEventMapping(t *testing.T) {
 		{name: "up arrow scrolls up", code: key.CodeUpArrow, want: app.Scroll{Delta: -1}},
 		{name: "enter selects", code: key.CodeReturnEnter, want: app.SelectPressed{}},
 		{name: "keypad enter selects", code: key.CodeKeypadEnter, want: app.SelectPressed{}},
+		{name: "slash opens search", code: key.CodeSlash, want: app.SearchOpened{}},
+		{name: "backspace edits search", code: key.CodeDeleteBackspace, want: app.SearchBackspace{}},
 		{name: "B goes back", code: key.CodeB, want: app.BackPressed{}},
 		{name: "escape goes back", code: key.CodeEscape, want: app.BackPressed{}},
 		{name: "P toggles playback", code: key.CodeP, want: app.PlayPausePressed{}},

@@ -15,6 +15,7 @@ const (
 	ScreenTracks
 	ScreenNowPlaying
 	ScreenSettings
+	ScreenSearch
 )
 
 type PlaybackStatus uint8
@@ -137,6 +138,7 @@ type AppState struct {
 	Library       LibraryState
 	Settings      SettingsState
 	SleepTimer    SleepTimerState
+	Search        SearchState
 	Error         string
 	sleepExpired  bool
 	resumePending bool
@@ -151,5 +153,6 @@ func (s AppState) clone() AppState {
 	s.Library.Tracks = append([]music.Track(nil), s.Library.Tracks...)
 	s.Themes = append([]theme.Entry(nil), s.Themes...)
 	s.playbackOrder = append([]music.TrackID(nil), s.playbackOrder...)
+	s.Search.Results = append([]music.Track(nil), s.Search.Results...)
 	return s
 }

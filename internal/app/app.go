@@ -284,6 +284,10 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 				inputEventStream = nil
 				continue
 			}
+			if text, ok := event.(TextEntered); ok && text.Shortcut != nil &&
+				!(a.state.Screen == ScreenSearch && a.state.Search.Editing) {
+				event = text.Shortcut
+			}
 			if _, quit := event.(QuitRequested); quit {
 				stopReason = "quit"
 				return nil

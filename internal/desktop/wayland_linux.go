@@ -42,11 +42,7 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 		if event == nil {
 			return false
 		}
-		select {
-		case input <- event:
-		default:
-		}
-		return true
+		return input.enqueue(runCtx, event)
 	}
 
 	var gtk *gtkWindow
@@ -57,7 +53,7 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 			_ = window.resizeWithScale(image.Pt(width, height), scale)
 		},
 		Key: func(keyval, state uint32) bool {
-			event, _ := keyEvent(waylandKeyEvent(keyval, state))
+			event, _ := textKeyEvent(waylandKeyEventFromGDK(keyval, state, gtk.api.keyvalToUnicode))
 			return send(event)
 		},
 		Pointer: func(x, y float64, kind int) bool {
@@ -126,6 +122,17 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 
 type waylandInput chan app.Event
 
+// enqueue preserves input order and waits for room without blocking after the
+// Wayland run has been cancelled.
+func (input waylandInput) enqueue(ctx context.Context, event app.Event) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case input <- event:
+		return true
+	}
+}
+
 func (input waylandInput) Run(ctx context.Context, events chan<- app.Event) error {
 	for {
 		select {
@@ -182,12 +189,28 @@ func waylandKeyEvent(keyval, state uint32) key.Event {
 	return key.Event{Code: code, Modifiers: modifiers, Direction: key.DirPress}
 }
 
+// waylandKeyEventFromGDK uses GDK's keysym conversion so printable characters
+// follow the active keyboard layout, including Cyrillic and Unicode keysyms.
+func waylandKeyEventFromGDK(keyval, state uint32, keyvalToUnicode func(uint32) uint32) key.Event {
+	event := waylandKeyEvent(keyval, state)
+	if keyvalToUnicode == nil {
+		return event
+	}
+	r := rune(keyvalToUnicode(keyval))
+	if r > 0 && r <= 0x10ffff && !(r >= 0xd800 && r <= 0xdfff) {
+		event.Rune = r
+	}
+	return event
+}
+
 var waylandKeyCodes = map[uint32]key.Code{
 	' ':        key.CodeSpacebar,
+	'/':        key.CodeSlash,
 	'=':        key.CodeEqualSign,
 	'+':        key.CodeEqualSign,
 	'-':        key.CodeHyphenMinus,
 	0xff0d:     key.CodeReturnEnter,
+	0xff08:     key.CodeDeleteBackspace,
 	0xff1b:     key.CodeEscape,
 	0xff51:     key.CodeLeftArrow,
 	0xff52:     key.CodeUpArrow,

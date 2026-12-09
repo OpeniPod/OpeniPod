@@ -123,6 +123,23 @@ pass boundaries, refresh behavior, research and reproducible checks.
 
 ## Concurrency and shutdown
 
+Library search is a session-only `ScreenSearch` and `SearchState` owned by App.
+It filters the already loaded tracks by normalized, Unicode-case-folded query
+words across title, artist, and album. Results are a separate slice in library
+order; the source library and playback order remain unchanged. Editing resets
+selection to the first match; a library refresh recomputes results and preserves
+the selected ID when it still matches. Result activation carries both its
+visible index and track ID, rejecting stale clicks after a refresh or edit.
+Render snapshots copy the results slice.
+
+Window adapters provide text with an optional normal keyboard shortcut. The
+reducer chooses between text and shortcuts from the sequential application
+state, avoiding races with an older rendered focus snapshot. App also resolves
+the Quit shortcut before its input-loop exit check. The graphical keyboard
+emits the same typed input events as physical typing; it owns no library or
+playback decisions. Native Wayland converts key symbols through GDK's Unicode
+conversion and queues input without dropping full-buffer keystrokes.
+
 The sleep timer is session state in `AppState`, separate from `SettingsState`.
 The reducer selects Off/15/30/60-minute intervals; App supplies timestamps and
 owns a stoppable wakeup in its existing event loop. While active, the wakeup

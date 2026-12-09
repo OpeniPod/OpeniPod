@@ -70,6 +70,7 @@ type gtkAPI struct {
 	gIdleAdd                 func(uintptr, uintptr) uint32
 	signalConnectData        func(uintptr, string, uintptr, uintptr, uintptr, int32) uintptr
 	eventGetKeyval           func(uintptr, *uint32) int32
+	keyvalToUnicode          func(uint32) uint32
 	eventGetState            func(uintptr, *uint32) int32
 	eventGetCoords           func(uintptr, *float64, *float64) int32
 	eventGetButton           func(uintptr, *uint32) int32
@@ -180,6 +181,7 @@ func loadGTK() {
 		{"g_idle_add", &a.gIdleAdd},
 		{"g_signal_connect_data", &a.signalConnectData},
 		{"gdk_event_get_keyval", &a.eventGetKeyval},
+		{"gdk_keyval_to_unicode", &a.keyvalToUnicode},
 		{"gdk_event_get_state", &a.eventGetState},
 		{"gdk_event_get_coords", &a.eventGetCoords},
 		{"gdk_event_get_button", &a.eventGetButton},

@@ -4,10 +4,12 @@ package desktop
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"testing"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
+	"golang.org/x/mobile/event/key"
 	"golang.org/x/mobile/event/mouse"
 )
 
@@ -45,5 +47,66 @@ func TestCairoPixelsUseNativeARGBByteOrder(t *testing.T) {
 	}
 	if &got[0] != &reuse[:1][0] {
 		t.Fatal("conversion did not reuse the presentation buffer")
+	}
+}
+
+func TestWaylandKeyEventFromGDKUsesUnicodeText(t *testing.T) {
+	const cyrillicYaKeysym = 0x06d1
+	event := waylandKeyEventFromGDK(cyrillicYaKeysym, 0, func(keyval uint32) uint32 {
+		if keyval != cyrillicYaKeysym {
+			t.Fatalf("GDK keyval = %#x, want %#x", keyval, cyrillicYaKeysym)
+		}
+		return 'я'
+	})
+	if event.Code != key.CodeUnknown || event.Rune != 'я' {
+		t.Fatalf("Wayland key event = %#v, want unknown code with Cyrillic Rune", event)
+	}
+	got, ok := textKeyEvent(event)
+	if !ok || got != (app.TextEntered{Text: "я"}) {
+		t.Fatalf("translated event = (%#v, %t), want Cyrillic text", got, ok)
+	}
+}
+
+func TestWaylandKeyEventFromGDKLeavesInvalidUnicodeRuneEmpty(t *testing.T) {
+	event := waylandKeyEventFromGDK(0xff08, 0, func(uint32) uint32 { return 0xd800 })
+	if event.Rune != 0 || event.Code != key.CodeDeleteBackspace {
+		t.Fatalf("Wayland backspace event = %#v, want backspace code without Rune", event)
+	}
+	if got, ok := textKeyEvent(event); !ok || got != (app.SearchBackspace{}) {
+		t.Fatalf("translated event = (%#v, %t), want SearchBackspace", got, ok)
+	}
+}
+
+func TestWaylandInputEnqueuePreservesOrderWhenFull(t *testing.T) {
+	input := make(waylandInput, 1)
+	first, second := app.Scroll{Delta: 1}, app.TextEntered{Text: "я"}
+	if !input.enqueue(context.Background(), first) {
+		t.Fatal("first event was not enqueued")
+	}
+
+	queued := make(chan bool, 1)
+	go func() { queued <- input.enqueue(context.Background(), second) }()
+	if got := <-input; got != first {
+		t.Fatalf("first queued event = %#v, want %#v", got, first)
+	}
+	if !<-queued {
+		t.Fatal("second event was not enqueued after space became available")
+	}
+	if got := <-input; got != second {
+		t.Fatalf("second queued event = %#v, want %#v", got, second)
+	}
+}
+
+func TestWaylandInputEnqueueStopsOnCancellationWhenFull(t *testing.T) {
+	input := make(waylandInput, 1)
+	if !input.enqueue(context.Background(), app.Scroll{Delta: 1}) {
+		t.Fatal("first event was not enqueued")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	queued := make(chan bool, 1)
+	go func() { queued <- input.enqueue(ctx, app.TextEntered{Text: "я"}) }()
+	cancel()
+	if <-queued {
+		t.Fatal("enqueue succeeded after cancellation with a full input buffer")
 	}
 }
