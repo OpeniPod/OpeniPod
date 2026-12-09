@@ -109,7 +109,10 @@ as the target and locates the exact sample within its frame. If STREAMINFO
 omits the sample count, opening the track scans the frames to determine its
 duration.
 
-Home and track-list movement **clamps** at the first and last item. Next and previous track commands wrap around the loaded library. Volume clamps to 0..100. Back returns to Home. These choices keep the initial navigation small and predictable.
+Home and track-list movement **clamps** at the first and last item. Next and
+previous track commands wrap around the active playback source (the loaded
+library or selected album). Volume clamps to 0..100. Back follows the
+artist/album hierarchy and otherwise returns to Home.
 
 Repeat and shuffle decisions remain in the reducer. App chooses a session seed;
 the state holds it, a generation counter and an immutable-by-convention shuffled
@@ -120,6 +123,32 @@ order. `TrackFinished` advances or stops according to repeat mode; automatic
 advancement preserves the current screen. Manual Next/Previous ignore Repeat
 One and follow the current order. See [repeat/shuffle](repeat-shuffle.md) for
 pass boundaries, refresh behavior, research and reproducible checks.
+
+## Artist and album browsing
+
+App owns the session-only `BrowseState`, including sorted artist and album
+catalogs and the selected album's ordered tracks. Group keys use trimmed,
+NFC-normalized, case-folded tags; albums are keyed by both track artist and
+album title. Empty keys stay distinct from literal fallback label text.
+The current model has track numbers but no disc or album-artist field.
+Numbered tracks sort first, then unnumbered tracks, with path and ID tie
+breaks. Library order, IDs, persisted index and settings formats are unchanged.
+
+`BrowseItemActivated` carries the rendered screen, absolute index and group
+or track identity. The reducer rejects stale clicks, owns hierarchical Back
+navigation, and rebuilds catalogs after successful library refreshes, retaining
+selected identities when possible. A deleted artist/album returns browsing to
+a valid parent. Failed refreshes preserve the catalogs. Render snapshots copy
+all browse slices; UI renders rows and emits events without reading files.
+
+Selecting an album track sets a separate session playback album key. Existing
+repeat/shuffle helpers consume `playbackTracks`, which resolves that key from
+the loaded library in album order, independently of the visible browsing list.
+Only explicit track selection changes the playback source. Choosing a track
+from Tracks restores the full library. Refreshing re-resolves the active album;
+if it disappears, advancement stops rather than falling back to other albums.
+The last-track checkpoint format remains unchanged: restart restores the track
+and position in full-library mode, without persisting the album scope.
 
 ## Concurrency and shutdown
 

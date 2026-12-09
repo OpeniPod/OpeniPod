@@ -63,6 +63,16 @@ future standard-library versions.
   Empty libraries do not start playback; inactive/duplicate finish events do
   not start another track while stopped, paused, or awaiting confirmation.
 
+### Album playback
+
+Selecting a song through Artists or Albums restricts the active source to that
+album's numbered track order. The same repeat and shuffle rules above apply
+within that source, including manual wrap and one visit per shuffled pass.
+Browsing another group does not change the source; selecting a song from
+Tracks restores the complete library. A refreshed album with no remaining
+tracks stops advancement rather than falling back to other albums. Album
+scope is session-only: restoring a saved song after restart uses the library.
+
 ## Settings and controls
 
 Settings keeps the existing Update Library and Equalizer items, followed by

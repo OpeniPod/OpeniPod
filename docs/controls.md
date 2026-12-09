@@ -7,6 +7,9 @@ pause. It is selected at startup; Enter or one tap resumes playback at the
 saved position and opens Now Playing. The row disappears when no paused,
 available saved track exists.
 
+Home also offers **Artists** and **Albums**. Use **UP/DOWN** to reach menu
+items on another page.
+
 Click a menu item to open it or a track to play it. In **Tracks**, **UP** and
 **DOWN** move between pages of tracks; the number of rows depends on the
 window height. **BACK** returns to Home.
@@ -34,7 +37,7 @@ a keyboard connected to a phone.
 | `j` or Down Arrow | Move down one item |
 | `k` or Up Arrow | Move up one item |
 | Enter or keypad Enter | Select the current item |
-| `b` or Escape | Return to Home |
+| `b` or Escape | Return to the parent list or Home |
 | `p` or Space | Play or pause |
 | Left / Right Arrow | Seek backward / forward by five seconds |
 | Shift+Left / Shift+Right | Play the previous / next track |
@@ -45,6 +48,27 @@ a keyboard connected to a phone.
 
 The player's volume is saved between runs. Scroll input is reserved for menu
 navigation. See the system controls section for phone volume controls.
+
+## Artists and albums
+
+Open **Artists → artist → album → track**, or **Albums → album → track**.
+Use `j`/`k`, arrow keys and Enter, or tap rows. Lists have UP/DOWN page buttons.
+Artist rows show album and track counts; album rows include the artist name.
+Missing tags use Unknown artist/Unknown album groups. Album songs follow track
+numbers; unnumbered songs follow numbered songs, with paths breaking ties.
+Albums with the same title from different track artists are separate groups.
+
+Back/Escape returns from album tracks to albums, then to Artists if entered
+through an artist, otherwise Home. Back from Now Playing returns to the album
+list of songs when that album is still the browsing context. Opening Now
+Playing directly from Home keeps its normal Back-to-Home behavior.
+
+Selecting an album song confines Next/Previous, natural advancement, Repeat,
+and Shuffle to that album. Repeat Off stops at its end; manual Next/Previous
+wrap within the album. Merely opening another artist or album does not change
+playback. Selecting a song from Tracks restores full-library playback.
+The album playback scope is session-only; Continue listening after restart
+restores the saved song and position using the full library.
 
 ## Playback settings
 
