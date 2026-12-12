@@ -88,7 +88,7 @@ func TestSettingsLoaded(t *testing.T) {
 		got, commands := Reduce(AppState{Settings: DefaultSettings()}, SettingsLoaded{Settings: settings})
 		want := settings
 		want.Volume = tc.want
-		if got.Settings != want || len(commands) != 0 {
+		if !got.Settings.Equal(want) || len(commands) != 0 {
 			t.Fatalf("loaded %d: settings=%+v, commands=%v; want %+v and no commands", tc.volume, got.Settings, commands, want)
 		}
 	}

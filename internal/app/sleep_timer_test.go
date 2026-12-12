@@ -14,7 +14,7 @@ func TestSleepTimerMenuCyclesIntervals(t *testing.T) {
 	for _, duration := range []time.Duration{15 * time.Minute, 30 * time.Minute, 60 * time.Minute, 0} {
 		before := state.Settings
 		next, commands := Reduce(state, SelectPressed{})
-		if !reflect.DeepEqual(commands, []command{setSleepTimer{duration}}) || next.Settings != before {
+		if !reflect.DeepEqual(commands, []command{setSleepTimer{duration}}) || !next.Settings.Equal(before) {
 			t.Fatalf("select: commands=%#v settings=%+v", commands, next.Settings)
 		}
 		state, commands = Reduce(next, sleepTimerSet{duration: duration, now: now})
