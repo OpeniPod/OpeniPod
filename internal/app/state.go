@@ -2,6 +2,7 @@ package app
 
 import (
 	"image"
+	"slices"
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
@@ -134,6 +135,7 @@ type AppState struct {
 	Screen        Screen
 	Navigation    NavigationState
 	Player        PlayerState
+	Queue         QueueState
 	Library       LibraryState
 	Settings      SettingsState
 	SleepTimer    SleepTimerState
@@ -151,5 +153,7 @@ func (s AppState) clone() AppState {
 	s.Library.Tracks = append([]music.Track(nil), s.Library.Tracks...)
 	s.Themes = append([]theme.Entry(nil), s.Themes...)
 	s.playbackOrder = append([]music.TrackID(nil), s.playbackOrder...)
+	s.Queue.TrackIDs = slices.Clone(s.Queue.TrackIDs)
+	s.Queue.played = slices.Clone(s.Queue.played)
 	return s
 }

@@ -108,36 +108,69 @@ func finishTrack(state AppState) (AppState, []command) {
 		return state, nil
 	}
 	state.Player.Status = StatusStopped
+	return nextTrack(state, false)
+}
+
+// nextTrack plays queued requests first. A queued track does not move the
+// automatic cursor, and its occurrence later in the current pass is skipped.
+func nextTrack(state AppState, manual bool) (AppState, []command) {
+	state, commands := playQueuedTrack(state, manual)
+	if len(commands) != 0 {
+		return state, commands
+	}
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
 		return state, nil
 	}
-	index := trackIndex(tracks, state.Player.Track.ID)
-	if state.Settings.Repeat == RepeatOne && index >= 0 {
-		return startAutomaticTrack(state, tracks[index])
-	}
-	if !state.Settings.Shuffle {
-		index++
-		if index == len(tracks) {
-			if state.Settings.Repeat != RepeatAll {
-				return state, nil
-			}
-			index = 0
+	current := currentTrackID(state)
+	if !manual && state.Settings.Repeat == RepeatOne {
+		if index := trackIndex(tracks, current); index >= 0 {
+			playingQueued := state.Queue.playing
+			state, commands := startAutomaticTrack(state, tracks[index])
+			state.Queue.playing = playingQueued
+			return state, commands
 		}
-		return startAutomaticTrack(state, tracks[index])
 	}
-	if len(state.playbackOrder) != len(tracks) {
-		state = rebuildOrder(state, currentTrackID(state), "")
-	}
-	index = slices.Index(state.playbackOrder, state.Player.Track.ID) + 1
-	if index == len(state.playbackOrder) {
-		if state.Settings.Repeat != RepeatAll {
-			return state, nil
+
+	anchor := state.automaticTrackID()
+	var cursor int
+	if state.Settings.Shuffle {
+		if len(state.playbackOrder) != len(tracks) {
+			state = rebuildOrder(state, anchor, "")
 		}
-		state = rebuildOrder(state, "", state.Player.Track.ID)
-		index = 0
+		cursor = slices.Index(state.playbackOrder, anchor)
+	} else {
+		cursor = trackIndex(tracks, anchor)
 	}
-	return startAutomaticTrack(state, tracks[trackIndex(tracks, state.playbackOrder[index])])
+	for i := cursor + 1; i < len(tracks); i++ {
+		track := trackAtPlaybackIndex(state, i)
+		if !slices.Contains(state.Queue.played, track.ID) {
+			return startNextTrack(state, track, manual)
+		}
+	}
+	if !manual && state.Settings.Repeat != RepeatAll {
+		return state, nil
+	}
+
+	state.Queue.resetPass()
+	if state.Settings.Shuffle && !manual {
+		state = rebuildOrder(state, "", current)
+	}
+	return startNextTrack(state, trackAtPlaybackIndex(state, 0), manual)
+}
+
+func trackAtPlaybackIndex(state AppState, index int) music.Track {
+	if state.Settings.Shuffle {
+		index = trackIndex(state.Library.Tracks, state.playbackOrder[index])
+	}
+	return state.Library.Tracks[index]
+}
+
+func startNextTrack(state AppState, track music.Track, manual bool) (AppState, []command) {
+	if manual {
+		return startTrack(state, track)
+	}
+	return startAutomaticTrack(state, track)
 }
 
 // Automatic transitions must not pull the user out of Settings or Tracks.

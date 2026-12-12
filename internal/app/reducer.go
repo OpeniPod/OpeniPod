@@ -36,6 +36,8 @@ func (refreshLibrary) isCommand() {}
 // Reduce computes a state transition and its side effects without performing I/O.
 func Reduce(state AppState, event Event) (AppState, []command) {
 	switch e := event.(type) {
+	case TrackQueued:
+		return enqueueTrack(state, e.TrackID), nil
 	case sleepTimerSet:
 		if !validSleepDuration(e.duration) {
 			break
@@ -140,6 +142,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			if len(state.Library.Tracks) > 0 {
 				state.sleepExpired = false
 				track := state.Library.Tracks[state.Navigation.TrackIndex]
+				state.Queue.resetPass()
 				if state.Settings.Shuffle {
 					state = rebuildOrder(state, track.ID, "")
 				}
@@ -158,7 +161,13 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			state.resumePending = true
 			return state, []command{resumePlayback{}}
 		case StatusStopped:
+			var commands []command
+			state, commands = playQueuedTrack(state, true)
+			if len(commands) != 0 {
+				return state, commands
+			}
 			if state.Player.HasTrack {
+				state.Queue.resetPass()
 				if state.Settings.Shuffle {
 					state = rebuildOrder(state, state.Player.Track.ID, "")
 				}
@@ -167,7 +176,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		}
 	case NextPressed:
 		state.sleepExpired = false
-		return stepTrack(state, 1)
+		return nextTrack(state, true)
 	case PreviousPressed:
 		state.sleepExpired = false
 		return stepTrack(state, -1)
@@ -200,6 +209,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 	case ShuffleChanged:
 		if e.Enabled != state.Settings.Shuffle {
 			state.Settings.Shuffle = e.Enabled
+			state.Queue.resetPass()
 			state = rebuildOrder(state, currentTrackID(state), "")
 			return state, []command{saveSettings{}}
 		}
@@ -253,7 +263,8 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				state.Navigation.TrackIndex = index
 			}
 		}
-		state = rebuildOrder(state, currentTrackID(state), "")
+		state.Queue.prune(state.Library.Tracks)
+		state = rebuildOrder(state, state.automaticTrackID(), "")
 	case LibraryLoadFailed:
 		state.Library.Refreshing = false
 		state.Error = e.Err.Error()
@@ -350,6 +361,7 @@ func seek(state AppState, delta time.Duration) (AppState, []command) {
 }
 
 func startTrack(state AppState, track music.Track) (AppState, []command) {
+	state.Queue.playing = false
 	state.resumePending = false
 	state.Screen = ScreenNowPlaying
 	state.Player.Track = track
