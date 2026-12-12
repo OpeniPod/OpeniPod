@@ -43,6 +43,17 @@ func (SystemVolumeChanged) isEvent() {}
 
 type RepeatChanged struct{ Mode RepeatMode }
 type ShuffleChanged struct{ Enabled bool }
+
+// TrackLikeChanged sets membership by track ID so duplicate inputs are safe.
+type TrackLikeChanged struct {
+	TrackID music.TrackID
+	Liked   bool
+}
+
+// PlayLikes starts playback in Likes. An empty ID starts from the first
+// track in the current playback order.
+type PlayLikes struct{ TrackID music.TrackID }
+
 type QuitRequested struct{}
 
 const SeekStep = 5 * time.Second
@@ -85,6 +96,8 @@ func (SeekBy) isEvent()                  {}
 func (VolumeChanged) isEvent()           {}
 func (RepeatChanged) isEvent()           {}
 func (ShuffleChanged) isEvent()          {}
+func (TrackLikeChanged) isEvent()        {}
+func (PlayLikes) isEvent()               {}
 func (QuitRequested) isEvent()           {}
 func (PlaybackStarted) isEvent()         {}
 func (PlaybackPaused) isEvent()          {}

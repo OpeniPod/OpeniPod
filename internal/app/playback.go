@@ -53,23 +53,24 @@ func rebuildOrder(state AppState, first, avoidFirst music.TrackID) AppState {
 	if !state.Settings.Shuffle {
 		return state
 	}
+	tracks := state.playbackTracks()
 	state.shuffleGeneration++
 	rng := rand.New(rand.NewPCG(state.shuffleSeed, state.shuffleGeneration))
-	order := make([]music.TrackID, 0, len(state.Library.Tracks))
-	anchor := trackIndex(state.Library.Tracks, first)
-	if avoided := trackIndex(state.Library.Tracks, avoidFirst); anchor < 0 && avoided >= 0 && len(state.Library.Tracks) > 1 {
+	order := make([]music.TrackID, 0, len(tracks))
+	anchor := trackIndex(tracks, first)
+	if avoided := trackIndex(tracks, avoidFirst); anchor < 0 && avoided >= 0 && len(tracks) > 1 {
 		// Pick the first track uniformly from the allowed tracks, then shuffle
 		// the remainder. A fixed swap after shuffling would bias the order.
-		anchor = rng.IntN(len(state.Library.Tracks) - 1)
+		anchor = rng.IntN(len(tracks) - 1)
 		if anchor >= avoided {
 			anchor++
 		}
-		first = state.Library.Tracks[anchor].ID
+		first = tracks[anchor].ID
 	}
 	if anchor >= 0 {
 		order = append(order, first)
 	}
-	for i, track := range state.Library.Tracks {
+	for i, track := range tracks {
 		if i != anchor {
 			order = append(order, track.ID)
 		}
@@ -88,10 +89,11 @@ func rebuildOrder(state AppState, first, avoidFirst music.TrackID) AppState {
 // Manual navigation wraps in the current order, regardless of repeat mode.
 // In particular RepeatOne must not trap the user on the current track.
 func stepShuffledTrack(state AppState, delta int) (AppState, []command) {
-	if len(state.Library.Tracks) == 0 {
+	tracks := state.playbackTracks()
+	if len(tracks) == 0 {
 		return state, nil
 	}
-	if len(state.playbackOrder) != len(state.Library.Tracks) {
+	if len(state.playbackOrder) != len(tracks) {
 		state = rebuildOrder(state, currentTrackID(state), "")
 	}
 	index := slices.Index(state.playbackOrder, currentTrackID(state))
@@ -100,7 +102,7 @@ func stepShuffledTrack(state AppState, delta int) (AppState, []command) {
 	} else {
 		index = (index + delta + len(state.playbackOrder)) % len(state.playbackOrder)
 	}
-	return startTrack(state, state.Library.Tracks[trackIndex(state.Library.Tracks, state.playbackOrder[index])])
+	return startTrack(state, tracks[trackIndex(tracks, state.playbackOrder[index])])
 }
 
 func finishTrack(state AppState) (AppState, []command) {
@@ -108,7 +110,7 @@ func finishTrack(state AppState) (AppState, []command) {
 		return state, nil
 	}
 	state.Player.Status = StatusStopped
-	tracks := state.Library.Tracks
+	tracks := state.playbackTracks()
 	if len(tracks) == 0 {
 		return state, nil
 	}

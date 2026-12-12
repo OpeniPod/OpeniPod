@@ -2,6 +2,7 @@ package app
 
 import (
 	"image"
+	"slices"
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
@@ -33,7 +34,7 @@ const HomeContinueListening = 3
 func (s AppState) CanContinueListening() bool {
 	return s.Player.HasTrack && s.Player.Status == StatusPaused &&
 		s.Settings.LastTrackID != "" && s.Player.Track.ID == s.Settings.LastTrackID &&
-		trackIndex(s.Library.Tracks, s.Player.Track.ID) >= 0
+		s.canPlayCurrentTrack()
 }
 
 func (s AppState) HomeItemCount() int {
@@ -82,13 +83,24 @@ const (
 )
 
 type SettingsState struct {
-	Volume       int             `json:"volume"`
-	Equalizer    EqualizerPreset `json:"equalizer,omitempty"`
-	Repeat       RepeatMode      `json:"repeat,omitempty"`
-	Shuffle      bool            `json:"shuffle,omitempty"`
-	LastTrackID  music.TrackID   `json:"last_track_id,omitempty"`
-	LastPosition time.Duration   `json:"last_position_ns,omitempty"`
-	ThemeID      string          `json:"theme_id,omitempty"`
+	Volume             int             `json:"volume"`
+	Equalizer          EqualizerPreset `json:"equalizer,omitempty"`
+	Repeat             RepeatMode      `json:"repeat,omitempty"`
+	Shuffle            bool            `json:"shuffle,omitempty"`
+	LastTrackID        music.TrackID   `json:"last_track_id,omitempty"`
+	LastPosition       time.Duration   `json:"last_position_ns,omitempty"`
+	ThemeID            string          `json:"theme_id,omitempty"`
+	LikedTrackIDs      []music.TrackID `json:"liked_track_ids,omitempty"`
+	LastPlaybackSource PlaybackSource  `json:"last_playback_source,omitempty"`
+}
+
+// Equal compares persisted values, treating an absent list as empty.
+func (s SettingsState) Equal(other SettingsState) bool {
+	return s.Volume == other.Volume && s.Equalizer == other.Equalizer &&
+		s.Repeat == other.Repeat && s.Shuffle == other.Shuffle &&
+		s.LastTrackID == other.LastTrackID && s.LastPosition == other.LastPosition &&
+		s.ThemeID == other.ThemeID && s.LastPlaybackSource == other.LastPlaybackSource &&
+		slices.Equal(s.LikedTrackIDs, other.LikedTrackIDs)
 }
 
 // DefaultSettings supplies defaults, including fields absent from older files.
@@ -128,18 +140,19 @@ func (s AppState) SettingsItemCount() int {
 
 type AppState struct {
 	// Artwork is an immutable decoded image owned by the application snapshot.
-	Artwork       image.Image
-	ThemesEnabled bool
-	Themes        []theme.Entry
-	Screen        Screen
-	Navigation    NavigationState
-	Player        PlayerState
-	Library       LibraryState
-	Settings      SettingsState
-	SleepTimer    SleepTimerState
-	Error         string
-	sleepExpired  bool
-	resumePending bool
+	Artwork        image.Image
+	ThemesEnabled  bool
+	Themes         []theme.Entry
+	Screen         Screen
+	Navigation     NavigationState
+	Player         PlayerState
+	PlaybackSource PlaybackSource
+	Library        LibraryState
+	Settings       SettingsState
+	SleepTimer     SleepTimerState
+	Error          string
+	sleepExpired   bool
+	resumePending  bool
 
 	// Session state, not persisted settings. PRNG inputs keep Reduce deterministic.
 	playbackOrder     []music.TrackID
@@ -151,5 +164,6 @@ func (s AppState) clone() AppState {
 	s.Library.Tracks = append([]music.Track(nil), s.Library.Tracks...)
 	s.Themes = append([]theme.Entry(nil), s.Themes...)
 	s.playbackOrder = append([]music.TrackID(nil), s.playbackOrder...)
+	s.Settings.LikedTrackIDs = slices.Clone(s.Settings.LikedTrackIDs)
 	return s
 }
