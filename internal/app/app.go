@@ -49,6 +49,17 @@ type Renderer interface {
 	Render(AppState) error
 }
 
+// FrameAnimator is implemented by renderers with short-lived visual transitions.
+type FrameAnimator interface {
+	Animating() bool
+}
+
+// FrameScheduler requests a redraw for an interface-only transition.
+// A zero deadline means the renderer is idle.
+type FrameScheduler interface {
+	NextFrameDeadline() time.Time
+}
+
 type App struct {
 	state               AppState
 	player              Player
@@ -63,12 +74,21 @@ type App struct {
 	savedSettings       SettingsState
 	logger              *slog.Logger
 	systemVolume        func(context.Context, int) error
-	refreshResults      chan Event
-	refreshWorker       sync.WaitGroup
+	workerResults       chan Event
+	backgroundWorkers   sync.WaitGroup
 	loadThemes          func() ([]theme.Entry, error)
 	loadArtwork         func(context.Context, music.Track) image.Image
 	artworkTrack        music.TrackID
 	artworkLoaded       bool
+	trackArtworkPending music.TrackID
+	trackArtworkLoaded  map[music.TrackID]bool
+	frameTicker         *time.Ticker
+	frameTicks          <-chan time.Time
+	frameTimer          *time.Timer
+	scheduledFrame      <-chan time.Time
+	playbackTimer       *time.Timer
+	playbackTicks       <-chan time.Time
+	pendingPlayback     command
 }
 
 type Option func(*App)
@@ -86,6 +106,7 @@ func WithSystemVolume(change func(context.Context, int) error) Option {
 	return func(a *App) { a.systemVolume = change }
 }
 
+// WithArtworkLoader supplies immutable decoded images for track artwork.
 func WithArtworkLoader(load func(context.Context, music.Track) image.Image) Option {
 	return func(a *App) { a.loadArtwork = load }
 }
@@ -111,8 +132,8 @@ func New(player Player, library Library, storage Storage, input Input, ui Render
 	return a
 }
 
-// Run owns all state mutations. Input collection and explicit library refreshes
-// run in separate, cancellable workers.
+// Run owns all state mutations. Input collection, library refreshes, and
+// artwork loading run in cancellable workers.
 func (a *App) Run(ctx context.Context) (runErr error) {
 	defer a.stopSleepWake()
 	a.logger.Info("application started", "component", "app", "operation", "start")
@@ -134,12 +155,29 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 		a.logger.Info("application stopped", "component", "app", "operation", "stop", "reason", stopReason)
 	}()
 	runCtx, cancel := context.WithCancel(ctx)
-	a.refreshResults = make(chan Event, 1)
+	a.frameTicker = time.NewTicker(time.Second / 30)
+	a.frameTimer = time.NewTimer(time.Hour)
+	a.frameTimer.Stop()
+	a.playbackTimer = time.NewTimer(time.Hour)
+	a.playbackTimer.Stop()
+	defer func() {
+		a.frameTicker.Stop()
+		a.frameTimer.Stop()
+		a.playbackTimer.Stop()
+		a.frameTicker = nil
+		a.frameTicks = nil
+		a.frameTimer = nil
+		a.scheduledFrame = nil
+		a.playbackTimer = nil
+		a.playbackTicks = nil
+		a.pendingPlayback = nil
+	}()
+	a.workerResults = make(chan Event, 1)
 	var inputWorker sync.WaitGroup
 	defer func() {
 		cancel()
 		inputWorker.Wait()
-		a.refreshWorker.Wait()
+		a.backgroundWorkers.Wait()
 		if err := a.player.Close(); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("close player: %w", err))
 		}
@@ -258,7 +296,19 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 			if err := a.apply(runCtx, sleepTimerTick{}); err != nil {
 				return err
 			}
-		case event := <-a.refreshResults:
+		case <-a.frameTicks:
+			if err := a.render(); err != nil {
+				return err
+			}
+		case <-a.scheduledFrame:
+			if err := a.render(); err != nil {
+				return err
+			}
+		case <-a.playbackTicks:
+			if err := a.finishPlaybackTransition(runCtx, true); err != nil {
+				return err
+			}
+		case event := <-a.workerResults:
 			if runCtx.Err() != nil {
 				stopReason = "cancelled"
 				return nil
@@ -303,6 +353,20 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 }
 
 func (a *App) apply(ctx context.Context, event Event) error {
+	if _, ok := event.(FrameRequested); ok {
+		return a.render()
+	}
+	if scroll, ok := event.(TrackListScrolled); ok {
+		// Wheel momentum can keep sending steps after the viewport reaches an edge.
+		next, _ := Reduce(a.state, scroll)
+		if next.Navigation == a.state.Navigation {
+			return nil
+		}
+	}
+	if artwork, ok := event.(TrackArtworkLoaded); ok && !a.acceptTrackArtwork(artwork) {
+		a.requestTrackArtwork(ctx)
+		return nil
+	}
 	if err := a.update(ctx, event); err != nil {
 		return err
 	}
@@ -310,7 +374,17 @@ func (a *App) apply(ctx context.Context, event Event) error {
 		return nil
 	}
 	a.updateArtwork(ctx)
-	return a.render()
+	if err := a.render(); err != nil {
+		return err
+	}
+	a.requestTrackArtwork(ctx)
+	if a.pendingPlayback != nil {
+		animator, ok := a.ui.(FrameAnimator)
+		if !ok || !animator.Animating() {
+			return a.finishPlaybackTransition(ctx, true)
+		}
+	}
+	return nil
 }
 
 // update applies an event and its commands without rendering intermediate states.
@@ -329,13 +403,34 @@ func (a *App) process(ctx context.Context, event Event) error {
 		event = VolumeChanged{Delta: volume.Delta}
 	}
 	a.logEvent(event)
+	if _, ok := event.(PlayPausePressed); ok && a.pendingPlayback != nil {
+		switch a.pendingPlayback.(type) {
+		case resumePlayback:
+			a.cancelPlaybackTransition()
+			a.state.TonearmTarget = TonearmOffRecord
+			return nil
+		default:
+			return nil
+		}
+	}
 	previous := a.state.Settings
+	previousPlaybackStatus := a.state.Player.Status
 	next, commands := Reduce(a.state, event)
 	a.state = next
+	a.updateTonearmTarget(event)
 	if previous.LastTrackID != next.Settings.LastTrackID || previous.LastPosition != next.Settings.LastPosition {
 		a.schedulePlaybackCheckpoint()
 	}
 	for _, command := range commands {
+		if seek, ok := command.(seekAbsolute); ok {
+			a.state.TonearmSeek = TonearmSeekState{
+				TrackID: seek.trackID, Position: seek.position,
+				Sequence: a.state.TonearmSeek.Sequence + 1,
+			}
+		}
+		if a.deferPlaybackCommand(command, previousPlaybackStatus) {
+			continue
+		}
 		if err := a.execute(ctx, command); err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -344,6 +439,78 @@ func (a *App) process(ctx context.Context, event Event) error {
 		}
 	}
 	return nil
+}
+
+func (a *App) deferPlaybackCommand(command command, previousStatus PlaybackStatus) bool {
+	target := TonearmFollowPlayback
+	switch command.(type) {
+	case pausePlayback:
+		a.state.TonearmTarget = TonearmOffRecord
+		return false
+	case resumePlayback:
+		target = TonearmOnRecord
+	case playTrack:
+		if a.pendingPlayback == nil && previousStatus == StatusPlaying &&
+			a.state.TonearmTarget == TonearmFollowPlayback {
+			return false
+		}
+		target = TonearmOnRecord
+	default:
+		return false
+	}
+	if a.playbackTimer == nil {
+		return false
+	}
+	a.cancelPlaybackTransition()
+	a.pendingPlayback = command
+	a.state.TonearmTarget = target
+	a.playbackTimer.Reset(TonearmTransitionDuration)
+	a.playbackTicks = a.playbackTimer.C
+	return true
+}
+
+func (a *App) cancelPlaybackTransition() {
+	if a.playbackTimer != nil && !a.playbackTimer.Stop() {
+		select {
+		case <-a.playbackTimer.C:
+		default:
+		}
+	}
+	a.pendingPlayback = nil
+	a.playbackTicks = nil
+}
+
+func (a *App) finishPlaybackTransition(ctx context.Context, renderFrame bool) error {
+	command := a.pendingPlayback
+	a.cancelPlaybackTransition()
+	if command == nil {
+		return nil
+	}
+	if renderFrame {
+		if err := a.render(); err != nil {
+			return err
+		}
+	}
+	return a.execute(ctx, command)
+}
+
+func (a *App) updateTonearmTarget(event Event) {
+	switch event.(type) {
+	case PlaybackStarted, PlaybackResumed:
+		if a.state.Player.Status == StatusPlaying {
+			a.state.TonearmTarget = TonearmFollowPlayback
+		}
+	case PlaybackPaused:
+		if a.state.Player.Status == StatusPaused {
+			a.state.TonearmTarget = TonearmFollowPlayback
+		}
+	case PlaybackError, PlaybackRestoreFailed:
+		a.state.TonearmTarget = TonearmFollowPlayback
+	case TrackFinished:
+		if a.state.Player.Status == StatusStopped {
+			a.state.TonearmTarget = TonearmFollowPlayback
+		}
+	}
 }
 
 func (a *App) execute(ctx context.Context, command command) error {
@@ -394,9 +561,9 @@ func (a *App) execute(ctx context.Context, command command) error {
 		return a.reloadThemes(ctx, true)
 	case refreshLibrary:
 		a.logger.Debug("refreshing library", "component", "library", "operation", "refresh")
-		a.refreshWorker.Add(1)
+		a.backgroundWorkers.Add(1)
 		go func() {
-			defer a.refreshWorker.Done()
+			defer a.backgroundWorkers.Done()
 			tracks, err := a.library.Refresh(ctx)
 			if ctx.Err() != nil {
 				return
@@ -406,7 +573,7 @@ func (a *App) execute(ctx context.Context, command command) error {
 				result = LibraryLoadFailed{Err: fmt.Errorf("update library: %w", err)}
 			}
 			select {
-			case a.refreshResults <- result:
+			case a.workerResults <- result:
 			case <-ctx.Done():
 			}
 		}()
@@ -414,10 +581,7 @@ func (a *App) execute(ctx context.Context, command command) error {
 	return nil
 }
 
-// restoreLastTrack runs once, after loading settings and the saved library.
-// The adapter confirms the decoder's actual duration and position without
-// starting playback. A stale index or unreadable track is recoverable.
-// Load at most once per track while a cover theme is active; UI never reads files.
+// Load the current cover once when the active Now Playing theme uses artwork.
 func (a *App) updateArtwork(ctx context.Context) {
 	t := a.state.SelectedTheme()
 	if t == nil {
@@ -450,6 +614,9 @@ func (a *App) reloadThemes(ctx context.Context, cycle bool) error {
 	return a.update(ctx, ThemesLoaded{Entries: entries, Cycle: cycle})
 }
 
+// restoreLastTrack runs once, after loading settings and the saved library.
+// The adapter confirms the decoder's actual duration and position without
+// starting playback. A stale index or unreadable track is recoverable.
 func (a *App) restoreLastTrack(ctx context.Context) error {
 	settings := a.state.Settings
 	if settings.LastTrackID == "" {
@@ -495,6 +662,20 @@ func (a *App) flushSettings(ctx context.Context) error {
 func (a *App) render() error {
 	if err := a.ui.Render(a.state.clone()); err != nil {
 		return failed("ui", "render", err)
+	}
+	a.frameTicks = nil
+	if animator, ok := a.ui.(FrameAnimator); ok && animator.Animating() && a.frameTicker != nil {
+		a.frameTicks = a.frameTicker.C
+	}
+	if a.frameTimer != nil {
+		a.frameTimer.Stop()
+		a.scheduledFrame = nil
+		if scheduler, ok := a.ui.(FrameScheduler); ok {
+			if deadline := scheduler.NextFrameDeadline(); !deadline.IsZero() {
+				a.frameTimer.Reset(time.Until(deadline))
+				a.scheduledFrame = a.frameTimer.C
+			}
+		}
 	}
 	return nil
 }

@@ -24,3 +24,17 @@ func (p EqualizerPreset) String() string {
 		return "Off"
 	}
 }
+
+type TrackOptionsPage uint8
+
+const (
+	TrackOptionsClosed TrackOptionsPage = iota
+	TrackOptionsMenu
+	TrackOptionsEqualizer
+)
+
+type TrackOptionsChanged struct{ Page TrackOptionsPage }
+type EqualizerSelected struct{ Preset EqualizerPreset }
+
+func (TrackOptionsChanged) isEvent() {}
+func (EqualizerSelected) isEvent()   {}

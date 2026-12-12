@@ -30,6 +30,10 @@ func keyEvent(event key.Event) (app.Event, bool) {
 		return app.BackPressed{}, true
 	case key.CodeP, key.CodeSpacebar:
 		return app.PlayPausePressed{}, true
+	case key.CodeR:
+		return app.RepeatPressed{}, true
+	case key.CodeS:
+		return app.ShufflePressed{}, true
 	case key.CodeN:
 		return app.NextPressed{}, true
 	case key.CodeH:

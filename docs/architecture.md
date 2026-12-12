@@ -65,8 +65,10 @@ Events are Go types, not string tags. `SelectPressed` on a track requests
 `Play`; the player emits `PlaybackStarted`; only that event marks playback
 as playing. The real player includes the decoded duration in `PlaybackStarted`.
 Library and settings are loaded at startup through their
-interfaces. The Settings screen exposes Update Library, Equalizer, Volume,
-Repeat, and Shuffle as selectable items. Selecting `Update Library` sets
+interfaces. The Settings screen exposes Update Library, Volume
+and Themes as selectable items. Now Playing exposes `RepeatPressed` and
+`ShufflePressed`; the reducer resolves them against current settings and
+ignores them on other screens. Selecting `Update Library` sets
 `Library.Refreshing` and starts one App-owned worker for `Library.Refresh`.
 The worker sends its result to the event loop, which clears the busy status
 and replaces the track list only after success. While scanning, the loop
@@ -79,13 +81,27 @@ recoverable error events and reports fatal failures once at the Run boundary,
 with component and operation context. Main preserves the failing exit status
 without logging the same error again.
 
+The Tracks screen keeps a bounded window of decoded thumbnails in
+`LibraryState`. App loads missing artwork on a cancellable worker and publishes
+`TrackArtworkLoaded` events; rendering and pointer handling perform no file I/O.
+Its bottom mini-player remains fixed while the list scrolls, and activating its
+metadata opens Now Playing without changing the current track. Keyboard
+navigation keeps the selected row moving within the visible list until it
+reaches an edge, then scrolls the rows inside the fixed list area.
+Pointer scrolling uses `TrackListScrolled` or `TrackListScrolledTo`, separate
+from keyboard selection. The reducer clamps the viewport and keeps its selected
+row visible without playing it. The scrollbar shares thumb geometry between
+rendering and hit testing; a drag retains its grab point across renders and is
+cancelled if the viewport geometry or library size changes. Mini-player and
+header controls stay outside the scrolling region.
+
 `internal/logging` configures JSON file output or priority-prefixed journal
 streams. `cmd/player` passes its `slog.Logger` through `app.WithLogger`; App
 does not know about Linux journal configuration or files. Logging performs no
 state mutations, and the reducer remains pure. See [logging](logging.md).
 
-Selecting `Equalizer` cycles the fixed Off, Bass boost, and Vocal presets in the
-reducer. App sends the selected preset through `Player.SetEqualizer` and the
+The Now Playing options menu exposes the fixed Off, Bass boost, and Vocal
+presets. The reducer validates the selected preset. App sends the selected preset through `Player.SetEqualizer` and the
 existing settings-save command. The preset lives in `SettingsState`; UI only
 renders it. Startup applies the saved preset before playback. Older files
 default to Off and unknown values are normalized to Off.
@@ -109,7 +125,12 @@ as the target and locates the exact sample within its frame. If STREAMINFO
 omits the sample count, opening the track scans the frames to determine its
 duration.
 
-Home and track-list movement **clamps** at the first and last item. Next and previous track commands wrap around the loaded library. Volume clamps to 0..100. Back returns to Home. These choices keep the initial navigation small and predictable.
+Home and track-list movement **clamps** at the first and last item. Next and
+previous track commands wrap around the loaded library. Volume clamps to
+0..100. Back returns from Now Playing to the screen that opened it, preserving
+track selection and scroll position. Tracks and Settings return to Home. Home, Tracks and
+Settings share the compact mini-player. Volume touch controls live in its
+Settings row, with no second transport or volume strip at the bottom.
 
 Repeat and shuffle decisions remain in the reducer. App chooses a session seed;
 the state holds it, a generation counter and an immutable-by-convention shuffled
@@ -124,15 +145,14 @@ pass boundaries, refresh behavior, research and reproducible checks.
 ## Concurrency and shutdown
 
 The sleep timer is session state in `AppState`, separate from `SettingsState`.
-The reducer selects Off/15/30/60-minute intervals; App supplies timestamps and
+The reducer holds the Now Playing editor draft until confirmation. App supplies timestamps and
 owns a stoppable wakeup in its existing event loop. While active, the wakeup
 updates the displayed countdown once per second, independently of playback
 events. Deadline checks also run before incoming events so a queued
 `TrackFinished` cannot start another track after expiry. Expiry disables the
 timer and requests `Player.Pause` once for active playback. An in-flight start
 is paused when confirmed; automatic completion stays suppressed until an
-explicit playback action. UI only renders the state and emits normal Settings
-activation events. Cancelling, replacing, and shutting down stop the wakeup;
+explicit playback action. The UI renders the draft and emits typed timer events. Cancelling, replacing, and shutting down stop the wakeup;
 no additional worker goroutine or storage format is introduced.
 
 The native window event worker sends input events to a buffered channel. The
@@ -153,6 +173,12 @@ Context cancellation wakes the native event queue so a blocked input worker
 can exit. The window and display font resources are released only after
 `App.Run` has stopped its input worker and closed the player. Window close
 sends `QuitRequested`, allowing App to flush pending settings before exit.
+Renderers may implement `FrameAnimator` to request 30 Hz redraws while visual
+transitions or playback-following animations are active; ordinary rendering
+remains event-driven.
+Playback start and resume wait for the visible tonearm transition to finish,
+so audio starts after stylus contact. Pause stops audio immediately while the
+tonearm lifts off.
 
 The player opens the default ALSA playback device through its output adapter.
 If opening fails, it emits an output error and retries on the next track
@@ -256,6 +282,14 @@ catalog. The composition root supplies the catalog loader to App. The App
 event loop owns the selected ID and publishes immutable theme snapshots;
 Storage persists only the ID. The UI derives rendering and hit regions from
 the same logical layout and rasterizes text at the backend's pixel scale.
+The player's catalog includes an embedded Cassette theme before imported
+JSON themes. It keeps the classic vinyl layout and controls with a purple
+grain background and an embedded portable-player frame around the animated
+cassette. The frame and tape PNGs decode lazily once per Display. Its reserved
+ID `builtin/cassette` cannot collide with a theme filename; no extra settings
+fields or color presets are introduced. Back is visible on every inner
+screen; Repeat and Shuffle remain interactive even in a legacy theme with
+`show_modes: false`.
 Embedded JPEG/PNG cover art is decoded and bounded by the library adapter
 when App selects a new track in a cover theme. UI reads no audio files.
 The loopback-only browser editor calls the same renderer with sample state

@@ -2,22 +2,33 @@
 
 ## On-screen controls
 
-Home shows **Continue listening** when the saved track has been restored in
-pause. It is selected at startup; Enter or one tap resumes playback at the
-saved position and opens Now Playing. The row disappears when no paused,
-available saved track exists.
+Home shows the current track beside the theme's vinyl or cassette artwork,
+with progress and previous/play-pause/next controls. Tap its artwork or
+metadata to open Now Playing; if the saved track was restored in pause,
+this also resumes it. At startup, Enter resumes that restored track.
+With no selected track, Play starts the library's first track (or a shuffled
+track when Shuffle is enabled). Home's menu opens **Music Library** (the
+existing Tracks list), **Favorites** (a Coming soon placeholder), or
+**Settings**. Home has no duplicate mini-player at the bottom.
 
-Click a menu item to open it or a track to play it. In **Tracks**, **UP** and
-**DOWN** move between pages of tracks; the number of rows depends on the
-window height. **BACK** returns to Home.
-**PREV**, **PLAY/PAUSE**, and **NEXT** control playback. The **−** and **+**
-buttons change the player's volume by 10 percentage points. In **Now Playing**,
+Click a menu item to open it or a track to play it. In **Tracks**, drag the
+scrollbar on the right, use the mouse wheel/trackpad, or swipe vertically
+over the list. Scrolling moves the viewport without starting playback; tap
+a visible track to play it. The number of rows depends on the window height.
+A visible **Back** button returns from Now Playing to the screen that opened
+it, preserving the list position. From Tracks, Settings or Favorites it returns to Home without
+stopping playback. Tracks, Settings and Favorites share a compact mini-player
+with artwork
+and previous/play-pause/next icons. Tap its metadata to open Now Playing.
+In Settings, the **−** and **+** buttons beside Volume adjust it by 10
+percentage points. On **Home** and **Now Playing**,
 tap the progress bar to seek directly to a position, or drag horizontally
 along it and release. Previous, play/pause and next use icon controls.
 The five-second seek shortcuts remain available on a keyboard.
-**Now Playing** also shows the current Repeat (Off/All/One) and Shuffle
-(Off/On) modes next to the playback status, including when no track is
-selected. These indicators are read-only; change the modes in Settings.
+**Now Playing** has tappable Repeat and Shuffle icons beneath the transport
+controls, including when no track is selected. Inactive icons are muted,
+and enabled icons use the theme accent. Repeat cycles Off → All → One → Off.
+One adds a **1** inside the repeat arrows. Shuffle toggles Off/On.
 
 A click activates a control when the primary button is released on it.
 Dragging across ordinary buttons cancels the action; a horizontal progress-bar gesture seeks on release. A touchscreen can use these
@@ -34,8 +45,9 @@ a keyboard connected to a phone.
 | `j` or Down Arrow | Move down one item |
 | `k` or Up Arrow | Move up one item |
 | Enter or keypad Enter | Select the current item |
-| `b` or Escape | Return to Home |
+| `b` or Escape | Now Playing → Tracks; Tracks, Settings or Favorites → Home |
 | `p` or Space | Play or pause |
+| `r` / `s` | Cycle Repeat / toggle Shuffle on Now Playing |
 | Left / Right Arrow | Seek backward / forward by five seconds |
 | Shift+Left / Shift+Right | Play the previous / next track |
 | `h` / `n` | Play the previous / next track |
@@ -43,29 +55,30 @@ a keyboard connected to a phone.
 | `-` or keypad `-` | Decrease player volume by 10% |
 | `q` or Ctrl+C | Quit |
 
-The player's volume is saved between runs. Scroll input is reserved for menu
-navigation. See the system controls section for phone volume controls.
+The player's volume is saved between runs. Arrow keys move the selected row;
+wheel, scrollbar and swipe input scroll the list viewport. See the system
+controls section for phone volume controls.
 
 ## Playback settings
 
 In Settings, use the row controls or `j`/`k` and Enter. Update Library starts
 a background scan and displays Updating until it finishes. Navigation and
 playback controls remain usable; repeated update requests are ignored.
-Volume increases by 10 with Enter; the global minus/plus controls adjust it
-in either direction. Repeat cycles
-Off → All → One → Off; Shuffle toggles Off/On. All modes are saved between runs.
+Volume increases by 10 with Enter; its row's minus/plus controls adjust it
+in either direction. Repeat and Shuffle are controlled on Now Playing,
+not in Settings. All modes are saved between runs.
 Repeat One applies to automatic completion, not manual Next/Previous. Manual
 navigation wraps in the current library/shuffled order. See
 [repeat and shuffle](repeat-shuffle.md) for the full behavior.
 
 ## Sleep timer
 
-Activate **Sleep timer** in Settings with Enter or a tap to cycle
-**Off → 15 min → 30 min → 60 min → Off**. Selecting an interval starts it
-immediately, replacing any previous deadline. Off cancels the countdown.
-Settings displays the chosen interval and remaining `MM:SS`; Now Playing shows
-`Sleep MM:SS` while active. Use the Settings page controls on a small window
-to reach rows outside the visible page, or navigate with `j`/`k`.
+Open **⋯** next to the track name in **Now Playing**, then choose **Sleep Timer**. Drag the
+Hours, Minutes, and Seconds sliders and tap **Set timer** to start or replace
+the countdown. **Turn off** cancels the timer. Back closes the editor and
+discards its draft. The active countdown appears at the bottom of Now Playing
+and in the menu. Choose **Equalizer**
+in that same menu to select Off, Bass boost, or Vocal.
 
 The countdown continues during pause and track changes. At expiry the current
 track pauses, keeping its position, and the timer switches Off. If playback is

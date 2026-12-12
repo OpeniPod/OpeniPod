@@ -4,9 +4,11 @@ package desktop
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
+	"math/bits"
 	"runtime"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
@@ -50,14 +52,14 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 	}
 
 	var gtk *gtkWindow
-	var previousFrame *image.RGBA
+	var lastPaintedSerial uint64
 	var pixels []byte
 	gtk, err = openGTK(size.X, size.Y, nativePanel, gtkCallbacks{
 		Size: func(width, height, scale int) {
 			_ = window.resizeWithScale(image.Pt(width, height), scale)
 		},
 		Key: func(keyval, state uint32) bool {
-			event, _ := keyEvent(waylandKeyEvent(keyval, state))
+			event := window.keyAction(waylandKeyEvent(keyval, state))
 			return send(event)
 		},
 		Pointer: func(x, y float64, kind int) bool {
@@ -71,21 +73,24 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 			send(window.pointerEvent(event))
 			return true
 		},
-		Scroll: func(delta int) bool { return send(app.Scroll{Delta: delta}) },
-		Blur:   window.cancelPointer,
+		Scroll: func(delta int) bool { return send(window.scrollEvent(delta)) },
+		Leave:  func() { send(window.pointerLeft()) },
+		Blur:   func() { send(window.cancelPointer()) },
 		Close:  cancel,
 		Draw: func(cr uintptr) {
 			window.mu.Lock()
 			frame, scale := window.frame, window.pixelScale
-			window.mu.Unlock()
 			if frame == nil || gtk == nil {
+				window.mu.Unlock()
 				return
 			}
-			if frame != previousFrame {
+			width, height, stride := frame.Bounds().Dx(), frame.Bounds().Dy(), frame.Stride
+			if window.frameSerial != lastPaintedSerial {
 				pixels = cairoPixels(pixels, frame)
-				previousFrame = frame
+				lastPaintedSerial = window.frameSerial
 			}
-			gtk.paint(cr, pixels, frame.Bounds().Dx(), frame.Bounds().Dy(), frame.Stride, scale)
+			window.mu.Unlock()
+			gtk.paint(cr, pixels, width, height, stride, scale)
 		},
 	})
 	if err != nil {
@@ -147,10 +152,9 @@ func cairoPixels(dst []byte, frame *image.RGBA) []byte {
 	}
 	dst = dst[:len(frame.Pix)]
 	for i := 0; i < len(dst); i += 4 {
-		dst[i+0] = frame.Pix[i+2]
-		dst[i+1] = frame.Pix[i+1]
-		dst[i+2] = frame.Pix[i+0]
-		dst[i+3] = frame.Pix[i+3]
+		rgba := binary.LittleEndian.Uint32(frame.Pix[i:])
+		bgra := rgba&0xff00ff00 | bits.RotateLeft32(rgba&0x00ff00ff, 16)
+		binary.LittleEndian.PutUint32(dst[i:], bgra)
 	}
 	return dst
 }

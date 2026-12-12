@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/draw"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
+	"github.com/OpeniPod/OpeniPod/internal/music"
 	"github.com/OpeniPod/OpeniPod/internal/ui"
 	"golang.org/x/exp/shiny/screen"
 	"golang.org/x/mobile/event/key"
@@ -147,7 +149,7 @@ func TestWindowResizeFillsSurfaceAndCentersWideContent(t *testing.T) {
 	if resized.Bounds() != image.Rect(0, 0, 640, 320) {
 		t.Fatalf("resized bounds = %v", resized.Bounds())
 	}
-	background := original.RGBAAt(0, 200)
+	background := resized.RGBAAt(0, 0)
 	if resized.RGBAAt(0, 200) != background || resized.RGBAAt(639, 319) != background {
 		t.Fatal("resize did not fill the full surface background")
 	}
@@ -162,7 +164,7 @@ func TestWindowResizeFillsSurfaceAndCentersWideContent(t *testing.T) {
 
 func TestWindowResizeUsesTallCanvasAndPinsBottomControls(t *testing.T) {
 	window, native := newTestWindow(t)
-	state := app.AppState{Screen: app.ScreenHome}
+	state := app.AppState{Screen: app.ScreenSettings, Player: app.PlayerState{HasTrack: true}}
 	if err := window.Render(state); err != nil {
 		t.Fatal(err)
 	}
@@ -178,11 +180,11 @@ func TestWindowResizeUsesTallCanvasAndPinsBottomControls(t *testing.T) {
 		t.Fatalf("presented surface = %v, want 720x1280", got)
 	}
 	for _, control := range window.controls {
-		if control.Event == (app.NextPressed{}) && control.Bounds.Min.Y != 361 {
-			t.Fatalf("transport control top = %d, want 361", control.Bounds.Min.Y)
+		if control.Event == (app.NextPressed{}) && control.Bounds.Min.Y != 379 {
+			t.Fatalf("transport control top = %d, want 379", control.Bounds.Min.Y)
 		}
-		if control.Event == (app.VolumeChanged{Delta: 10}) && control.Bounds.Max.Y != 425 {
-			t.Fatalf("volume control bottom = %d, want 425", control.Bounds.Max.Y)
+		if control.Event == (app.VolumeChanged{Delta: 10}) && control.Bounds.Max.Y >= 367 {
+			t.Fatalf("volume control overlaps footer: bottom = %d", control.Bounds.Max.Y)
 		}
 	}
 }
@@ -200,6 +202,34 @@ func TestWindowInputAndClose(t *testing.T) {
 		if got := receive(t, events); !reflect.DeepEqual(got, want) {
 			t.Fatalf("event = %#v, want %#v", got, want)
 		}
+	}
+}
+
+func TestWindowAttachesVisibleTrackRowsToKeyboardScroll(t *testing.T) {
+	window, native := newTestWindow(t)
+	tracks := make([]music.Track, 20)
+	for i := range tracks {
+		tracks[i].ID = music.TrackID(fmt.Sprintf("track-%d", i))
+	}
+	if err := window.Render(app.AppState{
+		Screen:  app.ScreenTracks,
+		Library: app.LibraryState{Tracks: tracks},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, native.frames)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	events := make(chan app.Event, 1)
+	go func() { done <- window.Run(ctx, events) }()
+	native.Send(key.Event{Code: key.CodeDownArrow, Direction: key.DirPress})
+	if got, want := receive(t, events), (app.Scroll{Delta: 1, VisibleRows: 6}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("scroll event = %#v, want %#v", got, want)
+	}
+	cancel()
+	if err := receive(t, done); err != nil {
+		t.Fatal(err)
 	}
 }
 

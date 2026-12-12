@@ -25,7 +25,7 @@ when a decision changes the project's direction, principles, or constraints.
 - Make playback status and the current track easy to understand.
 - Keep battery level and charging status visible through the system panel in
   native Phosh. Do not duplicate its pull-down shade.
-- Use a cover-first Now Playing design with configurable cover, vinyl or no
+- Use a vinyl-first Now Playing design with configurable cover, vinyl or no
   artwork, touch seeking on the progress bar and icon playback controls.
 - Support keyboard input for laptop and QEMU development, and touch controls
   for phone use.

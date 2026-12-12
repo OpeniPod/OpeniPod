@@ -75,9 +75,11 @@ func (p *Player) completeAudioLocked(batch audioBatch) {
 }
 
 func (p *Player) nextOutputBatch(buffer [][2]float64) audioBatch {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.audioMu.Lock()
 	defer p.audioMu.Unlock()
-	if p.mixer.Len() == 0 {
+	if p.mixer.Len() == 0 || p.ctrl.Paused {
 		return audioBatch{}
 	}
 	return p.mixAudioLocked(buffer)

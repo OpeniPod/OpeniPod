@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"fmt"
+	"image"
 	"testing"
 	"time"
 
@@ -24,9 +26,9 @@ func TestScrollClampsSelection(t *testing.T) {
 		{"tracks lower bound", ScreenTracks, 0, -3, 0},
 		{"tracks upper bound", ScreenTracks, 1, 5, 1},
 		{"empty tracks", ScreenTracks, 0, 1, 0},
-		{"settings reaches equalizer", ScreenSettings, 0, 1, 1},
+		{"settings reaches volume", ScreenSettings, 0, 1, 1},
 		{"settings lower bound", ScreenSettings, 0, -2, 0},
-		{"settings upper bound", ScreenSettings, 1, 10, SettingsSleepTimer},
+		{"settings upper bound", ScreenSettings, 1, 10, SettingsVolume},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			state := AppState{
@@ -47,6 +49,86 @@ func TestScrollClampsSelection(t *testing.T) {
 				t.Fatalf("selection = %d, want %d", selection, tc.want)
 			}
 		})
+	}
+}
+
+func TestTrackScrollKeepsViewportInPlaceWhenReversing(t *testing.T) {
+	tracks := make([]music.Track, 8)
+	for i := range tracks {
+		tracks[i].ID = music.TrackID(fmt.Sprintf("track-%d", i))
+	}
+	state := AppState{
+		Screen:  ScreenTracks,
+		Library: LibraryState{Tracks: tracks},
+	}
+
+	state, _ = Reduce(state, Scroll{Delta: 7, VisibleRows: 3})
+	if state.Navigation.TrackIndex != 7 || state.Navigation.TrackScrollOffset != 5 {
+		t.Fatalf("at list end: selection=%d offset=%d, want 7 and 5",
+			state.Navigation.TrackIndex, state.Navigation.TrackScrollOffset)
+	}
+
+	for _, want := range []struct {
+		index  int
+		offset int
+	}{
+		{6, 5},
+		{5, 5},
+		{4, 4},
+	} {
+		state, _ = Reduce(state, Scroll{Delta: -1, VisibleRows: 3})
+		if state.Navigation.TrackIndex != want.index || state.Navigation.TrackScrollOffset != want.offset {
+			t.Fatalf("after moving up: selection=%d offset=%d, want %d and %d",
+				state.Navigation.TrackIndex, state.Navigation.TrackScrollOffset, want.index, want.offset)
+		}
+	}
+}
+
+func TestOpenNowPlayingRequiresCurrentTrack(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		hasTrack bool
+		want     Screen
+	}{
+		{"opens current track", true, ScreenNowPlaying},
+		{"no track", false, ScreenTracks},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := AppState{Screen: ScreenTracks, Player: PlayerState{HasTrack: tc.hasTrack}}
+			got, commands := Reduce(state, OpenNowPlaying{})
+			if got.Screen != tc.want || len(commands) != 0 {
+				t.Fatalf("screen=%v commands=%v, want screen %v without commands", got.Screen, commands, tc.want)
+			}
+		})
+	}
+}
+
+func TestTrackListTransportKeepsMiniPlayerOpen(t *testing.T) {
+	tracks := []music.Track{{ID: "one"}, {ID: "two"}}
+	state := AppState{
+		Screen:     ScreenTracks,
+		Library:    LibraryState{Tracks: tracks},
+		Player:     PlayerState{Track: tracks[0], HasTrack: true, Status: StatusPlaying},
+		Navigation: NavigationState{TrackIndex: 0},
+	}
+	for _, event := range []Event{NextPressed{}, PreviousPressed{}} {
+		got, commands := Reduce(state, event)
+		if got.Screen != ScreenTracks || got.Player.Status != StatusStarting || len(commands) != 1 {
+			t.Fatalf("%T changed mini-player screen or did not start a track: state=%+v commands=%v", event, got, commands)
+		}
+	}
+}
+
+func TestTrackArtworkLoadedOnlyForLibraryTracks(t *testing.T) {
+	cover := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	state := AppState{Library: LibraryState{Tracks: []music.Track{{ID: "one"}}}}
+	got, _ := Reduce(state, TrackArtworkLoaded{TrackID: "one", Artwork: cover})
+	if got.Library.Artwork["one"] != cover || state.Library.Artwork != nil {
+		t.Fatal("track artwork was not added to a copied library snapshot")
+	}
+	stale, _ := Reduce(state, TrackArtworkLoaded{TrackID: "removed", Artwork: cover})
+	if len(stale.Library.Artwork) != 0 {
+		t.Fatal("artwork for a removed track was retained")
 	}
 }
 
@@ -295,25 +377,21 @@ func TestSelectingUpdateLibraryRequestsRefresh(t *testing.T) {
 	}
 }
 
-func TestSettingsNavigationSelectsAndCyclesEqualizer(t *testing.T) {
-	state := AppState{Screen: ScreenSettings}
-	state, _ = Reduce(state, Scroll{Delta: 1})
-	if state.Navigation.SettingsIndex != 1 {
-		t.Fatalf("settings index = %d, want equalizer at 1", state.Navigation.SettingsIndex)
+func TestTrackOptionsBackReturnsToPlayerBeforeLeavingTrack(t *testing.T) {
+	state := AppState{Screen: ScreenNowPlaying}
+	for _, event := range []Event{
+		TrackOptionsChanged{Page: TrackOptionsMenu},
+		TrackOptionsChanged{Page: TrackOptionsEqualizer},
+		BackPressed{},
+	} {
+		state, _ = Reduce(state, event)
 	}
-	state, commands := Reduce(state, SelectPressed{})
-	if state.Settings.Equalizer != EqualizerBassBoost {
-		t.Fatalf("selected equalizer = %q, want Bass boost", state.Settings.Equalizer)
+	if state.TrackOptions != TrackOptionsMenu || state.Screen != ScreenNowPlaying {
+		t.Fatal("Back from Equalizer did not return to track menu")
 	}
-	if len(commands) != 2 {
-		t.Fatalf("commands = %#v, want set equalizer and save settings", commands)
-	}
-	if _, ok := commands[0].(setEqualizer); !ok {
-		t.Fatalf("first command = %#v, want set equalizer", commands[0])
-	}
-	state, _ = Reduce(state, Scroll{Delta: -1})
-	if state.Navigation.SettingsIndex != 0 {
-		t.Fatalf("settings index after moving back = %d, want Update Library at 0", state.Navigation.SettingsIndex)
+	state, _ = Reduce(state, BackPressed{})
+	if state.TrackOptions != TrackOptionsClosed || state.Screen != ScreenNowPlaying {
+		t.Fatal("Back from track menu left Now Playing")
 	}
 }
 

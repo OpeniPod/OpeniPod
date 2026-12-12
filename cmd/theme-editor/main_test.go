@@ -236,7 +236,7 @@ func TestEditorValidateReturnsJSONDocument(t *testing.T) {
 	if err := json.NewDecoder(response.Body).Decode(&doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc["name"] != "Default" || response.Code != 200 {
+	if doc["name"] != "Vinyl" || response.Code != 200 {
 		t.Fatalf("validated doc = %+v, status %d", doc, response.Code)
 	}
 }
