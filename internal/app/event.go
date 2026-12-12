@@ -25,6 +25,9 @@ type BackPressed struct{}
 type PlayPausePressed struct{}
 type NextPressed struct{}
 type PreviousPressed struct{}
+
+// TrackQueued appends the specified library track to the manual queue.
+type TrackQueued struct{ TrackID music.TrackID }
 type SeekBy struct{ Delta time.Duration }
 
 // SeekTo identifies the track shown when the progress gesture began.
@@ -80,6 +83,7 @@ func (BackPressed) isEvent()             {}
 func (PlayPausePressed) isEvent()        {}
 func (NextPressed) isEvent()             {}
 func (PreviousPressed) isEvent()         {}
+func (TrackQueued) isEvent()             {}
 func (SeekTo) isEvent()                  {}
 func (SeekBy) isEvent()                  {}
 func (VolumeChanged) isEvent()           {}
