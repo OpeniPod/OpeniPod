@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image"
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
@@ -10,7 +11,10 @@ import (
 // Event is closed to this package so adapters can send only known application events.
 type Event interface{ isEvent() }
 
-type Scroll struct{ Delta int }
+type Scroll struct {
+	Delta       int
+	VisibleRows int
+}
 
 type TrackListScrolled struct{ Delta, VisibleRows int }
 type TrackListScrolledTo struct{ Offset, VisibleRows, TrackCount int }
@@ -28,6 +32,7 @@ type ItemActivated struct {
 }
 type SelectPressed struct{}
 type BackPressed struct{}
+type OpenNowPlaying struct{}
 type PlayPausePressed struct{}
 type NextPressed struct{}
 type PreviousPressed struct{}
@@ -57,6 +62,11 @@ func (ShufflePressed) isEvent() {}
 
 type QuitRequested struct{}
 
+// FrameRequested redraws an interface-only change without updating AppState.
+type FrameRequested struct{}
+
+func (FrameRequested) isEvent() {}
+
 const SeekStep = 5 * time.Second
 
 type PlaybackStarted struct{ Track music.Track }
@@ -78,6 +88,10 @@ type AudioOutputRestored struct{}
 
 type LibraryLoaded struct{ Tracks []music.Track }
 type LibraryLoadFailed struct{ Err error }
+type TrackArtworkLoaded struct {
+	TrackID music.TrackID
+	Artwork image.Image
+}
 type ThemesLoaded struct {
 	Entries []theme.Entry
 	Cycle   bool
@@ -89,6 +103,7 @@ func (Scroll) isEvent()                  {}
 func (ItemActivated) isEvent()           {}
 func (SelectPressed) isEvent()           {}
 func (BackPressed) isEvent()             {}
+func (OpenNowPlaying) isEvent()          {}
 func (PlayPausePressed) isEvent()        {}
 func (NextPressed) isEvent()             {}
 func (PreviousPressed) isEvent()         {}
@@ -110,5 +125,6 @@ func (AudioOutputLost) isEvent()         {}
 func (AudioOutputRestored) isEvent()     {}
 func (LibraryLoaded) isEvent()           {}
 func (LibraryLoadFailed) isEvent()       {}
+func (TrackArtworkLoaded) isEvent()      {}
 func (ThemesLoaded) isEvent()            {}
 func (SettingsLoaded) isEvent()          {}

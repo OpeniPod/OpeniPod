@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +15,7 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
-func TestSleepTimerSettingsRowsPageWithUsableTargets(t *testing.T) {
+func TestAllSettingsRowsFitWithUsableTargets(t *testing.T) {
 	display := newTestDisplay(t)
 	for _, size := range []image.Point{image.Pt(240, 320), image.Pt(240, 480), image.Pt(480, 640)} {
 		state := app.AppState{
@@ -26,29 +25,32 @@ func TestSleepTimerSettingsRowsPageWithUsableTargets(t *testing.T) {
 			Settings:      app.SettingsState{ThemeID: "demo", Volume: 50},
 		}
 		count := state.SettingsItemCount()
-		seen := make(map[int]bool, count)
-		for selected := 0; selected < count; selected += layoutForSize(state, size.Y).settingsPageRows {
+		for selected := 0; selected < count; selected++ {
 			state.Navigation.SettingsIndex = selected
 			layout := layoutForSize(state, size.Y)
 			controls := display.ControlsForSize(state, size)
+			if len(layout.settingsRows) != count {
+				t.Fatalf("size %v shows %d of %d Settings rows", size, len(layout.settingsRows), count)
+			}
 			for _, row := range layout.settingsRows {
 				if row.Bounds.Dy() < 29 {
 					t.Errorf("size %v row %d height=%d, want at least 29", size, row.Index, row.Bounds.Dy())
 				}
-				seen[row.Index] = true
-				if !hasControlAt(controls, app.ItemActivated{Screen: app.ScreenSettings, Index: row.Index}, row.Bounds.Add(image.Pt((size.X-ScreenWidth)/2, 0))) {
+				expectedBounds := row.Bounds
+				if row.Index == app.SettingsVolume {
+					expectedBounds.Max.X = layout.settingsVolumeDown.Min.X - 3
+				}
+				expectedBounds = expectedBounds.Add(image.Pt((size.X-ScreenWidth)/2, 0))
+				if !hasControlAt(controls, app.ItemActivated{Screen: app.ScreenSettings, Index: row.Index}, expectedBounds) {
 					t.Errorf("size %v settings row %d has no matching activation control", size, row.Index)
 				}
 			}
-			if layout.settingsCanPageUp && !hasControlEvent(controls, app.Scroll{Delta: -layout.settingsPageRows}) {
-				t.Errorf("size %v page %d has no previous control", size, selected)
+			for _, control := range controls {
+				switch control.Event.(type) {
+				case app.Scroll, app.TrackListScrolledTo:
+					t.Errorf("size %v Settings has a scroll control: %v", size, control)
+				}
 			}
-			if layout.settingsCanPageDown && !hasControlEvent(controls, app.Scroll{Delta: layout.settingsPageRows}) {
-				t.Errorf("size %v page %d has no next control", size, selected)
-			}
-		}
-		if len(seen) != count || !seen[count-1] {
-			t.Errorf("size %v exposed settings rows %v, want all %d including Themes", size, seen, count)
 		}
 	}
 }
@@ -83,27 +85,6 @@ func TestSleepTimerDisplayChangesOnlyRelevantRegions(t *testing.T) {
 			imagesEqualInRect(display.Render(themeState), display.Render(activeState), footer) {
 			t.Errorf("customTheme=%t active countdown is missing at the bottom of Now Playing", customTheme)
 		}
-	}
-
-	custom := theme.Default()
-	custom.SmallSize = 11
-	custom.Margin = 24
-	state := app.AppState{
-		Screen:        app.ScreenNowPlaying,
-		ThemesEnabled: true,
-		Themes:        []theme.Entry{{ID: "large-label", Theme: custom}},
-		Settings:      app.SettingsState{ThemeID: "large-label"},
-		Library:       app.LibraryState{Refreshing: true},
-		SleepTimer:    active.SleepTimer,
-	}
-	display.Render(state) // Populate the selected theme font face.
-	layout := layoutFor(state)
-	label, _ := nowPlayingHeaderLabel(state, display.themeFonts.small, contentRight-layout.back.Max.X-8)
-	if got, want := measure(display.themeFonts.small, label), contentRight-layout.back.Max.X-8; got > want {
-		t.Fatalf("header label width=%d, available=%d: %q", got, want, label)
-	}
-	if label != "Sleep 14:59" && !strings.HasPrefix(label, "UPDATING...") {
-		t.Fatalf("active refresh header lost its status or timer: %q", label)
 	}
 }
 

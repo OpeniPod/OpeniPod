@@ -127,8 +127,8 @@ duration.
 
 Home and track-list movement **clamps** at the first and last item. Next and
 previous track commands wrap around the loaded library. Volume clamps to
-0..100. Back returns from Now Playing to Tracks without resetting selection
-or scroll position; Tracks and Settings return to Home. Home, Tracks and
+0..100. Back returns from Now Playing to the screen that opened it, preserving
+track selection and scroll position. Tracks and Settings return to Home. Home, Tracks and
 Settings share the compact mini-player. Volume touch controls live in its
 Settings row, with no second transport or volume strip at the bottom.
 
@@ -173,6 +173,12 @@ Context cancellation wakes the native event queue so a blocked input worker
 can exit. The window and display font resources are released only after
 `App.Run` has stopped its input worker and closed the player. Window close
 sends `QuitRequested`, allowing App to flush pending settings before exit.
+Renderers may implement `FrameAnimator` to request 30 Hz redraws while visual
+transitions or playback-following animations are active; ordinary rendering
+remains event-driven.
+Playback start and resume wait for the visible tonearm transition to finish,
+so audio starts after stylus contact. Pause stops audio immediately while the
+tonearm lifts off.
 
 The player opens the default ALSA playback device through its output adapter.
 If opening fails, it emits an output error and retries on the next track

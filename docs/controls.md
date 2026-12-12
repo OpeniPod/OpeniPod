@@ -15,8 +15,8 @@ Click a menu item to open it or a track to play it. In **Tracks**, drag the
 scrollbar on the right, use the mouse wheel/trackpad, or swipe vertically
 over the list. Scrolling moves the viewport without starting playback; tap
 a visible track to play it. The number of rows depends on the window height.
-A visible **Back** button returns from Now Playing to Tracks, preserving the
-list position; from Tracks, Settings or Favorites it returns to Home without
+A visible **Back** button returns from Now Playing to the screen that opened
+it, preserving the list position. From Tracks, Settings or Favorites it returns to Home without
 stopping playback. Tracks, Settings and Favorites share a compact mini-player
 with artwork
 and previous/play-pause/next icons. Tap its metadata to open Now Playing.
@@ -26,9 +26,9 @@ tap the progress bar to seek directly to a position, or drag horizontally
 along it and release. Previous, play/pause and next use icon controls.
 The five-second seek shortcuts remain available on a keyboard.
 **Now Playing** has tappable Repeat and Shuffle icons beneath the transport
-controls, including when no track is selected. Inactive icons are muted;
-enabled icons use the theme accent and a small dot. Repeat cycles Off → All
-→ One → Off; One adds a **1** inside the repeat arrows. Shuffle toggles Off/On.
+controls, including when no track is selected. Inactive icons are muted,
+and enabled icons use the theme accent. Repeat cycles Off → All → One → Off.
+One adds a **1** inside the repeat arrows. Shuffle toggles Off/On.
 
 A click activates a control when the primary button is released on it.
 Dragging across ordinary buttons cancels the action; a horizontal progress-bar gesture seeks on release. A touchscreen can use these

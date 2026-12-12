@@ -36,10 +36,100 @@ func (w *Window) trackViewportBounds() image.Rectangle {
 func (w *Window) scrollEvent(delta int) app.Event {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.lastState.Screen == app.ScreenSettings {
+		return nil
+	}
 	if rows := w.visibleTrackRows(); rows > 0 {
 		return app.TrackListScrolled{Delta: delta, VisibleRows: rows}
 	}
 	return app.Scroll{Delta: delta}
+}
+
+func (w *Window) beginTrackDrag(press *pointerPress, row app.ItemActivated) {
+	if !w.haveState || w.lastState.Screen != app.ScreenTracks || row.Index < 0 ||
+		row.Index >= len(w.lastState.Library.Tracks) || w.lastState.Library.Tracks[row.Index].ID != row.TrackID {
+		return
+	}
+	press.trackMarker.TrackCount = len(w.lastState.Library.Tracks)
+	for _, control := range w.controls {
+		marker, ok := control.Event.(app.TrackListScrolledTo)
+		if ok && marker.TrackCount == press.trackMarker.TrackCount && marker.VisibleRows > 0 && marker.VisibleRows < marker.TrackCount {
+			press.trackMarker, press.trackRail = marker, control.Bounds
+			press.lastScrollOffset = marker.Offset
+			break
+		}
+	}
+	if press.trackRail.Empty() {
+		return
+	}
+	stride := 0
+	for _, control := range w.controls {
+		other, ok := control.Event.(app.ItemActivated)
+		if !ok || other.Screen != app.ScreenTracks || other.Index == row.Index {
+			continue
+		}
+		if difference := abs(control.Bounds.Min.Y - press.control.Bounds.Min.Y); difference > 0 &&
+			(stride == 0 || difference < stride) {
+			stride = difference
+		}
+	}
+	if stride == 0 {
+		stride = press.control.Bounds.Dy()
+	}
+	press.trackStride = stride
+}
+
+func (w *Window) validTrackPress(press *pointerPress) bool {
+	row := press.control.Event.(app.ItemActivated)
+	tracks := w.lastState.Library.Tracks
+	if !w.haveState || w.lastState.Screen != app.ScreenTracks ||
+		len(tracks) != press.trackMarker.TrackCount || row.Index < 0 ||
+		row.Index >= len(tracks) || tracks[row.Index].ID != row.TrackID {
+		return false
+	}
+	if press.trackRail.Empty() {
+		return true
+	}
+	for _, control := range w.controls {
+		marker, ok := control.Event.(app.TrackListScrolledTo)
+		if ok && control.Bounds == press.trackRail && marker.TrackCount == press.trackMarker.TrackCount &&
+			marker.VisibleRows == press.trackMarker.VisibleRows {
+			return true
+		}
+	}
+	return false
+}
+
+// trackContentDrag validates the original list snapshot before translating
+// pointer movement into an absolute viewport offset.
+func (w *Window) trackContentDrag(point image.Point, press *pointerPress) app.Event {
+	if press.trackStride <= 0 || !w.validTrackPress(press) {
+		w.press = nil
+		return nil
+	}
+	deltaY := point.Y - press.point.Y
+	deltaX := point.X - press.point.X
+	if !press.trackDrag && abs(deltaY) <= abs(deltaX) {
+		w.press = nil
+		return nil
+	}
+	press.trackDrag = true
+	rows := (abs(deltaY) + press.trackStride/2) / press.trackStride
+	if rows == 0 && abs(deltaY) > dragTolerance {
+		rows = 1
+	}
+	if deltaY < 0 {
+		rows = -rows
+	}
+	maxOffset := max(0, press.trackMarker.TrackCount-press.trackMarker.VisibleRows)
+	offset := max(0, min(maxOffset, press.trackMarker.Offset-rows))
+	if offset == press.lastScrollOffset {
+		return nil
+	}
+	press.lastScrollOffset = offset
+	marker := press.trackMarker
+	marker.Offset = offset
+	return marker
 }
 
 func (w *Window) scrollbarEvent(point image.Point, press *pointerPress) app.Event {

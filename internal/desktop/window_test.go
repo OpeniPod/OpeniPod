@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/draw"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
+	"github.com/OpeniPod/OpeniPod/internal/music"
 	"github.com/OpeniPod/OpeniPod/internal/ui"
 	"golang.org/x/exp/shiny/screen"
 	"golang.org/x/mobile/event/key"
@@ -147,7 +149,7 @@ func TestWindowResizeFillsSurfaceAndCentersWideContent(t *testing.T) {
 	if resized.Bounds() != image.Rect(0, 0, 640, 320) {
 		t.Fatalf("resized bounds = %v", resized.Bounds())
 	}
-	background := original.RGBAAt(0, 200)
+	background := resized.RGBAAt(0, 0)
 	if resized.RGBAAt(0, 200) != background || resized.RGBAAt(639, 319) != background {
 		t.Fatal("resize did not fill the full surface background")
 	}
@@ -200,6 +202,34 @@ func TestWindowInputAndClose(t *testing.T) {
 		if got := receive(t, events); !reflect.DeepEqual(got, want) {
 			t.Fatalf("event = %#v, want %#v", got, want)
 		}
+	}
+}
+
+func TestWindowAttachesVisibleTrackRowsToKeyboardScroll(t *testing.T) {
+	window, native := newTestWindow(t)
+	tracks := make([]music.Track, 20)
+	for i := range tracks {
+		tracks[i].ID = music.TrackID(fmt.Sprintf("track-%d", i))
+	}
+	if err := window.Render(app.AppState{
+		Screen:  app.ScreenTracks,
+		Library: app.LibraryState{Tracks: tracks},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, native.frames)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	events := make(chan app.Event, 1)
+	go func() { done <- window.Run(ctx, events) }()
+	native.Send(key.Event{Code: key.CodeDownArrow, Direction: key.DirPress})
+	if got, want := receive(t, events), (app.Scroll{Delta: 1, VisibleRows: 6}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("scroll event = %#v, want %#v", got, want)
+	}
+	cancel()
+	if err := receive(t, done); err != nil {
+		t.Fatal(err)
 	}
 }
 

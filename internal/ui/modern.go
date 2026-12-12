@@ -1,17 +1,81 @@
 package ui
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"math"
+	"sync"
 	"time"
 
 	"golang.org/x/image/font"
+	"golang.org/x/image/vector"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
+
+type titleMarquee struct {
+	mu        sync.Mutex
+	trackID   string
+	title     string
+	viewport  int
+	textWidth int
+	started   time.Time
+	active    bool
+}
+
+func (m *titleMarquee) offset(trackID, title string, viewport, textWidth int, now time.Time) float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if textWidth <= viewport || viewport <= 0 {
+		m.active = false
+		m.trackID, m.title = "", ""
+		return 0
+	}
+	if !m.active || m.trackID != trackID || m.title != title ||
+		m.viewport != viewport || m.textWidth != textWidth {
+		m.trackID, m.title = trackID, title
+		m.viewport, m.textWidth = viewport, textWidth
+		m.started = now
+		m.active = true
+	}
+
+	overflow := float64(textWidth - viewport)
+	scrollDuration := time.Duration(overflow / 24 * float64(time.Second))
+	if scrollDuration < 500*time.Millisecond {
+		scrollDuration = 500 * time.Millisecond
+	}
+	const leftPause = 3 * time.Second
+	const rightPause = 3 * time.Second
+	phase := now.Sub(m.started) % (leftPause + 2*scrollDuration + rightPause)
+	if phase < leftPause {
+		return 0
+	}
+	phase -= leftPause
+	if phase < scrollDuration {
+		return -overflow * float64(phase) / float64(scrollDuration)
+	}
+	phase -= scrollDuration
+	if phase < rightPause {
+		return -overflow
+	}
+	phase -= rightPause
+	return -overflow + overflow*float64(phase)/float64(scrollDuration)
+}
+
+func (m *titleMarquee) animating() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.active
+}
+
+func (m *titleMarquee) stop() {
+	m.mu.Lock()
+	m.active = false
+	m.trackID, m.title = "", ""
+	m.mu.Unlock()
+}
 
 // Now Playing always uses the same modern layout, including before themes
 // have loaded and in zero-value application states.
@@ -31,6 +95,38 @@ func themeForRender(s app.AppState) *theme.Theme {
 	return &t
 }
 
+func (d *Display) renderGradientBackground(img *image.RGBA, layout screenLayout, base color.RGBA) {
+	highlight := color.RGBA{
+		R: uint8(min(255, int(base.R)+30)),
+		G: uint8(min(255, int(base.G)+24)),
+		B: uint8(min(255, int(base.B)+20)),
+		A: 255,
+	}
+	center := image.Pt(ScreenWidth/2, d.canvasSize.Y/2)
+	radius := float64(d.canvasSize.Y) * .65
+	if !layout.artwork.Empty() {
+		center = image.Pt((layout.artwork.Min.X+layout.artwork.Max.X)/2,
+			(layout.artwork.Min.Y+layout.artwork.Max.Y)/2)
+		radius = float64(layout.artwork.Dx()) * 1.35
+	}
+	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
+		logicalY := (float64(y) + .5) / d.scaleY
+		offset := img.PixOffset(img.Bounds().Min.X, y)
+		for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+			logicalX := (float64(x) + .5) / d.scaleX
+			distance := math.Hypot(logicalX-float64(center.X), logicalY-float64(center.Y))
+			fade := math.Max(0, 1-distance/radius)
+			amount := fade * fade * (3 - 2*fade)
+			pixel := img.Pix[offset : offset+4]
+			pixel[0] = uint8(float64(base.R) + float64(highlight.R-base.R)*amount)
+			pixel[1] = uint8(float64(base.G) + float64(highlight.G-base.G)*amount)
+			pixel[2] = uint8(float64(base.B) + float64(highlight.B-base.B)*amount)
+			pixel[3] = 255
+			offset += 4
+		}
+	}
+}
+
 // applyModernLayout is the single source of modern artwork and control bounds.
 // The historical "seek" block remains in version-1 JSON for compatibility,
 // but has no rendered row or +/-5s buttons: the progress rail is seekable.
@@ -40,10 +136,6 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 	if left < 8 || left > 24 {
 		left, right = 16, ScreenWidth-16
 	}
-	// Every session leaves the system top edge free; no app-owned strip exists.
-	headerY := 3
-	l.back = image.Rect(left, headerY, left+48, headerY+27)
-	l.headerTextY = headerY + 18
 	l.errorTop, l.errorBottom = height-73, height-41
 
 	top := backButtonSize
@@ -55,8 +147,7 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 	n := t.NowPlaying
 	gap := max(2, min(6, n.BlockGap))
 	h := map[string]int{
-		"metadata":  max(34, min(44, n.MetadataHeight)),
-		"status":    40,
+		"metadata":  max(40, min(44, n.MetadataHeight)),
 		"progress":  max(26, min(34, n.ProgressHeight+19)),
 		"transport": max(54, min(65, n.TransportHeight+25)),
 	}
@@ -76,7 +167,7 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 		seen[block] = true
 	}
 	// Never let an incomplete, pre-versioned theme remove player navigation.
-	for _, block := range []string{"artwork", "metadata", "status", "progress", "transport"} {
+	for _, block := range []string{"artwork", "metadata", "progress", "transport"} {
 		if !seen[block] && h[block] > 0 {
 			blocks = append(blocks, block)
 		}
@@ -89,12 +180,6 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 		return sum
 	}
 	available := max(0, end-top)
-	if extra := total() - available; extra > 0 && h["artwork"] > 0 {
-		// The square cover is as large as the screen allows, with controls
-		// protected even on the smallest 240x320 layout and in error states.
-		cut := min(extra, h["artwork"])
-		h["artwork"] -= cut
-	}
 	for total() > available && gap > 2 {
 		gap--
 	}
@@ -102,11 +187,14 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 		name    string
 		minimum int
 	}{
-		{"metadata", 30}, {"status", 40}, {"progress", 24}, {"transport", 48},
+		{"metadata", 40}, {"progress", 24}, {"transport", 48},
 	} {
 		if extra := total() - available; extra > 0 && h[block.name] > block.minimum {
 			h[block.name] -= min(extra, h[block.name]-block.minimum)
 		}
+	}
+	if extra := total() - available; extra > 0 && h["artwork"] > 0 {
+		h["artwork"] -= min(extra, h["artwork"])
 	}
 	// Looser vertical centering on larger screens; small phone layouts start
 	// immediately beneath the title to prioritize artwork size.
@@ -137,8 +225,8 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 		case "progress":
 			l.progressHit = r
 			railHeight := clamp(n.ProgressHeight/2, 3, 7)
-			l.progress = image.Rect(left, top+5, right, top+5+railHeight)
-			l.positionText, l.durationText = top+size-3, top+size-3
+			l.progress = image.Rect(left, top+8, right, top+8+railHeight)
+			l.positionText, l.durationText = top+size, top+size
 		case "transport":
 			l.transportTop, l.transportBottom = top, top+size
 			center := (left + right) / 2
@@ -146,8 +234,13 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 			buttonY := top + (size-diameter)/2
 			l.playPause = image.Rect(center-diameter/2, buttonY, center-diameter/2+diameter, buttonY+diameter)
 			sideY := top + (size-40)/2
-			l.previous = image.Rect(center-81, sideY, center-41, sideY+40)
-			l.next = image.Rect(center+41, sideY, center+81, sideY+40)
+			const sideButtonGap = 5
+			l.previous = image.Rect(center-diameter/2-sideButtonGap-40, sideY,
+				center-diameter/2-sideButtonGap, sideY+40)
+			l.next = image.Rect(l.playPause.Max.X+sideButtonGap, sideY,
+				l.playPause.Max.X+sideButtonGap+40, sideY+40)
+			l.repeatButton = image.Rect(left, sideY, l.previous.Min.X, sideY+40)
+			l.shuffleButton = image.Rect(l.next.Max.X, sideY, right, sideY+40)
 		}
 		top += size + gap
 	}
@@ -170,6 +263,13 @@ func (d *Display) renderModernPlaying(img *image.RGBA, s app.AppState, l screenL
 	}
 	if s.Player.HasTrack {
 		if !l.metadata.Empty() {
+			track := s.Player.Track
+			if n.Artwork == "vinyl" && !l.artwork.Empty() {
+				if transition := d.vinylMotion.trackTransition(time.Now()); transition.active &&
+					(!transition.sliding || transition.progress < .5) {
+					track = transition.outgoingTrack
+				}
+			}
 			titleFace := d.titleFace
 			if l.metadata.Dy() < 40 {
 				titleFace = d.bodyFace
@@ -180,7 +280,7 @@ func (d *Display) renderModernPlaying(img *image.RGBA, s app.AppState, l screenL
 			d.renderMarqueeText(img, titleFace, track.Title, textBounds, titleBaseline,
 				string(track.ID), d.titleMarquee, colorText)
 			if n.ShowArtist {
-				artist := s.Player.Track.Artist
+				artist := track.Artist
 				if artist == "" {
 					artist = "Unknown artist"
 				}
@@ -263,8 +363,6 @@ func (d *Display) modernCenteredText(img *image.RGBA, face font.Face, title stri
 }
 
 func (d *Display) renderModernControls(img *image.RGBA, s app.AppState, l screenLayout) {
-	d.renderNavigationHeader(img, s, l.back)
-
 	if !l.previous.Empty() {
 		d.drawSkipIcon(img, transportIconBounds(d.transportBounds(l.previous, app.PreviousPressed{})), false)
 	}
@@ -274,30 +372,16 @@ func (d *Display) renderModernControls(img *image.RGBA, s app.AppState, l screen
 	if !l.playPause.Empty() {
 		iconBounds := transportIconBounds(d.transportBounds(l.playPause, app.PlayPausePressed{}))
 		if s.Player.Status == app.StatusPlaying {
-			d.fillRect(img, image.Rect(cx-9, cy-11, cx-3, cy+11), colorBackground)
-			d.fillRect(img, image.Rect(cx+3, cy-11, cx+9, cy+11), colorBackground)
+			d.drawPauseIcon(img, iconBounds)
 		} else {
-			d.modernTriangle(img, cx, cy, 1, 15, colorBackground)
+			d.drawPlayIcon(img, iconBounds)
 		}
 	}
 }
 
-func (d *Display) renderBackHeader(img *image.RGBA, r image.Rectangle) {
-	d.roundedRect(img, r.Inset(1), 5, colorPanel)
-	y := (r.Min.Y + r.Max.Y) / 2
-	d.modernLine(img, image.Pt(r.Min.X+12, y-5), image.Pt(r.Min.X+7, y), colorText)
-	d.modernLine(img, image.Pt(r.Min.X+7, y), image.Pt(r.Min.X+12, y+5), colorText)
-	d.drawText(img, d.smallFace, "Back", r.Min.X+20, r.Min.Y+18, colorText)
-}
-
-func (d *Display) renderNavigationHeader(img *image.RGBA, s app.AppState, r image.Rectangle) {
-	d.renderBackHeader(img, r)
-	d.renderStatusIndicators(img)
-	if s.Library.Refreshing {
-		box := image.Rect(84, 0, 156, 23)
-		d.roundedRect(img, box, 4, colorPanel)
-		d.modernCenteredText(img, d.smallFace, "Updating", box, 16, colorAccent)
-	}
+func transportIconBounds(bounds image.Rectangle) image.Rectangle {
+	inset := max(1, min(bounds.Dx(), bounds.Dy())/16)
+	return bounds.Inset(inset)
 }
 
 func (d *Display) drawVectorIcon(img *image.RGBA, bounds image.Rectangle, drawShape func(*vector.Rasterizer, float32)) {
@@ -308,18 +392,10 @@ func (d *Display) drawTintedVectorIcon(img *image.RGBA, bounds image.Rectangle, 
 	if bounds.Empty() {
 		return
 	}
-	bar := l.volumeBar
-	d.roundedRect(img, bar, 2, colorProgress)
-	percentage := clamp(s.Settings.Volume, 0, 100)
-	d.roundedRect(img, image.Rect(bar.Min.X, bar.Min.Y, bar.Min.X+bar.Dx()*percentage/100, bar.Max.Y), 2, colorAccent)
-	label = fmt.Sprintf("%d%%", percentage)
-	d.drawText(img, d.smallFace, label, bar.Max.X+7, l.volumeValue, colorMuted)
-}
-
-func nowPlayingHeaderLabel(s app.AppState, face font.Face, available int) (string, color.Color) {
-	label, tint := "NOW PLAYING", colorMuted
-	if s.Library.Refreshing {
-		label, tint = "UPDATING...", colorAccent
+	target := scaleRect(bounds, d.scaleX, d.scaleY).Intersect(img.Bounds())
+	size := min(target.Dx(), target.Dy()) * 3 / 5
+	if size <= 0 {
+		return
 	}
 	origin := image.Pt(target.Min.X+(target.Dx()-size)/2, target.Min.Y+(target.Dy()-size)/2)
 	iconBounds := image.Rectangle{Min: origin, Max: origin.Add(image.Pt(size, size))}
@@ -404,34 +480,22 @@ func drawRoundedRectPath(r *vector.Rasterizer, x0, y0, x1, y1, radius float32) {
 	r.ClosePath()
 }
 
-func (d *Display) renderStatusHeader(img *image.RGBA, header string, tint color.Color, x, baseline int) {
-	d.drawText(img, d.smallFace, header, x, baseline, tint)
-	d.renderStatusIndicators(img)
-}
-
-func (d *Display) renderStatusIndicators(img *image.RGBA) {
-	const cy = 11
-	now := time.Now().Format("15:04")
-	d.modernCenteredText(img, d.smallFace, now, image.Rect(84, 0, 156, 22), 16, colorText)
-	drawStatusWiFi(d, img, 174, cy)
-	drawStatusBluetooth(d, img, 192, cy)
-	drawStatusBattery(d, img, 207, cy)
-}
-
-func drawStatusWiFi(d *Display, img *image.RGBA, cx, cy int) {
-	for _, radius := range []int{3, 6} {
-		var previous image.Point
-		for step := 0; step <= 8; step++ {
-			angle := math.Pi + math.Pi*float64(step)/8
-			point := image.Pt(cx+int(math.Round(math.Cos(angle)*float64(radius))),
-				cy+int(math.Round(math.Sin(angle)*float64(radius))))
-			if step > 0 {
-				d.modernLine(img, previous, point, colorText)
-			}
-			previous = point
-		}
+func (d *Display) renderStatusFooter(img *image.RGBA, state app.AppState, bounds image.Rectangle) {
+	if bounds.Empty() {
+		return
 	}
-	return label, tint
+	label, tint := "", colorMuted
+	if state.Library.Refreshing {
+		label, tint = "Updating...", colorAccent
+	}
+	if state.Screen == app.ScreenNowPlaying && state.SleepTimer.Duration > 0 {
+		if label != "" {
+			label += "  ·  "
+		}
+		label += "Sleep " + state.SleepTimer.Countdown()
+	}
+	label = d.truncate(label, bounds.Dx(), d.smallFace)
+	d.modernCenteredText(img, d.smallFace, label, bounds, bounds.Max.Y-3, tint)
 }
 
 // The glyphs are rasterized from shapes, so playback symbols remain legible
@@ -443,32 +507,13 @@ func (d *Display) modernCircle(img *image.RGBA, cx, cy, radius int, tint color.C
 	bounds := scaleRect(image.Rect(cx-radius, cy-radius, cx+radius+1, cy+radius+1), d.scaleX, d.scaleY).Intersect(img.Bounds())
 	x, y := (float64(cx)+.5)*d.scaleX, (float64(cy)+.5)*d.scaleY
 	rx, ry := float64(radius)*d.scaleX, float64(radius)*d.scaleY
+	tintRGBA := color.RGBAModel.Convert(d.themeColor(tint)).(color.RGBA)
 	for py := bounds.Min.Y; py < bounds.Max.Y; py++ {
 		for px := bounds.Min.X; px < bounds.Max.X; px++ {
 			dx, dy := (float64(px)+.5-x)/rx, (float64(py)+.5-y)/ry
 			if dx*dx+dy*dy <= 1 {
-				img.Set(px, py, d.themeColor(tint))
+				img.SetRGBA(px, py, tintRGBA)
 			}
 		}
 	}
-}
-
-func (d *Display) modernTriangle(img *image.RGBA, cx, cy, direction, radius int, tint color.Color) {
-	if radius <= 0 {
-		return
-	}
-	for dy := -radius; dy <= radius; dy++ {
-		// Triangle with the arrow tip at (+/-radius, 0) and a vertical base.
-		for dx := -radius; dx <= radius-2*absInt(dy); dx++ {
-			x := cx + direction*dx
-			d.fillRect(img, image.Rect(x, cy+dy, x+1, cy+dy+1), tint)
-		}
-	}
-}
-
-func (d *Display) modernSkip(img *image.RGBA, bounds image.Rectangle, direction int) {
-	cx, cy := (bounds.Min.X+bounds.Max.X)/2, (bounds.Min.Y+bounds.Max.Y)/2
-	d.modernTriangle(img, cx-4*direction, cy, direction, 8, colorText)
-	x := cx + 7*direction
-	d.fillRect(img, image.Rect(x-1, cy-9, x+1, cy+9), colorText)
 }

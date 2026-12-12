@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/draw"
 	"sync"
+	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/ui"
@@ -33,6 +34,7 @@ type Window struct {
 	mu          sync.Mutex
 	buffer      screen.Buffer
 	frame       *image.RGBA
+	frameSerial uint64
 	size        image.Point
 	logicalSize image.Point
 	pixelScale  int
@@ -45,7 +47,10 @@ type Window struct {
 type pointerPress struct {
 	control          ui.Control
 	point            image.Point
-	dragged          bool
+	trackDrag        bool
+	trackMarker      app.TrackListScrolledTo
+	trackRail        image.Rectangle
+	trackStride      int
 	lastSeekFraction int
 	hasSeeked        bool
 	lastScrollOffset int
@@ -140,7 +145,14 @@ func (w *Window) renderLastState() {
 		return
 	}
 	w.logicalSize = responsiveCanvas(w.size)
-	w.frame = w.display.RenderPixels(w.lastState, w.logicalSize, w.size.Mul(max(1, w.pixelScale)))
+	var scrollbarHeld bool
+	if w.press != nil {
+		_, scrollbarHeld = w.press.control.Event.(app.TrackListScrolledTo)
+		scrollbarHeld = scrollbarHeld || w.press.trackDrag
+	}
+	w.display.SetTrackScrollbarHeld(scrollbarHeld)
+	w.frame = w.display.RenderPixelsInto(w.frame, w.lastState, w.logicalSize, w.size.Mul(max(1, w.pixelScale)))
+	w.frameSerial++
 	w.controls = w.display.ControlsForSize(w.lastState, w.logicalSize)
 }
 
@@ -174,7 +186,7 @@ func (w *Window) Run(ctx context.Context, events chan<- app.Event) error {
 			input = w.pointerEvent(e)
 		case lifecycle.Event:
 			if e.To < lifecycle.StageFocused {
-				w.cancelPointer()
+				input = w.cancelPointer()
 			}
 			if e.To == lifecycle.StageDead {
 				input = app.QuitRequested{}
@@ -190,6 +202,7 @@ func (w *Window) Run(ctx context.Context, events chan<- app.Event) error {
 		case error:
 			return fmt.Errorf("window: %w", e)
 		}
+		input = w.addTrackViewportRows(input)
 		if input != nil {
 			select {
 			case <-ctx.Done():
@@ -238,6 +251,9 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 	if event.Direction != mouse.DirNone || pressed || w.display == nil {
 		return input
 	}
+	if w.lastState.Screen == app.ScreenNowPlaying && w.lastState.TrackOptions != app.TrackOptionsClosed {
+		return input
+	}
 	point, inside := w.logicalPoint(event)
 	control, hit := controlAt(w.controls, point)
 	_, back := control.Event.(app.BackPressed)
@@ -247,6 +263,27 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 	return input
 }
 
+func (w *Window) addTrackViewportRows(input app.Event) app.Event {
+	scroll, ok := input.(app.Scroll)
+	if !ok {
+		return input
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.haveState || w.lastState.Screen != app.ScreenTracks {
+		return input
+	}
+	for _, control := range w.controls {
+		if row, ok := control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks {
+			scroll.VisibleRows++
+		}
+	}
+	return scroll
+}
+
+// pointerAction tracks timeline drags and activates controls after clicks.
+// The caller holds w.mu.
+func (w *Window) pointerAction(event mouse.Event) app.Event {
 	switch {
 	case (event.Button == mouse.ButtonWheelUp || event.Button == mouse.ButtonWheelDown) &&
 		(event.Direction == mouse.DirStep || event.Direction == mouse.DirPress):
@@ -274,6 +311,9 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 			if _, ok := control.Event.(app.TrackListScrolledTo); ok {
 				return w.scrollbarEvent(point, w.press)
 			}
+			if row, ok := control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks {
+				w.beginTrackDrag(w.press, row)
+			}
 		}
 	case event.Direction == mouse.DirNone && w.press != nil:
 		point, ok := w.logicalPoint(event)
@@ -287,12 +327,27 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		if _, ok := w.press.control.Event.(app.TrackListScrolledTo); ok {
 			return w.scrollbarEvent(point, w.press)
 		}
-		if dragged(w.press.point, point) {
+		if dragged(w.press.point, point) || w.press.trackDrag {
 			switch w.press.control.Event.(type) {
+			case app.ItemActivated:
+				return w.trackContentDrag(point, w.press)
 			case app.SeekTo:
 				delta := point.Sub(w.press.point)
 				if abs(delta.Y) > max(abs(delta.X), dragTolerance) {
 					w.press = nil
+					return nil
+				}
+				control, ok := controlAt(w.controls, w.press.point)
+				if !ok || control != w.press.control || control.Bounds.Dx() < 2 {
+					w.press = nil
+					return nil
+				}
+				marker := w.press.control.Event.(app.SeekTo)
+				marker.Fraction = seekFraction(control.Bounds, point.X)
+				if !w.press.hasSeeked || marker.Fraction != w.press.lastSeekFraction {
+					w.press.lastSeekFraction = marker.Fraction
+					w.press.hasSeeked = true
+					return marker
 				}
 			default:
 				w.press = nil
@@ -314,43 +369,27 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 		if _, ok := press.control.Event.(app.TrackListScrolledTo); ok {
 			return w.scrollbarEvent(point, press)
 		}
-		if row, ok := press.control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks &&
-			(press.dragged || dragged(press.point, point)) {
-			deltaY := press.point.Y - point.Y
-			deltaX := press.point.X - point.X
-			if abs(deltaY) <= abs(deltaX) || abs(deltaY) < dragTolerance {
+		if row, ok := press.control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks {
+			if press.trackDrag || dragged(press.point, point) {
+				return w.trackContentDrag(point, press)
+			}
+			if !w.validTrackPress(press) {
 				return nil
 			}
-			step := 0
-			for _, control := range w.controls {
-				other, ok := control.Event.(app.ItemActivated)
-				if !ok || other.Screen != app.ScreenTracks || other.Index == row.Index {
-					continue
-				}
-				if difference := abs(control.Bounds.Min.Y - press.control.Bounds.Min.Y); difference > 0 &&
-					(step == 0 || difference < step) {
-					step = difference
-				}
-			}
-			if step == 0 {
-				step = press.control.Bounds.Dy()
-			}
-			delta := max(1, (abs(deltaY)+step/2)/max(1, step))
-			if deltaY < 0 {
-				delta = -delta
-			}
-			return app.TrackListScrolled{Delta: delta, VisibleRows: w.visibleTrackRows()}
 		}
 		if marker, seek := press.control.Event.(app.SeekTo); seek {
 			delta := point.Sub(press.point)
 			if abs(delta.Y) > max(abs(delta.X), dragTolerance) {
 				return nil
 			}
-			control, ok := controlAt(w.controls, point)
+			control, ok := controlAt(w.controls, press.point)
 			if !ok || control != press.control || control.Bounds.Dx() < 2 {
 				return nil
 			}
-			marker.Fraction = app.SeekFractionMax * (point.X - control.Bounds.Min.X) / (control.Bounds.Dx() - 1)
+			marker.Fraction = seekFraction(control.Bounds, point.X)
+			if press.hasSeeked && marker.Fraction == press.lastSeekFraction {
+				return nil
+			}
 			return marker
 		}
 		if dragged(press.point, point) {
@@ -394,6 +433,11 @@ func controlAt(controls []ui.Control, point image.Point) (ui.Control, bool) {
 	return ui.Control{}, false
 }
 
+func seekFraction(bounds image.Rectangle, x int) int {
+	x = min(max(x, bounds.Min.X), bounds.Max.X-1)
+	return app.SeekFractionMax * (x - bounds.Min.X) / (bounds.Dx() - 1)
+}
+
 func abs(value int) int {
 	return max(value, -value)
 }
@@ -403,10 +447,24 @@ func dragged(start, current image.Point) bool {
 	return dx*dx+dy*dy > dragTolerance*dragTolerance
 }
 
-func (w *Window) cancelPointer() {
+func (w *Window) cancelPointer() app.Event {
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.press = nil
-	w.mu.Unlock()
+	return w.clearBackHover()
+}
+
+func (w *Window) pointerLeft() app.Event {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.clearBackHover()
+}
+
+func (w *Window) clearBackHover() app.Event {
+	if w.display.SetBackHovered(false) {
+		return app.FrameRequested{}
+	}
+	return nil
 }
 
 func (w *Window) resize(size image.Point) error {
@@ -418,6 +476,7 @@ func (w *Window) resizeWithScale(size image.Point, pixelScale int) error {
 	defer w.mu.Unlock()
 	if size != w.size || pixelScale != w.pixelScale {
 		w.press = nil
+		w.display.ResetBackHover()
 		w.size = size
 		w.pixelScale = pixelScale
 		if w.haveState {

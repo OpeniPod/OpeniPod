@@ -20,8 +20,13 @@ The browser remembers that preference independently of the phone theme.
 
 Vinyl is the default design with a warm dark palette, large artwork,
 track details, a touch-seek progress bar and icon playback controls. The
-bundled transparent record is currently stationary during playback, with
-the tonearm staying over the disc. Its subtle radial background gradient is
+bundled transparent record rotates clockwise at 45 rpm, gradually spins up
+and down when playback starts or pauses, and stops before a new track spins
+up. On track changes, the old record slides off to the left; once it is out
+of view, the platter is revealed beneath it, and the new record replaces it
+and slides back in from the left. The platter is hidden outside this transition.
+The tonearm rests on the record while playing, parks off-record while paused,
+and lifts during track changes. Its subtle radial background gradient is
 shared by the menu screens.
 Choose Cover, Vinyl, Cassette or None for artwork. Start from Vinyl or import a
 saved JSON file. Edit colors, text sizes,
@@ -29,11 +34,15 @@ track row geometry, Now Playing block order and sizes. Optional album art,
 artist and the vinyl needle can be hidden. Playback mode buttons remain
 available in every theme. Vinyl
 colors can be fixed or selected deterministically from a palette by track
-ID; position changes rotate the record and pausing freezes its rotation.
-Selecting another sample track resets the preview position to zero.
-Disable animation for a stationary record. The needle parks during track
-changes and moves into place at the start of playback. On small displays,
-artwork and gaps shrink before essential playback controls.
+ID. The built-in Vinyl theme uses 15 pastel colors and assigns each track a
+stable color. Changing the preview position does not reset record rotation.
+Selecting another sample track resets the preview position to zero. The
+needle moves onto the record before playback starts, follows the grooves
+from the edge toward the center, and lifts off as playback pauses. Seeking
+smoothly moves it to the selected groove. Resuming returns it to the saved groove position;
+a new track starts at the outer edge. Long track titles and artist names
+scroll horizontally, pausing at each end. On small displays, artwork and gaps
+shrink before essential playback controls.
 
 The player also includes Cassette, selected through the existing Settings →
 Themes row. With no imported files, this switches Vinyl ↔

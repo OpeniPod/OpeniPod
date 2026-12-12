@@ -145,6 +145,9 @@ func (a *App) scheduleSleepWake() {
 }
 
 func (a *App) updateSleep(ctx context.Context, event Event) error {
+	if a.sleepClock == nil {
+		a.sleepClock = realSleepClock{}
+	}
 	now := a.sleepClock.Now()
 	// Check deadlines before player events, including TrackFinished, so repeat
 	// and shuffle cannot win a select race against an already expired timer.

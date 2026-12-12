@@ -19,10 +19,10 @@ import (
 	"golang.org/x/image/math/f64"
 )
 
-//go:embed cassette.png
+//go:embed cassette/cassette.png
 var cassetteAsset []byte
 
-//go:embed cassette-player.png
+//go:embed cassette/cassette-player.png
 var cassettePlayerAsset []byte
 
 //go:embed cassette/mechanism.jpg
@@ -143,9 +143,10 @@ func (m *cassetteMotion) update(s app.PlayerState, animate bool, now time.Time) 
 
 func (a *cassetteArtwork) load() error {
 	a.once.Do(func() {
-		a.tape, a.err = png.Decode(bytes.NewReader(cassetteAsset))
-		if a.err == nil {
-			a.player, a.err = png.Decode(bytes.NewReader(cassettePlayerAsset))
+		var tape image.Image
+		tape, a.err = png.Decode(bytes.NewReader(cassetteAsset))
+		if a.err != nil {
+			return
 		}
 		var ok bool
 		a.tape, ok = tape.(*image.NRGBA)
@@ -208,8 +209,6 @@ func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectan
 	y := float64(window.Min.Y+window.Max.Y)/2 - cassetteReelY*scale - (1-load)*float64(device.Dy())*deviceScale*.55
 	if !window.Empty() && load > 0 {
 		inside := img.SubImage(window).(*image.RGBA)
-		backdrop := image.NewRGBA(window)
-		draw.Draw(backdrop, window, inside, window.Min, draw.Src)
 		xdraw.ApproxBiLinear.Transform(inside, f64.Aff3{scale, 0, x, 0, scale, y}, d.cassette.tape, source, xdraw.Over, nil)
 		if t.NowPlaying.Animate {
 			for _, centerX := range []float64{cassetteLeftReel, cassetteRightReel} {
@@ -319,8 +318,7 @@ func (d *Display) rotateCassetteHub(img *image.RGBA, backdrop *image.RGBA, bayOr
 			}
 			sx := int(math.Round(sourceX + dx*cos + dy*sin))
 			sy := int(math.Round(sourceY - dx*sin + dy*cos))
-			c := color.NRGBAModel.Convert(d.cassette.tape.At(sx, sy)).(color.NRGBA)
-			b := backdrop.RGBAAt(px, py)
+			c := d.cassette.tape.NRGBAAt(sx, sy)
 			a := uint32(c.A)
 			behind := backdrop.RGBAAt(px-bayOrigin.X, py-bayOrigin.Y)
 			img.SetRGBA(px, py, color.RGBA{
