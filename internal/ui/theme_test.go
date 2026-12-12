@@ -4,6 +4,8 @@ import (
 	"hash/fnv"
 	"image"
 	"image/color"
+	"image/draw"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -54,14 +56,13 @@ func themeUIRectangles(layout screenLayout, showArtwork, showModes, showError bo
 		"transport previous":   layout.previous,
 		"transport play-pause": layout.playPause,
 		"transport next":       layout.next,
-		"volume down":          layout.volumeDown,
-		"volume up":            layout.volumeUp,
 	}
 	if showArtwork && !layout.artwork.Empty() {
 		rectangles["artwork"] = layout.artwork
 	}
-	if !layout.playbackModes.Empty() {
-		rectangles["repeat and shuffle"] = layout.playbackModes
+	if showModes {
+		rectangles["repeat"] = layout.repeatButton
+		rectangles["shuffle"] = layout.shuffleButton
 	}
 	if showError {
 		rectangles["error panel"] = image.Rect(margin, layout.errorTop, contentRight, layout.errorBottom)
@@ -169,8 +170,10 @@ func TestThemeColorAndTrackRowGeometry(t *testing.T) {
 	state.Navigation.TrackIndex = 0
 	display := newTestDisplay(t)
 	img := display.Render(state)
-	if got := img.RGBAAt(0, 120); got != parseThemeColor(custom.Colors.Background) {
-		t.Errorf("background color = %v, want %s", got, custom.Colors.Background)
+	edge := img.RGBAAt(0, 0)
+	center := img.RGBAAt(0, ScreenHeight/2)
+	if edge != parseThemeColor(custom.Colors.Background) || center.R+center.G+center.B <= edge.R+edge.G+edge.B {
+		t.Errorf("themed background gradient edge/center = %v / %v", edge, center)
 	}
 	layout := layoutForSize(state, ScreenHeight)
 	if len(layout.trackRows) < 2 {
@@ -178,7 +181,7 @@ func TestThemeColorAndTrackRowGeometry(t *testing.T) {
 	}
 	for i, row := range layout.trackRows {
 		want := image.Rect(custom.Margin, trackFirstY+i*(custom.TrackRowHeight+custom.TrackGap),
-			layout.trackScrollbar.Min.X-4, trackFirstY+i*(custom.TrackRowHeight+custom.TrackGap)+custom.TrackRowHeight)
+			ScreenWidth-custom.Margin, trackFirstY+i*(custom.TrackRowHeight+custom.TrackGap)+custom.TrackRowHeight)
 		if row.Bounds != want || row.Index != i {
 			t.Errorf("track %d rect = %v, want %v", i, row.Bounds, want)
 		}
@@ -187,12 +190,18 @@ func TestThemeColorAndTrackRowGeometry(t *testing.T) {
 			t.Errorf("track %d does not have matching hit target %v", i, want)
 		}
 	}
-	selectedPoint := image.Pt(custom.Margin+8, layout.trackRows[0].Bounds.Min.Y+6)
-	if got := img.RGBAAt(selectedPoint.X, selectedPoint.Y); got != parseThemeColor(custom.Colors.Selected) {
-		t.Errorf("selected row interior color = %v, want %s", got, custom.Colors.Selected)
+	selectedPoint := image.Pt(custom.Margin+4, layout.trackRows[0].Bounds.Min.Y+6)
+	unselected := state
+	unselected.Navigation.TrackIndex = 1
+	unselectedImg := display.Render(unselected)
+	if got, want := img.RGBAAt(selectedPoint.X, selectedPoint.Y), unselectedImg.RGBAAt(selectedPoint.X, selectedPoint.Y); got != want {
+		t.Errorf("selected track row has an opaque background: selected=%v unselected=%v", got, want)
 	}
 	if got := img.RGBAAt(custom.Margin+1, layout.trackRows[0].Bounds.Min.Y+8); got != parseThemeColor(custom.Colors.Accent) {
-		t.Errorf("selected row accent color = %v, want %s", got, custom.Colors.Accent)
+		t.Errorf("selected row marker color = %v, want %s", got, custom.Colors.Accent)
+	}
+	if got := img.RGBAAt(layout.trackRows[0].Bounds.Min.X+5, layout.trackRows[0].Bounds.Max.Y); got != parseThemeColor(custom.Colors.Panel) {
+		t.Errorf("track separator color = %v, want %s", got, custom.Colors.Panel)
 	}
 }
 
@@ -218,7 +227,6 @@ func TestThemeBlockOrderAndVisibility(t *testing.T) {
 		// The legacy JSON "seek" block is deliberately ignored in modern UI.
 		{"metadata", layout.metadata},
 		{"artwork", layout.artwork},
-		{"status", layout.playbackModes},
 	}
 	for i := 1; i < len(blocks); i++ {
 		if blocks[i-1].rect.Max.Y >= blocks[i].rect.Min.Y {
@@ -229,12 +237,18 @@ func TestThemeBlockOrderAndVisibility(t *testing.T) {
 	if layout.repeatButton.Empty() || layout.shuffleButton.Empty() {
 		t.Errorf("legacy show_modes flag removed essential playback controls")
 	}
+	if layout.repeatButton.Max.X > layout.previous.Min.X ||
+		layout.shuffleButton.Min.X < layout.next.Max.X ||
+		layout.repeatButton.Min.Y != layout.previous.Min.Y ||
+		layout.shuffleButton.Min.Y != layout.next.Min.Y {
+		t.Fatal("repeat and shuffle controls are not beside previous and next")
+	}
 	if !themeUIHasControl(ControlsForSize(state, image.Pt(240, 427)), app.PlayPausePressed{}, layout.playPause) {
 		t.Fatal("transport button hit region did not follow reordered layout")
 	}
 }
 
-func TestThemeVinylPaletteStableByTrackAndAnimation(t *testing.T) {
+func TestThemeVinylPaletteStableWhilePaused(t *testing.T) {
 	custom := theme.Default()
 	custom.NowPlaying.Artwork = "vinyl"
 	custom.NowPlaying.ArtworkSize = 90
@@ -244,15 +258,15 @@ func TestThemeVinylPaletteStableByTrackAndAnimation(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := themeUITestState(custom, app.ScreenNowPlaying)
+	state.Player.Status = app.StatusPaused
 	display := newTestDisplay(t)
 	state.Player.Position = 0
 	bounds := layoutFor(state).artwork
 	if bounds.Empty() {
 		t.Fatal("vinyl has no layout bounds")
 	}
-	radius := float64(min(bounds.Dx(), bounds.Dy()))/2 - 1
 	center := image.Pt((bounds.Min.X+bounds.Max.X)/2, (bounds.Min.Y+bounds.Max.Y)/2)
-	sample := image.Pt(center.X+int(radius*0.53), center.Y+int(radius*0.33))
+	sample := center.Add(image.Pt(-bounds.Dx()/10, bounds.Dy()/24))
 	paletteIndex := func(id music.TrackID) int {
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(id))
@@ -263,33 +277,57 @@ func TestThemeVinylPaletteStableByTrackAndAnimation(t *testing.T) {
 	for paletteIndex(first) == paletteIndex(second) {
 		second += "a"
 	}
-	state.Player.Track = themeUITestTrack(string(first))
+	firstTrack := themeUITestTrack(string(first))
+	firstTrack.Title = "First record"
+	state.Player.Track = firstTrack
 	firstImage := display.Render(state)
 	wantFirst := parseThemeColor(custom.NowPlaying.VinylPalette[paletteIndex(first)])
-	if got := firstImage.RGBAAt(sample.X, sample.Y); got != wantFirst {
+	if got := firstImage.RGBAAt(sample.X, sample.Y); wantFirst.R > wantFirst.B && got.R <= got.B ||
+		wantFirst.B > wantFirst.R && got.B <= got.R {
 		t.Fatalf("first vinyl track color at %v = %v, want %v", sample, got, wantFirst)
 	}
-	state.Player.Track = themeUITestTrack(string(second))
+	secondTrack := themeUITestTrack(string(second))
+	secondTrack.Title = "Second record"
+	state.Player.Track = secondTrack
 	secondImage := display.Render(state)
+	firstSample, switchingSample := firstImage.RGBAAt(sample.X, sample.Y), secondImage.RGBAAt(sample.X, sample.Y)
+	if wantFirst.R > wantFirst.B &&
+		(firstSample.R <= firstSample.B || switchingSample.R <= switchingSample.B) ||
+		wantFirst.B > wantFirst.R &&
+			(firstSample.B <= firstSample.R || switchingSample.B <= switchingSample.R) {
+		t.Fatal("outgoing vinyl color changed before the new record arrived")
+	}
+	if !imagesEqualInRect(firstImage, secondImage, layoutFor(state).metadata) {
+		t.Fatal("track metadata changed before the new vinyl arrived")
+	}
+	time.Sleep(vinylTrackSlideDuration + 20*time.Millisecond)
+	secondImage = display.Render(state)
+	if imagesEqualInRect(firstImage, secondImage, layoutFor(state).metadata) {
+		t.Fatal("track metadata did not update after the vinyl slide")
+	}
 	wantSecond := parseThemeColor(custom.NowPlaying.VinylPalette[paletteIndex(second)])
-	if got := secondImage.RGBAAt(sample.X, sample.Y); got != wantSecond {
+	if got := secondImage.RGBAAt(sample.X, sample.Y); wantSecond.R > wantSecond.B && got.R <= got.B ||
+		wantSecond.B > wantSecond.R && got.B <= got.R {
 		t.Fatalf("second vinyl track color at %v = %v, want %v", sample, got, wantSecond)
 	}
 	if wantFirst == wantSecond {
 		t.Fatal("two different palette buckets had the same color")
 	}
-	state.Player.Track = themeUITestTrack(string(first))
 	stable := display.Render(state)
-	if !imagesEqualInRect(firstImage, stable, bounds) {
+	if !imagesEqualInRect(secondImage, stable, bounds) {
 		t.Fatal("same track and same position did not produce stable vinyl image")
 	}
 	state.Player.Position = 400 * time.Millisecond
-	rotated := display.Render(state)
-	if imagesEqualInRect(stable, rotated, bounds) {
-		t.Fatal("playing vinyl did not rotate when position advanced")
+	advanced := display.Render(state)
+	if !imagesEqualInRect(stable, advanced, bounds) {
+		t.Fatal("playing vinyl changed when playback position advanced")
 	}
-	// Pause does not advance position: rendering the same snapshot remains
-	// static even after multiple calls.
+}
+
+func TestDefaultVinylPaletteUsesRedForFirstHashBucket(t *testing.T) {
+	custom := theme.Default()
+	custom.NowPlaying.ShowNeedle = false
+	state := themeUITestState(custom, app.ScreenNowPlaying)
 	state.Player.Status = app.StatusPaused
 	state.Player.Track.ID = "track-3"
 	display := newTestDisplay(t)
@@ -311,11 +349,11 @@ func TestVinylLabelUsesPaletteAndPreservesRecordDetails(t *testing.T) {
 			base := parseThemeColor(value)
 			record := display.vinylImage(base)
 			paper := display.vinyl.source.NRGBAAt(620, 745)
-			if got, want := record.NRGBAAt(620, 745), (color.NRGBA{R: base.R, G: base.G, B: base.B, A: paper.A}); got != want {
+			if got, want := record.RGBAAt(620, 745), color.RGBAModel.Convert(color.NRGBA{R: base.R, G: base.G, B: base.B, A: paper.A}).(color.RGBA); got != want {
 				t.Errorf("label color = %v, want %v", got, want)
 			}
 			for _, point := range []image.Point{image.Pt(625, 616), image.Pt(939, 623), image.Pt(0, 0)} {
-				if got, want := record.NRGBAAt(point.X, point.Y), display.vinyl.source.NRGBAAt(point.X, point.Y); got != want {
+				if got, want := record.RGBAAt(point.X, point.Y), color.RGBAModel.Convert(display.vinyl.source.NRGBAAt(point.X, point.Y)).(color.RGBA); got != want {
 					t.Errorf("recolor changed the source at %v: got %v, want %v", point, got, want)
 				}
 			}
@@ -592,19 +630,285 @@ func TestThemeVinylUsesEmbeddedTonearm(t *testing.T) {
 	display.Render(state)
 	time.Sleep(app.TonearmTransitionDuration + 10*time.Millisecond)
 	paused := display.Render(state)
-	pausedAgain := display.Render(state)
-	if !imagesEqualInRect(paused, pausedAgain, bounds) {
-		t.Fatal("paused vinyl animation changed without a position update")
+	artwork := layoutFor(state).artwork
+	centerX, centerY := float64(artwork.Min.X+artwork.Max.X)/2, float64(artwork.Min.Y+artwork.Max.Y)/2
+	radius := float64(min(artwork.Dx(), artwork.Dy())) / 2
+	outsideDiscPixels := func(img *image.RGBA) int {
+		count := 0
+		region := artwork.Inset(-10).Intersect(img.Bounds())
+		for y := region.Min.Y; y < region.Max.Y; y++ {
+			for x := region.Min.X; x < region.Max.X; x++ {
+				dx, dy := float64(x)+.5-centerX, float64(y)+.5-centerY
+				if dx*dx+dy*dy <= radius*radius {
+					continue
+				}
+				if img.RGBAAt(x, y) != withoutTonearm.RGBAAt(x, y) {
+					count++
+				}
+			}
+		}
+		return count
 	}
-	custom.NowPlaying.Animate = false
-	state = themeUITestState(custom, app.ScreenNowPlaying)
-	state.Player.Track = themeUITestTrack(string(first))
+	differentPixels := 0
+	for y := artwork.Min.Y; y < artwork.Max.Y; y++ {
+		for x := artwork.Min.X; x < artwork.Max.X; x++ {
+			if playing.RGBAAt(x, y) != withoutTonearm.RGBAAt(x, y) {
+				differentPixels++
+			}
+		}
+	}
+	if differentPixels == 0 {
+		t.Fatal("enabling the tonearm did not change the vinyl artwork")
+	}
+	changedPixels := 0
+	for y := artwork.Min.Y; y < artwork.Max.Y; y++ {
+		for x := artwork.Min.X; x < artwork.Max.X; x++ {
+			if paused.RGBAAt(x, y) != playing.RGBAAt(x, y) {
+				changedPixels++
+			}
+		}
+	}
+	if changedPixels == 0 || outsideDiscPixels(paused) == 0 {
+		t.Fatalf("pausing did not visibly park the tonearm: changed artwork pixels=%d, outside-disc pixels=%d",
+			changedPixels, outsideDiscPixels(paused))
+	}
+}
+
+func TestVinylTonearmFitsInsideFrame(t *testing.T) {
+	custom := theme.Default()
+	custom.NowPlaying.Artwork = "vinyl"
+	custom.NowPlaying.ShowNeedle = false
+	state := themeUITestState(custom, app.ScreenNowPlaying)
+	state.Player.Status = app.StatusPaused
+	display := newTestDisplay(t)
+	state.Themes = []theme.Entry{{ID: "test", Theme: custom}}
+	withoutTonearm := display.Render(state)
+
+	custom.NowPlaying.ShowNeedle = true
+	state.Themes = []theme.Entry{{ID: "test", Theme: custom}}
+	withTonearm := display.Render(state)
+	changed := image.Rectangle{}
+	for y := 0; y < ScreenHeight; y++ {
+		for x := 0; x < ScreenWidth; x++ {
+			if withoutTonearm.RGBAAt(x, y) != withTonearm.RGBAAt(x, y) {
+				changed = changed.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	if changed.Empty() || !changed.In(image.Rect(4, 4, ScreenWidth-4, ScreenHeight-4)) {
+		t.Fatalf("tonearm was clipped or missing at frame edge: changed bounds %v", changed)
+	}
+}
+
+func TestVinylTonearmCastsShadow(t *testing.T) {
+	custom := theme.Default()
+	custom.NowPlaying.ShowNeedle = true
+	state := themeUITestState(custom, app.ScreenNowPlaying)
+	state.Player.Status = app.StatusPaused
+	display := newTestDisplay(t)
+	state.Themes = []theme.Entry{{ID: "test", Theme: custom}}
+	withShadow := display.Render(state)
+
+	display.vinyl.tonearmShadow = image.NewRGBA(display.vinyl.tonearm.Bounds())
+	withoutShadow := display.Render(state)
+	artwork := layoutFor(state).artwork
+	for y := artwork.Min.Y; y < artwork.Max.Y; y++ {
+		for x := artwork.Min.X; x < artwork.Max.X; x++ {
+			if withShadow.RGBAAt(x, y) != withoutShadow.RGBAAt(x, y) {
+				return
+			}
+		}
+	}
+	t.Fatal("enabled tonearm shadow did not affect the rendered artwork")
+}
+
+func TestTonearmMotionEasesOnPauseAndResume(t *testing.T) {
+	start := time.Unix(100, 0)
+	motion := tonearmMotion{}
+	if got := motion.update(true, true, true, start); got != 0 {
+		t.Fatalf("explicit landing started at %v, want 0", got)
+	}
+	if !motion.animating(start) {
+		t.Fatal("initial landing did not request animation frames")
+	}
+	if got := motion.update(true, true, true, start.Add(app.TonearmTransitionDuration)); got != 1 {
+		t.Fatalf("completed landing progress = %v, want 1", got)
+	}
+	if got := motion.update(false, true, false, start.Add(app.TonearmTransitionDuration)); got != 1 {
+		t.Fatalf("pause transition started at %v, want 1", got)
+	}
+	if got := motion.update(false, true, false, start.Add(3*app.TonearmTransitionDuration/2)); got < .49 || got > .51 {
+		t.Fatalf("midpoint pause progress = %v, want about 0.5", got)
+	}
+	if got := motion.update(false, true, false, start.Add(2*app.TonearmTransitionDuration)); got != 0 {
+		t.Fatalf("completed pause progress = %v, want 0", got)
+	}
+	if motion.animating(start.Add(2 * app.TonearmTransitionDuration)) {
+		t.Fatal("completed pause transition still requests animation frames")
+	}
+	if got := motion.update(true, true, false, start.Add(2*app.TonearmTransitionDuration)); got != 0 {
+		t.Fatalf("resume transition started at %v, want 0", got)
+	}
+	if got := motion.update(true, true, false, start.Add(5*app.TonearmTransitionDuration/2)); got < .49 || got > .51 {
+		t.Fatalf("midpoint resume progress = %v, want about 0.5", got)
+	}
+	if got := motion.update(true, true, false, start.Add(3*app.TonearmTransitionDuration)); got != 1 {
+		t.Fatalf("completed resume progress = %v, want 1", got)
+	}
+}
+
+func TestTonearmSnapsToPlaybackStateAfterOffscreenStart(t *testing.T) {
+	custom := theme.Default()
+	custom.NowPlaying.Artwork = "vinyl"
+	custom.NowPlaying.ShowNeedle = true
+	state := themeUITestState(custom, app.ScreenNowPlaying)
+	state.Player.Status = app.StatusPaused
+	display := newTestDisplay(t)
+	display.Render(state)
+
+	state.Screen = app.ScreenTracks
+	state.Player.Status = app.StatusPlaying
+	display.Render(state)
+	state.Screen = app.ScreenNowPlaying
+	display.Render(state)
+	display.tonearm.mu.Lock()
+	transitioning := display.tonearm.active
+	display.tonearm.mu.Unlock()
+	if transitioning {
+		t.Fatal("tonearm started a contact transition after playback had started offscreen")
+	}
+}
+
+func TestTonearmFollowsAndRemembersPlaybackPosition(t *testing.T) {
+	start := time.Unix(100, 0)
+	motion := tonearmMotion{}
+	state := themeUITestState(theme.Default(), app.ScreenNowPlaying)
+	state.Player.Track.Duration = 100 * time.Second
+	state.Player.Position = 20 * time.Second
+	if got := motion.playbackProgress(state, true, start); got != .2 {
+		t.Fatalf("initial groove progress = %v, want 0.2", got)
+	}
+	if got := motion.playbackProgress(state, true, start.Add(500*time.Millisecond)); got < .2049 || got > .2051 {
+		t.Fatalf("interpolated groove progress = %v, want about 0.205", got)
+	}
+
+	state.Player.Position = 25 * time.Second
+	state.Player.Status = app.StatusPaused
+	if got := motion.playbackProgress(state, true, start.Add(time.Second)); got != .25 {
+		t.Fatalf("paused groove progress = %v, want 0.25", got)
+	}
+	if got := motion.playbackProgress(state, true, start.Add(5*time.Second)); got != .25 {
+		t.Fatalf("groove progress changed while paused: %v", got)
+	}
+
+	state.Player.Status = app.StatusPlaying
+	if got := motion.playbackProgress(state, true, start.Add(6*time.Second)); got != .25 {
+		t.Fatalf("resume started at groove progress %v, want 0.25", got)
+	}
+	if got := motion.playbackProgress(state, true, start.Add(7*time.Second)); got != .26 {
+		t.Fatalf("resumed groove progress = %v, want 0.26", got)
+	}
+
+	state.Player.Track.ID = "next-track"
 	state.Player.Position = 0
-	staticBefore := display.Render(state)
-	state.Player.Position = 400 * time.Millisecond
-	staticAfter := display.Render(state)
-	if !imagesEqualInRect(staticBefore, staticAfter, layoutFor(state).artwork) {
-		t.Fatal("vinyl rotates with animate=false")
+	if got := motion.playbackProgress(state, true, start.Add(8*time.Second)); got != 0 {
+		t.Fatalf("new track groove progress = %v, want 0", got)
+	}
+}
+
+func TestTonearmSeekAnimatesToTarget(t *testing.T) {
+	start := time.Unix(100, 0)
+	motion := tonearmMotion{}
+	state := themeUITestState(theme.Default(), app.ScreenNowPlaying)
+	state.Player.Track.Duration = 100 * time.Second
+	state.Player.Position = 10 * time.Second
+	state.Player.Status = app.StatusPaused
+	if got := motion.playbackProgress(state, true, start); got != .1 {
+		t.Fatalf("initial groove progress = %v, want 0.1", got)
+	}
+
+	state.TonearmSeek = app.TonearmSeekState{
+		TrackID: state.Player.Track.ID, Position: 80 * time.Second, Sequence: 1,
+	}
+	if got := motion.playbackProgress(state, true, start.Add(time.Second)); got != .1 {
+		t.Fatalf("seek animation did not start at the current position: %v", got)
+	}
+	if !motion.animating(start.Add(time.Second)) {
+		t.Fatal("paused seek did not request animation frames")
+	}
+	if got := motion.playbackProgress(state, true, start.Add(1250*time.Millisecond)); got < .449 || got > .451 {
+		t.Fatalf("midpoint seek progress = %v, want about 0.45", got)
+	}
+
+	state.Player.Position = 80 * time.Second
+	if got := motion.playbackProgress(state, true, start.Add(1300*time.Millisecond)); got < .55 || got > .56 {
+		t.Fatalf("seek confirmation interrupted the animation: %v", got)
+	}
+	if got := motion.playbackProgress(state, true, start.Add(1500*time.Millisecond)); got != .8 {
+		t.Fatalf("completed seek progress = %v, want 0.8", got)
+	}
+	if motion.animating(start.Add(1500 * time.Millisecond)) {
+		t.Fatal("completed paused seek still requests animation frames")
+	}
+}
+
+func TestTonearmGroovePathSpansTheRecord(t *testing.T) {
+	pivot := image.Pt(91, -74)
+	const centerX, centerY, armLength = 0.0, 0.0, 122.0
+	for _, radius := range []float64{
+		100 * tonearmOuterGrooveRadius,
+		100 * tonearmInnerGrooveRadius,
+	} {
+		angle, ok := tonearmAngleForRadius(centerX, centerY, pivot, armLength, radius)
+		if !ok {
+			t.Fatalf("tonearm could not reach groove radius %v", radius)
+		}
+		x := float64(pivot.X) + armLength*math.Cos(angle)
+		y := float64(pivot.Y) + armLength*math.Sin(angle)
+		if got := math.Hypot(x, y); math.Abs(got-radius) > 1e-9 {
+			t.Fatalf("stylus radius = %v, want %v", got, radius)
+		}
+	}
+}
+
+func TestVinylHighlightsAreVisibleWithoutPerpendicularGlints(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 120, 120))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.Black), image.Point{}, draw.Src)
+	var highlight vinylHighlight
+	highlight.draw(img, 60, 60, 50)
+
+	if got := img.RGBAAt(34, 33); got == (color.RGBA{A: 255}) {
+		t.Fatal("vinyl highlight is not visible at its fixed position")
+	}
+	if got := img.RGBAAt(86, 87); got == (color.RGBA{A: 255}) {
+		t.Fatal("opposite vinyl highlight is not visible")
+	}
+	for _, point := range []image.Point{image.Pt(91, 29), image.Pt(29, 91)} {
+		if got := img.RGBAAt(point.X, point.Y); got != (color.RGBA{A: 255}) {
+			t.Errorf("unexpected perpendicular vinyl highlight at %v: %v", point, got)
+		}
+	}
+}
+
+func TestVinylHighlightFollowsFractionalSlide(t *testing.T) {
+	var highlight vinylHighlight
+	layer := image.NewRGBA(image.Rect(0, 0, 80, 80))
+	highlight.draw(layer, 40, 40, 38)
+	var frames [3]*image.RGBA
+	for i, offset := range []float64{-25, -24.5, -24} {
+		frame := image.NewRGBA(image.Rect(0, 0, 80, 80))
+		draw.Draw(frame, frame.Bounds(), image.NewUniform(color.Black), image.Point{}, draw.Src)
+		translateVinylTexture(frame, layer, offset)
+		frames[i] = frame
+	}
+	if slices.Equal(frames[0].Pix, frames[1].Pix) || slices.Equal(frames[1].Pix, frames[2].Pix) {
+		t.Fatal("highlight snapped to a whole pixel while sliding")
+	}
+	for i, got := range frames[1].Pix {
+		want := (int(frames[0].Pix[i]) + int(frames[2].Pix[i]) + 1) / 2
+		if absInt(int(got)-want) > 1 {
+			t.Fatalf("highlight channel %d at half a pixel = %d, want %d ±1", i, got, want)
+		}
 	}
 }
 
@@ -633,7 +937,9 @@ func TestThemeRasterAtTwoTimesResolution(t *testing.T) {
 	custom := theme.Default()
 	custom.NowPlaying.Artwork = "vinyl"
 	custom.NowPlaying.ArtworkSize = 78
+	custom.NowPlaying.ShowNeedle = false
 	custom.NowPlaying.VinylColor = "#DA2190"
+	custom.NowPlaying.VinylPalette = []string{}
 	custom.Colors.Background = "#112233"
 	custom.Colors.Accent = "#00CC88"
 	state := themeUITestState(custom, app.ScreenNowPlaying)
@@ -652,13 +958,19 @@ func TestThemeRasterAtTwoTimesResolution(t *testing.T) {
 	if region.Empty() {
 		t.Fatal("2x artwork has no bounds")
 	}
-	scaled := image.Rect(region.Min.X*2, region.Min.Y*2, region.Max.X*2, region.Max.Y*2)
-	if countPixelsInRect(low, region, parseThemeColor(custom.NowPlaying.VinylColor)) == 0 ||
-		countPixelsInRect(hi, scaled, parseThemeColor(custom.NowPlaying.VinylColor)) == 0 {
-		t.Fatal("vinyl color missing in original or 2x raster")
-	}
-	if countPixelsInRect(hi, scaled, color.RGBA{R: 0, G: 204, B: 136, A: 255}) == 0 {
-		t.Fatal("vinyl center accent missing from 2x raster")
+	center := image.Pt(region.Min.X+region.Dx()/2, region.Min.Y+region.Dy()/2)
+	labelSample := center.Add(image.Pt(-region.Dx()/10, 0))
+	wantLabel := parseThemeColor(custom.NowPlaying.VinylColor)
+	for _, sample := range []struct {
+		img    *image.RGBA
+		point  image.Point
+		factor int
+	}{{low, labelSample, 1}, {hi, labelSample.Mul(2), 2}} {
+		pixel := sample.img.RGBAAt(sample.point.X, sample.point.Y)
+		if absInt(int(pixel.R)-int(wantLabel.R)) > 8 || absInt(int(pixel.G)-int(wantLabel.G)) > 8 ||
+			absInt(int(pixel.B)-int(wantLabel.B)) > 8 {
+			t.Errorf("%dx vinyl label = %v, want near %v", sample.factor, pixel, wantLabel)
+		}
 	}
 	// Pixel scaling must not change hit-target logical coordinates.
 	if first, second := ControlsForSize(state, logical), display.ControlsForSize(state, logical); !reflect.DeepEqual(first, second) {
@@ -719,6 +1031,26 @@ func TestThemeLayoutValidBoundarySettingsRemainDisjoint(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+func TestPausedTonearmStaysParkedAcrossPlaybackPositions(t *testing.T) {
+	display := newTestDisplay(t)
+	for _, screen := range []app.Screen{app.ScreenHome, app.ScreenNowPlaying} {
+		visual := theme.Default()
+		visual.NowPlaying.Animate = false
+		state := themeUITestState(visual, screen)
+		state.Player.Status = app.StatusPaused
+		state.Player.Position = 0
+		display.scaleX, display.scaleY = 1, 1
+		first := image.NewRGBA(image.Rect(0, 0, ScreenWidth, ScreenHeight))
+		last := image.NewRGBA(first.Bounds())
+		display.renderVinylTonearm(first, state, visual, 105, 110, 75)
+		state.Player.Position = state.Player.Track.Duration
+		display.renderVinylTonearm(last, state, visual, 105, 110, 75)
+		if !imagesEqualInRect(first, last, first.Bounds()) {
+			t.Errorf("screen %v moved the parked needle when playback position changed", screen)
 		}
 	}
 }

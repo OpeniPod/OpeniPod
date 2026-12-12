@@ -13,6 +13,10 @@ func TestVisibleHeaderBackIsReachableOnEveryInnerScreen(t *testing.T) {
 		for _, size := range []image.Point{image.Pt(240, 320), image.Pt(240, 480), image.Pt(569, 480)} {
 			s := modernTestState()
 			s.Screen = screen
+			if screen == app.ScreenNowPlaying {
+				s.Screen = app.ScreenTracks
+				s, _ = app.Reduce(s, app.OpenNowPlaying{})
+			}
 			d.RenderSize(s, size)
 			found := false
 			for _, c := range ControlsForSize(s, size) {

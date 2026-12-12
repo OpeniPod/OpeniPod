@@ -21,7 +21,7 @@ func modernTestState() app.AppState {
 	return s
 }
 
-func TestDefaultNowPlayingUsesLargeVinylAndStatusIndicators(t *testing.T) {
+func TestDefaultNowPlayingUsesLargeVinyl(t *testing.T) {
 	s := modernTestState()
 	if got := activeTheme(s).NowPlaying.Artwork; got != "vinyl" {
 		t.Fatalf("default artwork = %q, want vinyl", got)
@@ -35,16 +35,79 @@ func TestDefaultNowPlayingUsesLargeVinylAndStatusIndicators(t *testing.T) {
 	if sourceBounds.Dx() != sourceBounds.Dy() || display.vinyl.source.NRGBAAt(sourceBounds.Min.X, sourceBounds.Min.Y).A != 0 {
 		t.Fatalf("embedded vinyl should be a square transparent PNG: %v", sourceBounds)
 	}
-	img := display.Render(s)
-	for _, point := range []image.Point{image.Pt(168, 11), image.Pt(192, 4), image.Pt(207, 6)} {
-		if got := img.RGBAAt(point.X, point.Y); got == parseThemeColor(theme.Default().Colors.Background) {
-			t.Errorf("status indicator not drawn at %v", point)
-		}
-	}
 	for _, control := range Controls(s) {
 		if _, ok := control.Event.(app.VolumeChanged); ok {
 			t.Fatalf("Now Playing exposed hidden volume control: %+v", control)
 		}
+	}
+}
+
+func TestTitleMarqueeMovesRightPausesThenReturns(t *testing.T) {
+	start := time.Unix(100, 0)
+	marquee := titleMarquee{}
+	const viewport, textWidth = 100, 200
+	overflow := float64(textWidth - viewport)
+	scrollDuration := time.Duration(overflow / 24 * float64(time.Second))
+	const leftPause = 3 * time.Second
+	const rightPause = 3 * time.Second
+
+	if got := marquee.offset("track", "long title", viewport, textWidth, start); got != 0 {
+		t.Fatalf("marquee start = %v, want left-aligned 0", got)
+	}
+	if !marquee.animating() {
+		t.Fatal("overflowing title did not request animation frames")
+	}
+	if got := marquee.offset("track", "long title", viewport, textWidth, start.Add(leftPause)); got != 0 {
+		t.Fatalf("title moved before the initial pause ended: %v", got)
+	}
+	if got := marquee.offset("track", "long title", viewport, textWidth,
+		start.Add(leftPause+scrollDuration)); got != -100 {
+		t.Fatalf("right endpoint = %v, want -100", got)
+	}
+	if got := marquee.offset("track", "long title", viewport, textWidth,
+		start.Add(leftPause+scrollDuration+rightPause/2)); got != -100 {
+		t.Fatalf("marquee did not pause at the right endpoint: %v", got)
+	}
+	if got := marquee.offset("track", "long title", viewport, textWidth,
+		start.Add(leftPause+scrollDuration+rightPause+scrollDuration/2)); got < -50.1 || got > -49.9 {
+		t.Fatalf("returning marquee position = %v, want about -50", got)
+	}
+	if got := marquee.offset("track", "long title", viewport, textWidth,
+		start.Add(leftPause+2*scrollDuration+rightPause)); got != 0 {
+		t.Fatalf("marquee did not loop smoothly: %v", got)
+	}
+	if got := marquee.offset("track", "short", viewport, 50, start.Add(10*time.Second)); got != 0 ||
+		marquee.animating() {
+		t.Fatalf("short title kept marquee active: offset=%v active=%t", got, marquee.animating())
+	}
+}
+
+func TestLongTrackTitleAndArtistScrollWithinMetadata(t *testing.T) {
+	display := newTestDisplay(t)
+	state := modernTestState()
+	state.Player.Status = app.StatusPaused
+	state.Player.Track.Title = "Break on through to the other side and keep going"
+	state.Player.Track.Artist = "A very long artist name that cannot fit in one line"
+	metadata := layoutFor(state).metadata
+	withoutText := state
+	withoutText.Player.Track.Title = " "
+	withoutText.Player.Track.Artist = " "
+	baseline := display.Render(withoutText)
+
+	rendered := display.Render(state)
+	if !display.titleMarquee.animating() || !display.artistMarquee.animating() {
+		t.Fatal("long title and artist did not both start scrolling")
+	}
+	changed := image.Rectangle{}
+	for y := 0; y < ScreenHeight; y++ {
+		for x := 0; x < ScreenWidth; x++ {
+			if baseline.RGBAAt(x, y) != rendered.RGBAAt(x, y) {
+				changed = changed.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	if changed.Empty() || !changed.In(metadata) {
+		t.Fatalf("overflowing metadata escaped its clip bounds %v: changed bounds %v", metadata, changed)
 	}
 }
 
@@ -135,6 +198,53 @@ func TestGoPlayIconIsRoundedAndPointsRight(t *testing.T) {
 	}
 }
 
+func TestBackHeaderRendersChevronAndFadesHoverBackground(t *testing.T) {
+	display := newTestDisplay(t)
+	display.scaleX, display.scaleY = 1, 1
+	bounds := image.Rect(0, 0, 40, 40)
+	start := time.Unix(100, 0)
+	render := func(now time.Time) *image.RGBA {
+		img := image.NewRGBA(bounds)
+		display.renderBackHeader(img, bounds, now)
+		return img
+	}
+	idle := render(start)
+	for _, visual := range []theme.Theme{theme.Default(), theme.Cassette()} {
+		display.palette = &visual.Colors
+		if got, want := render(start).RGBAAt(19, 17), parseThemeColor(visual.Colors.Text); got != want {
+			t.Errorf("%s chevron stroke color = %v, want %v", visual.Name, got, want)
+		}
+	}
+	ink := image.Rectangle{}
+	for y := 0; y < bounds.Dy(); y++ {
+		for x := 0; x < bounds.Dx(); x++ {
+			if idle.RGBAAt(x, y).A != 0 {
+				ink = ink.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	if ink.Dy() < 14 || ink.Dy() > 16 || ink.Dx() > 9 || idle.RGBAAt(23, 20).A != 0 {
+		t.Errorf("unexpected chevron geometry: %v", ink)
+	}
+
+	finish := start.Add(backHoverDuration)
+	*display.backHover = backHoverAnimation{hovered: true, start: start}
+	if got := render(start.Add(backHoverDuration/2)).RGBAAt(8, 20).A; got != backHoverAlpha/2 ||
+		display.NextFrameDeadline().IsZero() {
+		t.Fatalf("hover fade did not pass through half opacity: %d", got)
+	}
+	if got := render(finish).RGBAAt(8, 20).A; got != backHoverAlpha || !display.NextFrameDeadline().IsZero() {
+		t.Fatalf("hover fade did not settle: %d", got)
+	}
+	*display.backHover = backHoverAnimation{from: 1, start: finish}
+	if got := render(finish.Add(backHoverDuration/2)).RGBAAt(8, 20).A; got != backHoverAlpha/2 {
+		t.Fatalf("hover exit did not fade out: %d", got)
+	}
+	if got := render(finish.Add(backHoverDuration)).RGBAAt(8, 20).A; got != 0 || !display.NextFrameDeadline().IsZero() {
+		t.Fatalf("hover background did not disappear: %d", got)
+	}
+}
+
 func TestNowPlayingTransportButtonsHaveNoCircleBackground(t *testing.T) {
 	display := newTestDisplay(t)
 	state := modernTestState()
@@ -166,6 +276,9 @@ func TestNowPlayingBackgroundGlowsAroundVinylAndDarkensAtEdges(t *testing.T) {
 	edge := img.RGBAAt(0, ScreenHeight-1)
 	if nearVinyl.R+nearVinyl.G+nearVinyl.B <= edge.R+edge.G+edge.B {
 		t.Fatalf("background is not brighter beside the vinyl: near=%v edge=%v", nearVinyl, edge)
+	}
+	if nearVinyl.R+nearVinyl.G+nearVinyl.B < edge.R+edge.G+edge.B+45 {
+		t.Fatalf("center glow is too faint: near=%v edge=%v", nearVinyl, edge)
 	}
 	if edge != parseThemeColor(activeTheme(s).Colors.Background) {
 		t.Fatalf("outer edge = %v, want theme background %v", edge, activeTheme(s).Colors.Background)
@@ -199,7 +312,7 @@ func TestModernProgressSeekUsesFullTouchRegionAndStableTrackID(t *testing.T) {
 					t.Errorf("hit area outside screen: %v on %v", control.Bounds, size)
 				}
 			}
-			for _, button := range []image.Rectangle{layout.back, layout.previous, layout.playPause, layout.next, layout.volumeDown, layout.volumeUp} {
+			for _, button := range []image.Rectangle{layout.back, layout.previous, layout.playPause, layout.next} {
 				if button.Overlaps(layout.progressHit) {
 					t.Errorf("progress touch region overlaps a control: %v / %v", layout.progressHit, button)
 				}
@@ -251,13 +364,18 @@ func TestModernNowPlayingOrderedBlocksAndControlsDisjoint(t *testing.T) {
 					if !layout.modern {
 						t.Fatal("theme did not activate modern layout")
 					}
+					leftGap := layout.playPause.Min.X - layout.previous.Max.X
+					rightGap := layout.next.Min.X - layout.playPause.Max.X
+					if leftGap != 5 || rightGap != leftGap {
+						t.Errorf("transport buttons are not evenly spaced: previous gap=%d, next gap=%d", leftGap, rightGap)
+					}
 					// Seek is an old JSON block, not a row; transport was ordered first.
 					if layout.playPause.Min.Y >= layout.metadata.Min.Y {
 						t.Errorf("modern theme block order not applied: %v %v", layout.playPause, layout.metadata)
 					}
-					regions := []image.Rectangle{layout.back, layout.previous, layout.playPause, layout.next, layout.metadata, layout.progressHit}
-					if !layout.playbackModes.Empty() {
-						regions = append(regions, layout.playbackModes)
+					regions := []image.Rectangle{
+						layout.back, layout.repeatButton, layout.previous, layout.playPause,
+						layout.next, layout.shuffleButton, layout.metadata, layout.progressHit,
 					}
 					if !layout.artwork.Empty() {
 						regions = append(regions, layout.artwork)

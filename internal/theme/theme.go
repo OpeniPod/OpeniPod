@@ -74,23 +74,23 @@ type Theme struct {
 	NowPlaying     NowPlaying `json:"now_playing"`
 }
 
-// Default provides the built-in cover-first player design.
+// Default provides the built-in vinyl-first player design.
 // Every call returns fresh slices that callers can modify independently.
 func Default() Theme {
 	return Theme{
 		Version: Version,
 		Name:    "Vinyl",
 		Colors: Colors{
-			Background: "#12112B",
-			Panel:      "#202039",
-			Selected:   "#31304B",
-			Text:       "#F3F3F5",
-			Muted:      "#A0A0B1",
-			Accent:     "#F4F900",
+			Background: "#100F0F",
+			Panel:      "#24211F",
+			Selected:   "#342B28",
+			Text:       "#EFE8DF",
+			Muted:      "#9E938A",
+			Accent:     "#B26C58",
 			Error:      "#FF8484",
 			ErrorPanel: "#3B232D",
-			Progress:   "#45445B",
-			Paused:     "#FFC957",
+			Progress:   "#514A46",
+			Paused:     "#D5AA70",
 		},
 		BodySize:       13,
 		SmallSize:      10,
@@ -100,16 +100,20 @@ func Default() Theme {
 		TrackGap:       2,
 		NowPlaying: NowPlaying{
 			Order:          []string{"artwork", "metadata", "progress", "transport", "status", "seek"},
-			Artwork:        "cover",
-			ArtworkSize:    184,
+			Artwork:        "vinyl",
+			ArtworkSize:    208,
 			MetadataHeight: 44, TransportHeight: 40, SeekHeight: 24, ProgressHeight: 6, BlockGap: 6,
 			ArtworkAlign: "center",
 			ShowArtist:   true,
 			ShowModes:    true,
 			ShowNeedle:   true,
 			Animate:      true,
-			VinylColor:   "#31304B",
-			VinylPalette: []string{},
+			VinylColor:   "#C49391",
+			VinylPalette: []string{
+				"#C49391", "#CAA390", "#D0BA8E", "#AAB394", "#A2B5B8",
+				"#A1AABB", "#ACA0B6", "#C1A1AD", "#BBB9B4", "#AB8A76",
+				"#D8C8AE", "#D8B8A0", "#BD8B7D", "#B5A7A1", "#9CB5AC",
+			},
 		},
 	}
 }
@@ -181,8 +185,8 @@ func Validate(t Theme) error {
 	default:
 		return fmt.Errorf("now_playing.artwork_align %q must be left, center, or right", t.NowPlaying.ArtworkAlign)
 	}
-	if len(t.NowPlaying.VinylPalette) > 8 {
-		return errors.New("now_playing.vinyl_palette must contain at most 8 colors")
+	if len(t.NowPlaying.VinylPalette) > 15 {
+		return errors.New("now_playing.vinyl_palette must contain at most 15 colors")
 	}
 	allowed := map[string]bool{
 		"artwork": true, "metadata": true, "status": true,

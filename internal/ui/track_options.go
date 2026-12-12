@@ -2,6 +2,8 @@ package ui
 
 import (
 	"image"
+	"image/color"
+	"image/draw"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
 )
@@ -48,8 +50,8 @@ func trackPopupControls(state app.AppState, layout screenLayout, size image.Poin
 		for part, bounds := range editor.sliders {
 			add(bounds, app.SleepEditorAdjusted{Part: part})
 		}
-		add(editor.clear, app.SleepEditorCleared{})
-		add(editor.apply, app.SleepEditorApplied{})
+		_, action := sleepEditorAction(state)
+		add(editor.action, action)
 	case state.TrackOptions == app.TrackOptionsEqualizer:
 		for i, row := range trackPopupRows(panel, 31, len(equalizerPresets)) {
 			add(row, app.EqualizerSelected{Preset: equalizerPresets[i]})
@@ -93,8 +95,10 @@ func (d *Display) renderTrackPopup(img *image.RGBA, state app.AppState, layout s
 		}
 		d.drawText(img, d.bodyFace, d.truncate(label, room, d.bodyFace), x, y, colorText)
 	}
-	separator := func(y int) {
-		d.fillRect(img, image.Rect(panel.Min.X+12, y, panel.Max.X-12, y+1), colorProgress)
+	separator := func(y int, opacity uint8) {
+		tint := color.NRGBAModel.Convert(d.themeColor(colorProgress)).(color.NRGBA)
+		tint.A = opacity
+		d.drawRoundedRect(img, image.Rect(panel.Min.X+12, y, panel.Max.X-12, y+1), 0, tint, draw.Over)
 	}
 	if state.SleepEditor.Open || state.TrackOptions == app.TrackOptionsEqualizer {
 		title := "Equalizer"
@@ -103,7 +107,7 @@ func (d *Display) renderTrackPopup(img *image.RGBA, state app.AppState, layout s
 		}
 		d.drawText(img, d.bodyFace, "‹", panel.Min.X+13, panel.Min.Y+21, colorMuted)
 		d.drawText(img, d.bodyFace, title, panel.Min.X+31, panel.Min.Y+21, colorText)
-		separator(panel.Min.Y + 30)
+		separator(panel.Min.Y+30, 255)
 	}
 	switch {
 	case state.SleepEditor.Open:
@@ -116,7 +120,7 @@ func (d *Display) renderTrackPopup(img *image.RGBA, state app.AppState, layout s
 				d.modernCircle(img, row.Max.X-10, row.Min.Y+17, 3, colorAccent)
 			}
 			if i+1 < len(equalizerPresets) {
-				separator(row.Max.Y)
+				separator(row.Max.Y, 180)
 			}
 		}
 	default:
@@ -126,7 +130,7 @@ func (d *Display) renderTrackPopup(img *image.RGBA, state app.AppState, layout s
 			countdown = state.SleepTimer.Countdown() + "  ›"
 		}
 		rowLabel(rows[0], "Sleep Timer", countdown)
-		separator(rows[0].Max.Y)
+		separator(rows[0].Max.Y, 255)
 		rowLabel(rows[1], "Equalizer", state.Settings.Equalizer.String()+"  ›")
 	}
 }

@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"math"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
@@ -16,6 +15,10 @@ func applyHomeLayout(l *screenLayout, s app.AppState, height int) {
 	heroHeight := 128 + min(32, extra/5)
 	innerTop := top + (heroHeight-128)/2
 	l.homeArtwork = image.Rect(margin, top+(heroHeight-112)/2, margin+112, top+(heroHeight+112)/2)
+	visual := activeTheme(s)
+	if visual.NowPlaying.Artwork == "vinyl" {
+		l.homeArtwork = l.homeArtwork.Sub(image.Pt(6, 0))
+	}
 	l.homeDetails = image.Rect(136, innerTop, contentRight, innerTop+66)
 	l.homeProgress = image.Rect(136, innerTop+70, contentRight, innerTop+73)
 	l.homeProgressHit = image.Rect(132, innerTop+66, contentRight+3, innerTop+92)
@@ -31,6 +34,22 @@ func applyHomeLayout(l *screenLayout, s app.AppState, height int) {
 		gap = 2
 		rowHeight = min(rowHeight, (l.errorTop-4-menuTop-2*gap)/3)
 	}
+	const titleBaseline = 46
+	titleTop := titleBaseline - visual.TitleSize
+	bottom := height
+	if s.Error != "" || s.Player.OutputError != "" {
+		bottom = l.errorTop - 4
+	}
+	menuBottom := menuTop + 3*rowHeight + 2*gap
+	offset := image.Pt(0, (bottom-menuBottom-titleTop)/2)
+	l.homeTitleY = titleBaseline + offset.Y
+	for _, bounds := range []*image.Rectangle{
+		&l.homeArtwork, &l.homeDetails, &l.homeProgress, &l.homeProgressHit,
+		&l.homePrevious, &l.homePlayPause, &l.homeNext,
+	} {
+		*bounds = bounds.Add(offset)
+	}
+	menuTop += offset.Y
 	for i := 0; i < 3; i++ {
 		y := menuTop + i*(rowHeight+gap)
 		l.homeRows = append(l.homeRows, itemRegion{Bounds: image.Rect(margin, y, contentRight, y+rowHeight), Index: i})
@@ -39,13 +58,17 @@ func applyHomeLayout(l *screenLayout, s app.AppState, height int) {
 }
 
 func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
-	d.drawText(img, d.titleFace, "OpeniPod", margin, 46, colorText)
+	d.drawText(img, d.titleFace, "OpeniPod", margin, l.homeTitleY, colorText)
 	t := activeTheme(s)
 	art := s
 	if !art.Player.HasTrack {
 		t.NowPlaying.Animate = false
 	}
-	clip := scaleRect(l.homeArtwork, d.scaleX, d.scaleY).Intersect(img.Bounds())
+	artworkClip := l.homeArtwork
+	if t.NowPlaying.Artwork == "vinyl" && t.NowPlaying.ShowNeedle {
+		artworkClip.Max.X = l.homeDetails.Min.X
+	}
+	clip := scaleRect(artworkClip, d.scaleX, d.scaleY).Intersect(img.Bounds())
 	if !clip.Empty() {
 		d.renderThemeArtwork(img.SubImage(clip).(*image.RGBA), art, l.homeArtwork, t)
 	}
@@ -67,11 +90,10 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 	lines := d.drawWrapped(img, title, d.bodyFace, x, y+29, width, 2, colorText, 16)
 	d.drawText(img, d.smallFace, d.truncate(artist, width, d.smallFace), x, y+29+lines*16, colorMuted)
 	d.renderHomeProgress(img, s, l)
-	for _, b := range []image.Rectangle{l.homePrevious, l.homePlayPause, l.homeNext} {
-		d.drawHomeRing(img, b, colorMuted)
-	}
 	if s.CanContinueListening() && s.Navigation.HomeIndex == app.HomeContinueListening {
-		d.drawHomeRing(img, l.homePlayPause, colorAccent)
+		button := l.homePlayPause
+		x := (button.Min.X + button.Max.X) / 2
+		d.fillRect(img, image.Rect(x-5, button.Max.Y-2, x+5, button.Max.Y-1), colorAccent)
 	}
 	d.drawSkipIcon(img, d.transportBounds(l.homePrevious, app.PreviousPressed{}), false)
 	if s.Player.Status == app.StatusPlaying {
@@ -136,30 +158,6 @@ func (d *Display) renderHomeProgress(img *image.RGBA, s app.AppState, l screenLa
 		position, duration = trackDuration(s.Player.Position), trackDuration(s.Player.Track.Duration)
 	}
 	d.drawText(img, d.smallFace, d.truncate(position+" / "+duration, bar.Dx(), d.smallFace), bar.Min.X, bar.Max.Y+14, colorMuted)
-}
-
-func (d *Display) drawHomeRing(img *image.RGBA, b image.Rectangle, tint color.Color) {
-	target := scaleRect(b, d.scaleX, d.scaleY).Intersect(img.Bounds())
-	size := min(target.Dx(), target.Dy())
-	if size < 3 {
-		return
-	}
-	r := vector.NewRasterizer(size, size)
-	c := float32(size) / 2
-	for _, ring := range []struct{ radius, direction float32 }{{c - 1, 1}, {max(0, c-1-float32(d.scaleX)), -1}} {
-		for i := 0; i <= 64; i++ {
-			a := ring.direction * float32(i) * 2 * math.Pi / 64
-			x, y := c+ring.radius*float32(math.Cos(float64(a))), c+ring.radius*float32(math.Sin(float64(a)))
-			if i == 0 {
-				r.MoveTo(x, y)
-			} else {
-				r.LineTo(x, y)
-			}
-		}
-		r.ClosePath()
-	}
-	origin := image.Pt(target.Min.X+(target.Dx()-size)/2, target.Min.Y+(target.Dy()-size)/2)
-	r.Draw(img, image.Rectangle{Min: origin, Max: origin.Add(image.Pt(size, size))}, image.NewUniform(d.themeColor(tint)), image.Point{})
 }
 
 func (d *Display) drawHomeMenuIcon(img *image.RGBA, b image.Rectangle, index int) {

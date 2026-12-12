@@ -9,13 +9,11 @@ import (
 
 type sleepEditorLayout struct {
 	sliders [3]image.Rectangle
-	clear   image.Rectangle
-	apply   image.Rectangle
+	action  image.Rectangle
 }
 
 func layoutSleepEditor(panel image.Rectangle) sleepEditorLayout {
 	left, right := panel.Min.X+14, panel.Max.X-14
-	center := (left + right) / 2
 	top := panel.Min.Y + 37
 	return sleepEditorLayout{
 		sliders: [3]image.Rectangle{
@@ -23,9 +21,15 @@ func layoutSleepEditor(panel image.Rectangle) sleepEditorLayout {
 			image.Rect(left, top+62, right, top+86),
 			image.Rect(left, top+106, right, top+130),
 		},
-		clear: image.Rect(left, top+137, center-4, top+166),
-		apply: image.Rect(center+4, top+137, right, top+166),
+		action: image.Rect(left, top+137, right, top+166),
 	}
+}
+
+func sleepEditorAction(state app.AppState) (string, app.Event) {
+	if state.SleepTimer.Duration > 0 {
+		return "Turn off", app.SleepEditorCleared{}
+	}
+	return "Set timer", app.SleepEditorApplied{}
 }
 
 func (d *Display) renderSleepEditor(img *image.RGBA, state app.AppState, layout sleepEditorLayout) {
@@ -42,6 +46,9 @@ func (d *Display) renderSleepEditor(img *image.RGBA, state app.AppState, layout 
 		d.roundedRect(img, image.Rect(bounds.Min.X, y-2, x+1, y+2), 2, colorAccent)
 		d.modernCircle(img, x, y, 5, colorAccent)
 	}
-	d.drawButton(img, layout.clear, "Turn off", colorMuted)
-	d.drawButton(img, layout.apply, "Set timer", colorAccent)
+	label, _ := sleepEditorAction(state)
+	d.roundedRect(img, layout.action, 6, colorProgress)
+	metrics := d.bodyFace.Metrics()
+	baseline := (layout.action.Min.Y + layout.action.Max.Y + metrics.Ascent.Ceil() - metrics.Descent.Ceil()) / 2
+	d.modernCenteredText(img, d.bodyFace, label, layout.action, baseline, colorText)
 }

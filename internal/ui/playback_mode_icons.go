@@ -50,13 +50,18 @@ func (d *Display) renderRepeatIcon(img *image.RGBA, bounds image.Rectangle, mode
 			curve(5.5, 12.5, 4, 12.5)
 			r.ClosePath()
 		}
+		if mode == app.RepeatOne {
+			u := size / 24
+			r.MoveTo(9.5*u, 10.5*u)
+			r.LineTo(11.9*u, 8.5*u)
+			r.LineTo(13.5*u, 8.5*u)
+			r.LineTo(13.5*u, 15.5*u)
+			r.LineTo(11.6*u, 15.5*u)
+			r.LineTo(11.6*u, 11*u)
+			r.LineTo(10.4*u, 12*u)
+			r.ClosePath()
+		}
 	})
-	if mode == app.RepeatOne {
-		d.modernCenteredText(img, d.smallFace, "1", bounds, (bounds.Min.Y+bounds.Max.Y)/2+3, tint)
-	}
-	if mode != app.RepeatOff {
-		d.modernCircle(img, (bounds.Min.X+bounds.Max.X)/2, bounds.Max.Y-2, 1, tint)
-	}
 }
 
 func (d *Display) renderShuffleIcon(img *image.RGBA, bounds image.Rectangle, active bool) {
@@ -110,7 +115,4 @@ func (d *Display) renderShuffleIcon(img *image.RGBA, bounds image.Rectangle, act
 		line(12.5, 15)
 		r.ClosePath()
 	})
-	if active {
-		d.modernCircle(img, (bounds.Min.X+bounds.Max.X)/2, bounds.Max.Y-2, 1, tint)
-	}
 }

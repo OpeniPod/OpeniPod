@@ -194,6 +194,8 @@ func TestRestorePausedDoesNotWriteToReadyOutputUntilResume(t *testing.T) {
 	if _, _, err := p.RestorePaused(context.Background(), track, 50*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
+	// Exercise the paused mixer even if the output worker is already waiting.
+	p.wakeOutput()
 	select {
 	case frames := <-device.writes:
 		t.Fatalf("paused restoration wrote %d PCM frames before Resume", frames)

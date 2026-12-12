@@ -16,6 +16,15 @@ func TestHomeControlsMatchHeroAndThreeMenuRows(t *testing.T) {
 				s := themeUITestState(th, app.ScreenHome)
 				s.Error = message
 				l := layoutForSize(s, size.Y)
+				bottom := size.Y
+				if message != "" {
+					bottom = l.errorTop - 4
+				}
+				topPadding := l.homeTitleY - th.TitleSize
+				bottomPadding := bottom - l.homeRows[2].Bounds.Max.Y
+				if topPadding-bottomPadding > 1 || bottomPadding-topPadding > 1 {
+					t.Fatalf("Home vertical padding differs at %v: top %d, bottom %d", size, topPadding, bottomPadding)
+				}
 				controls := ControlsForSize(s, size)
 				rows, transport, seek := 0, 0, 0
 				for i, c := range controls {
@@ -88,5 +97,36 @@ func TestHomeShowsActualTrackAndPlaybackState(t *testing.T) {
 		if img := d.Render(s); imagesEqualInRect(playing, img, l.homeDetails) {
 			t.Fatal("empty Home retains a fake song")
 		}
+	}
+}
+
+func TestHomePausedNeedleStaysBesideRecord(t *testing.T) {
+	display := newTestDisplay(t)
+	visual := theme.Default()
+	visual.NowPlaying.Animate = false
+	state := themeUITestState(visual, app.ScreenHome)
+	state.Player.Status = app.StatusPaused
+	state.Player.Position = 0
+	layout := layoutFor(state)
+	withNeedle := display.Render(state)
+
+	state.Themes[0].Theme.NowPlaying.ShowNeedle = false
+	withoutNeedle := display.Render(state)
+	middle := (layout.homeArtwork.Min.Y + layout.homeArtwork.Max.Y) / 2
+	parkedTip := image.Rect(layout.homeArtwork.Max.X-8, middle, layout.homeDetails.Min.X, middle+34)
+	if imagesEqualInRect(withNeedle, withoutNeedle, parkedTip) {
+		t.Fatal("paused needle tip is missing beside the record")
+	}
+	if !imagesEqualInRect(withNeedle, withoutNeedle, layout.homeDetails) {
+		t.Fatal("needle overlaps the adjacent playback details")
+	}
+	// Verify the parked needle fits before the Home artwork clip is applied.
+	state.Themes[0].Theme.NowPlaying.ShowNeedle = true
+	display.scaleX, display.scaleY = 1, 1
+	artwork := image.NewRGBA(withNeedle.Bounds())
+	display.renderThemeArtwork(artwork, state, layout.homeArtwork, state.Themes[0].Theme)
+	adjacent := image.Rect(layout.homeDetails.Min.X, 0, artwork.Bounds().Max.X, artwork.Bounds().Max.Y)
+	if !imagesEqualInRect(artwork, image.NewRGBA(artwork.Bounds()), adjacent) {
+		t.Fatal("Home artwork clip cuts off the parked needle")
 	}
 }

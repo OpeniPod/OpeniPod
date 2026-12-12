@@ -233,7 +233,7 @@
       row.append(caption, color, remove);
       container.append(row);
     });
-    el('add-color').disabled = theme.now_playing.vinyl_palette.length >= 8;
+    el('add-color').disabled = theme.now_playing.vinyl_palette.length >= 15;
   }
   function buildOrder() {
     const container = el('order');
@@ -363,7 +363,7 @@
     } catch (error) { showFeedback(`Cannot export: ${error.message}`, true); }
   });
   el('add-color').addEventListener('click', () => {
-    if (theme.now_playing.vinyl_palette.length < 8) {
+    if (theme.now_playing.vinyl_palette.length < 15) {
       theme.now_playing.vinyl_palette.push('#4fd1c5');
       buildPalette(); schedulePreview();
     }

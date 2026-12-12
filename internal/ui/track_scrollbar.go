@@ -1,6 +1,26 @@
 package ui
 
-import "image"
+import (
+	"image"
+	"image/color"
+	"image/draw"
+	"time"
+)
+
+const (
+	scrollbarHold       = 800 * time.Millisecond
+	scrollbarFade       = 200 * time.Millisecond
+	scrollbarThumbAlpha = 153 // 60% opacity before the fade.
+)
+
+type trackScrollbarAnimation struct {
+	rail       image.Rectangle
+	offset     int
+	trackCount int
+	visible    int
+	fadeAt     time.Time
+	nextFrame  time.Time
+}
 
 // TrackScrollbarThumb is shared by the renderer and drag hit testing.
 func TrackScrollbarThumb(rail image.Rectangle, offset, visibleRows, count int) image.Rectangle {
@@ -13,7 +33,7 @@ func TrackScrollbarThumb(rail image.Rectangle, offset, visibleRows, count int) i
 	return image.Rect(rail.Min.X, y, rail.Max.X, y+height)
 }
 
-func (d *Display) renderTrackScrollbar(img *image.RGBA, layout screenLayout) {
+func (s *trackScrollbarAnimation) update(layout screenLayout, count int, held bool, now time.Time) uint8 {
 	if layout.trackScrollbar.Empty() {
 		*s = trackScrollbarAnimation{}
 		return 0
@@ -63,7 +83,11 @@ func (d *Display) renderTrackScrollbar(img *image.RGBA, layout screenLayout, cou
 	if opacity == 0 {
 		return
 	}
+	withOpacity := func(base color.Color, maxAlpha uint8) color.NRGBA {
+		c := color.NRGBAModel.Convert(d.themeColor(base)).(color.NRGBA)
+		c.A = uint8((uint16(opacity)*uint16(maxAlpha) + 127) / 255)
+		return c
+	}
 	cx := (layout.trackScrollbar.Min.X + layout.trackScrollbar.Max.X) / 2
-	d.roundedRect(img, image.Rect(cx-1, layout.trackScrollbar.Min.Y, cx+1, layout.trackScrollbar.Max.Y), 1, colorPanel)
-	d.roundedRect(img, image.Rect(cx-3, layout.trackThumb.Min.Y, cx+3, layout.trackThumb.Max.Y), 3, colorAccent)
+	d.drawRoundedRect(img, image.Rect(cx-2, layout.trackThumb.Min.Y, cx+2, layout.trackThumb.Max.Y), 2, withOpacity(colorMuted, scrollbarThumbAlpha), draw.Over)
 }

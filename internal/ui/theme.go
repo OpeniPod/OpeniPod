@@ -1,6 +1,7 @@
 package ui
 
 import (
+	_ "embed"
 	"hash/fnv"
 	"image"
 	"image/color"
@@ -12,6 +13,22 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 	xdraw "golang.org/x/image/draw"
+	"golang.org/x/image/math/f64"
+)
+
+//go:embed vinyl/vinyl.png
+var vinylAsset []byte
+
+//go:embed vinyl/disk.png
+var platterAsset []byte
+
+//go:embed vinyl/tonearm.png
+var tonearmAsset []byte
+
+const (
+	vinylPlatterScale        = .92
+	tonearmOuterGrooveRadius = 0.88
+	tonearmInnerGrooveRadius = 0.40
 )
 
 func parseThemeColor(value string) color.RGBA {
@@ -86,68 +103,270 @@ func (d *Display) renderThemeArtwork(img *image.RGBA, s app.AppState, r image.Re
 	if t.NowPlaying.Artwork != "vinyl" {
 		return
 	}
-	value := t.NowPlaying.VinylColor
-	if palette := t.NowPlaying.VinylPalette; len(palette) > 0 {
-		hash := fnv.New32a()
-		_, _ = hash.Write([]byte(s.Player.Track.ID))
-		value = palette[int(hash.Sum32()%uint32(len(palette)))]
-	}
-	disc := parseThemeColor(value)
-	// Rotation is derived from decoder position, so it freezes on pause.
-	angle := 0.0
-	if t.NowPlaying.Animate {
-		angle = float64(s.Player.Position%(1800*time.Millisecond)) / float64(1800*time.Millisecond) * 2 * math.Pi
-	}
+	labelColor := vinylColorForTrack(t, string(s.Player.Track.ID))
+	inset := max(1, min(r.Dx(), r.Dy())/16)
+	r = r.Inset(inset)
+	now := time.Now()
+	angle := d.vinylMotion.update(
+		s.Player.Status == app.StatusPlaying && t.NowPlaying.Animate,
+		s.Player.Track, t.NowPlaying.Animate, now,
+	)
+	transition := d.vinylMotion.trackTransition(now)
 	px := scaleRect(r, d.scaleX, d.scaleY).Intersect(img.Bounds())
 	cx, cy := float64(px.Min.X+px.Max.X)/2, float64(px.Min.Y+px.Max.Y)/2
 	radius := float64(min(px.Dx(), px.Dy()))/2 - 1
 	if radius <= 0 {
 		return
 	}
-	for y := px.Min.Y; y < px.Max.Y; y++ {
-		for x := px.Min.X; x < px.Max.X; x++ {
-			dx, dy := float64(x)+.5-cx, float64(y)+.5-cy
-			dist := math.Hypot(dx, dy) / radius
-			if dist > 1 {
-				continue
-			}
-			c := disc
-			if dist < .26 {
-				c = parseThemeColor(t.Colors.Accent)
-			}
-			if dist < .07 {
-				c = parseThemeColor(t.Colors.Background)
-			}
-			if dist > .3 && int(dist*18)%3 == 0 {
-				c.R = uint8(int(c.R) * 3 / 4)
-				c.G = uint8(int(c.G) * 3 / 4)
-				c.B = uint8(int(c.B) * 3 / 4)
-			}
-			if dist > .32 && dist < .93 && math.Cos(math.Atan2(dy, dx)-angle) > .988 {
-				c = parseThemeColor(t.Colors.Muted)
-			}
-			img.SetRGBA(x, y, c)
+	source := d.vinylImage(labelColor)
+	rotating := d.vinylMotion.rotating()
+	drawDisc := func(discSource *image.RGBA, offsetX float64) {
+		sourceBounds := discSource.Bounds()
+		scale := math.Min(float64(px.Dx())/float64(sourceBounds.Dx()), float64(px.Dy())/float64(sourceBounds.Dy()))
+		sourceCenterX := float64(sourceBounds.Min.X+sourceBounds.Max.X) / 2
+		sourceCenterY := float64(sourceBounds.Min.Y+sourceBounds.Max.Y) / 2
+		cosAngle, sinAngle := math.Cos(angle)*scale, math.Sin(angle)*scale
+		transform := f64.Aff3{
+			cosAngle, -sinAngle, cx - cosAngle*sourceCenterX + sinAngle*sourceCenterY,
+			sinAngle, cosAngle, cy - sinAngle*sourceCenterX - cosAngle*sourceCenterY,
 		}
+		d.vinyl.discLayer.draw(img, discSource, transform, d.vinyl.discRadius, px, offsetX, rotating)
+	}
+	if transition.active {
+		oldColor := vinylColorForTrack(t, string(transition.outgoingTrack.ID))
+		oldSource := d.vinylImage(oldColor)
+		if !transition.sliding {
+			drawDisc(oldSource, 0)
+		} else {
+			d.vinyl.platterLayer.draw(img, d.vinyl.platter, px, cx, cy)
+			travel := cx - float64(img.Bounds().Min.X) + radius + 1
+			frame := vinylSlideFrameAt(transition.progress, travel)
+			if frame.showOutgoing {
+				drawDisc(oldSource, frame.outgoingOffset)
+			}
+			if frame.showIncoming {
+				drawDisc(source, frame.incomingOffset)
+			}
+		}
+	} else {
+		drawDisc(source, 0)
 	}
 	if t.NowPlaying.ShowNeedle {
-		// A paused or stopped record parks the needle at the outer edge.
-		x, y := px.Max.X-3, px.Min.Y+3
-		targetX, targetY := px.Max.X-5, px.Min.Y+px.Dy()/4
-		if s.Player.Status == app.StatusPlaying {
-			targetX, targetY = int(cx+radius*.45), int(cy)
-			if t.NowPlaying.Animate && s.Player.Position < 700*time.Millisecond {
-				f := max(0, min(1, float64(s.Player.Position)/float64(700*time.Millisecond)))
-				targetX = int(float64(px.Max.X-5)*(1-f) + float64(targetX)*f)
-				targetY = int(float64(px.Min.Y+px.Dy()/4)*(1-f) + float64(targetY)*f)
-			}
+		d.renderVinylTonearm(img, s, t, cx, cy, radius)
+	}
+}
+
+func vinylColorForTrack(t theme.Theme, trackID string) color.RGBA {
+	value := t.NowPlaying.VinylColor
+	if palette := t.NowPlaying.VinylPalette; len(palette) > 0 {
+		hash := fnv.New32a()
+		_, _ = hash.Write([]byte(trackID))
+		value = palette[int(hash.Sum32()%uint32(len(palette)))]
+	}
+	return parseThemeColor(value)
+}
+
+type vinylSlideFrame struct {
+	outgoingOffset float64
+	incomingOffset float64
+	showOutgoing   bool
+	showIncoming   bool
+}
+
+func vinylSlideFrameAt(progress, travel float64) vinylSlideFrame {
+	progress = clampUnit(progress)
+	if progress < .5 {
+		return vinylSlideFrame{
+			outgoingOffset: -travel * smootherstep(progress*2),
+			showOutgoing:   true,
 		}
-		steps := max(absInt(targetX-x), absInt(targetY-y))
-		for i := 0; i <= steps; i++ {
-			xx, yy := x+(targetX-x)*i/max(steps, 1), y+(targetY-y)*i/max(steps, 1)
-			draw.Draw(img, image.Rect(xx-1, yy-1, xx+2, yy+2), image.NewUniform(parseThemeColor(t.Colors.Text)), image.Point{}, draw.Src)
+	}
+	return vinylSlideFrame{
+		incomingOffset: -travel * (1 - smootherstep((progress-.5)*2)),
+		showIncoming:   true,
+	}
+}
+
+var vinylHighlightTint = image.NewUniform(color.RGBA{R: 230, G: 226, B: 218, A: 255})
+
+type vinylHighlight struct {
+	cx, cy, radius float64
+	mask           *image.Alpha
+}
+
+func (h *vinylHighlight) draw(img *image.RGBA, cx, cy, radius float64) {
+	if h.mask == nil || h.cx != cx || h.cy != cy || h.radius != radius {
+		*h = vinylHighlight{cx: cx, cy: cy, radius: radius, mask: vinylHighlightMask(cx, cy, radius)}
+	}
+	draw.DrawMask(img, h.mask.Bounds(), vinylHighlightTint, image.Point{}, h.mask, h.mask.Bounds().Min, draw.Over)
+}
+
+func vinylHighlightMask(cx, cy, radius float64) *image.Alpha {
+	bounds := image.Rect(
+		int(math.Floor(cx-radius)), int(math.Floor(cy-radius)),
+		int(math.Ceil(cx+radius)), int(math.Ceil(cy+radius)),
+	)
+	mask := image.NewAlpha(bounds)
+	const mainHighlightAngle = -2.35
+	highlightAngles := [...]float64{mainHighlightAngle, mainHighlightAngle + math.Pi}
+	gaussian := func(x float64) float64 { return math.Exp(-.5 * (x * x)) }
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			dx, dy := float64(x)+.5-cx, float64(y)+.5-cy
+			radial := math.Hypot(dx, dy) / radius
+			if radial < .4 || radial > .97 {
+				continue
+			}
+			angle := math.Atan2(dy, dx)
+			radialOffset := radial - .72
+			diffuseRadial := gaussian(radialOffset / .33)
+			broadRadial := gaussian(radialOffset / .24)
+			streakRadial := gaussian(radialOffset / .27)
+			intensity := 0.0
+			for _, highlightAngle := range highlightAngles {
+				delta := math.Atan2(math.Sin(angle-highlightAngle), math.Cos(angle-highlightAngle))
+				diffuse := gaussian(delta/.5) * diffuseRadial
+				broad := gaussian(delta/.28) * broadRadial
+				streak := gaussian(delta/.075) * streakRadial
+				intensity += .15*diffuse + .32*broad + .42*streak
+			}
+			mask.Pix[mask.PixOffset(x, y)] = uint8(math.Round(150 * intensity))
+		}
+	}
+	return mask
+}
+
+func (d *Display) syncTonearm(s app.AppState) {
+	d.tonearm.playbackProgress(s, false, time.Now())
+	onRecord := s.Player.Status == app.StatusPlaying
+	switch s.TonearmTarget {
+	case app.TonearmOnRecord:
+		onRecord = true
+	case app.TonearmOffRecord:
+		onRecord = false
+	}
+	d.tonearm.update(onRecord, false, true, time.Now())
+}
+
+func (d *Display) vinylImage(tint color.RGBA) *image.RGBA {
+	d.vinyl.mu.Lock()
+	defer d.vinyl.mu.Unlock()
+	if d.vinyl.tinted != nil && d.vinyl.tint == tint {
+		return d.vinyl.tinted
+	}
+	if d.vinyl.previousTinted != nil && d.vinyl.previousTint == tint {
+		d.vinyl.tinted, d.vinyl.previousTinted = d.vinyl.previousTinted, d.vinyl.tinted
+		d.vinyl.tint, d.vinyl.previousTint = d.vinyl.previousTint, d.vinyl.tint
+		return d.vinyl.tinted
+	}
+	pixels := image.NewNRGBA(d.vinyl.source.Bounds())
+	copy(pixels.Pix, d.vinyl.source.Pix)
+	tintVinylLabel(pixels, tint)
+	tinted := image.NewRGBA(pixels.Bounds())
+	draw.Draw(tinted, tinted.Bounds(), pixels, pixels.Bounds().Min, draw.Src)
+	d.vinyl.previousTinted, d.vinyl.previousTint = d.vinyl.tinted, d.vinyl.tint
+	d.vinyl.tinted, d.vinyl.tint = tinted, tint
+	return tinted
+}
+
+func tintVinylLabel(record *image.NRGBA, tint color.RGBA) {
+	// Geometry and reference paper luminance measured on the embedded vinyl PNG.
+	const centerX, centerY, radiusX, radiusY = 623, 622, 213, 216
+	const spindleX, spindleY, spindleRadius = 625, 616, 28
+	const paperWhite = 244
+	bounds := image.Rect(centerX-radiusX, centerY-radiusY, centerX+radiusX, centerY+radiusY).Intersect(record.Bounds())
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			dx, dy := int64(x-centerX), int64(y-centerY)
+			spindleDX, spindleDY := x-spindleX, y-spindleY
+			if dx*dx*radiusY*radiusY+dy*dy*radiusX*radiusX > radiusX*radiusX*radiusY*radiusY ||
+				spindleDX*spindleDX+spindleDY*spindleDY <= spindleRadius*spindleRadius {
+				continue
+			}
+			pixel := record.NRGBAAt(x, y)
+			luminance := (54*int(pixel.R) + 183*int(pixel.G) + 19*int(pixel.B) + 128) / 256
+			if luminance < 24 || pixel.A == 0 {
+				continue
+			}
+			shade := func(channel uint8) uint8 {
+				return uint8(min(255, (int(channel)*luminance+paperWhite/2)/paperWhite))
+			}
+			pixel.R, pixel.G, pixel.B = shade(tint.R), shade(tint.G), shade(tint.B)
+			record.SetNRGBA(x, y, pixel)
 		}
 	}
 }
+
+func (d *Display) renderVinylTonearm(img *image.RGBA, s app.AppState, t theme.Theme, cx, cy, radius float64) {
+	pivot := image.Pt(int(cx+radius*.91), int(cy-radius*.74))
+	source := d.vinyl.tonearm
+	bounds := source.Bounds()
+	sourcePivot := image.Pt(int(float64(bounds.Dx())*.79), int(float64(bounds.Dy())*.18))
+	sourceTip := image.Pt(int(float64(bounds.Dx())*.20), int(float64(bounds.Dy())*.96))
+	sourceAngle := math.Atan2(float64(sourceTip.Y-sourcePivot.Y), float64(sourceTip.X-sourcePivot.X))
+	sourceLength := math.Hypot(float64(sourceTip.X-sourcePivot.X), float64(sourceTip.Y-sourcePivot.Y))
+	armLength := math.Hypot(float64(int(cx+radius*.49)-pivot.X), float64(int(cy+radius*.41)-pivot.Y))
+	playbackProgress := d.tonearm.playbackProgress(s, t.NowPlaying.Animate, time.Now())
+	grooveRadius := radius * (tonearmOuterGrooveRadius +
+		(tonearmInnerGrooveRadius-tonearmOuterGrooveRadius)*playbackProgress)
+	playingAngle, ok := tonearmAngleForRadius(cx, cy, pivot, armLength, grooveRadius)
+	if !ok {
+		return
+	}
+	outerAngle, ok := tonearmAngleForRadius(cx, cy, pivot, armLength, radius*tonearmOuterGrooveRadius)
+	if !ok {
+		return
+	}
+	parkedAngle := outerAngle - 2*math.Pi/15
+	onRecord := s.Player.Status == app.StatusPlaying
+	if s.Player.Status == app.StatusStarting {
+		onRecord = true
+	}
+	switch s.TonearmTarget {
+	case app.TonearmOnRecord:
+		onRecord = true
+	case app.TonearmOffRecord:
+		onRecord = false
+	}
+	if d.vinylMotion.stoppingForTrackChange() {
+		onRecord = false
+	}
+	explicitTarget := s.TonearmTarget != app.TonearmFollowPlayback
+	progress := d.tonearm.update(onRecord, t.NowPlaying.Animate, explicitTarget, time.Now())
+	angle := parkedAngle + (playingAngle-parkedAngle)*progress
+	// Reuse the needle layer while its tip moves less than a quarter pixel.
+	angle = math.Round(angle*armLength*4) / (armLength * 4)
+	scale := armLength / sourceLength
+	rotation := angle - sourceAngle
+	cosAngle, sinAngle := math.Cos(rotation)*scale, math.Sin(rotation)*scale
+	transform := f64.Aff3{
+		cosAngle, -sinAngle, float64(pivot.X) - cosAngle*float64(sourcePivot.X) + sinAngle*float64(sourcePivot.Y),
+		sinAngle, cosAngle, float64(pivot.Y) - sinAngle*float64(sourcePivot.X) - cosAngle*float64(sourcePivot.Y),
+	}
+	shadowOffset := max(1.0, radius*.018)
+	shadowTransform := transform
+	shadowTransform[2] += shadowOffset
+	shadowTransform[5] += shadowOffset
+	d.vinyl.needleLayer.draw(img, source, d.vinyl.tonearmShadow, d.vinyl.tonearmBounds, transform, shadowTransform)
+}
+
+func tonearmAngleForRadius(cx, cy float64, pivot image.Point, armLength, radius float64) (float64, bool) {
+	dx, dy := float64(pivot.X)-cx, float64(pivot.Y)-cy
+	pivotDistance := math.Hypot(dx, dy)
+	if pivotDistance == 0 || radius <= 0 {
+		return 0, false
+	}
+	cosine := (pivotDistance*pivotDistance + radius*radius - armLength*armLength) /
+		(2 * pivotDistance * radius)
+	if cosine < -1 || cosine > 1 {
+		return 0, false
+	}
+	stylusAngle := math.Atan2(dy, dx) + math.Acos(cosine)
+	stylusX := cx + radius*math.Cos(stylusAngle)
+	stylusY := cy + radius*math.Sin(stylusAngle)
+	return math.Atan2(stylusY-float64(pivot.Y), stylusX-float64(pivot.X)), true
+}
+
 func absInt(n int) int {
 	if n < 0 {
 		return -n

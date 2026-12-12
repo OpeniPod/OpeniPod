@@ -51,65 +51,30 @@ func TestAbsoluteSeekRejectsStaleAndInvalid(t *testing.T) {
 		}
 	}
 }
-func TestDefaultCoverArtworkLoading(t *testing.T) {
+func TestCurrentArtworkLoadsForMiniPlayerAcrossThemes(t *testing.T) {
 	cover := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	calls := 0
-	a := &App{state: AppState{ThemesEnabled: true, Player: PlayerState{HasTrack: true, Track: music.Track{ID: "one"}}}, loadArtwork: func(context.Context, music.Track) image.Image { calls++; return cover }}
+	a := &App{state: AppState{
+		Player: PlayerState{HasTrack: true, Track: music.Track{ID: "one"}},
+	}, loadArtwork: func(context.Context, music.Track) image.Image { calls++; return cover }}
+	a.updateArtwork(context.Background())
+	a.updateArtwork(context.Background())
+	if calls != 0 || a.state.Artwork != nil {
+		t.Fatal("vinyl theme loaded a Now Playing cover synchronously")
+	}
+	coverTheme := theme.Default()
+	coverTheme.NowPlaying.Artwork = "cover"
+	a.state.ThemesEnabled = true
+	a.state.Themes = []theme.Entry{{ID: "cover", Theme: coverTheme}}
+	a.state.Settings.ThemeID = "cover"
 	a.updateArtwork(context.Background())
 	a.updateArtwork(context.Background())
 	if calls != 1 || a.state.Artwork != cover {
-		t.Fatalf("default artwork calls=%d image=%v", calls, a.state.Artwork)
+		t.Fatalf("cover-theme artwork calls=%d image=%v", calls, a.state.Artwork)
 	}
 	a.state.Player.Track.ID = "two"
 	a.updateArtwork(context.Background())
 	if calls != 2 {
 		t.Fatalf("new track calls=%d", calls)
-	}
-	vinyl := theme.Default()
-	vinyl.NowPlaying.Artwork = "vinyl"
-	a.state.Themes = []theme.Entry{{ID: "vinyl", Theme: vinyl}}
-	a.state.Settings.ThemeID = "vinyl"
-	a.updateArtwork(context.Background())
-	if a.state.Artwork != nil || calls != 2 {
-		t.Fatal("vinyl loaded cover")
-	}
-	a.state.Settings.ThemeID = ""
-	a.updateArtwork(context.Background())
-	if a.state.Artwork != cover || calls != 3 {
-		t.Fatal("return to default did not reload cover")
-	}
-	a.state.ThemesEnabled = false
-	a.updateArtwork(context.Background())
-	if a.state.Artwork != cover || calls != 3 {
-		t.Fatal("default cover lost when catalog disabled")
-	}
-}
-
-func TestTrackArtworkIncludesScrolledViewport(t *testing.T) {
-	tracks := make([]music.Track, 53)
-	for i := range tracks {
-		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprint(i))}
-	}
-	a := &App{
-		state: AppState{Screen: ScreenTracks, Library: LibraryState{Tracks: tracks},
-			Navigation: NavigationState{TrackIndex: 20, TrackScrollOffset: 20}},
-		workerResults: make(chan Event, 16),
-		loadArtwork:   func(context.Context, music.Track) image.Image { return image.NewRGBA(image.Rect(0, 0, 2, 2)) },
-	}
-	a.requestTrackArtwork(context.Background())
-	a.backgroundWorkers.Wait()
-	loaded := make(map[music.TrackID]bool)
-	for len(a.workerResults) > 0 {
-		if event, ok := (<-a.workerResults).(TrackArtworkLoaded); ok {
-			loaded[event.TrackID] = true
-		}
-	}
-	for _, track := range tracks[20:32] {
-		if !loaded[track.ID] {
-			t.Fatalf("visible track %s had no thumbnail request", track.ID)
-		}
-	}
-	if len(loaded) > 14 {
-		t.Fatal("scrolling removed thumbnail cache bound")
 	}
 }

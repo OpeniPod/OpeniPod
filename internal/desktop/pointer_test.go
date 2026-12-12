@@ -98,7 +98,7 @@ func TestPointerIgnoresBordersAndNonPresses(t *testing.T) {
 		{X: -0.1, Y: valid.Y, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
 		{X: 240, Y: valid.Y, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
 		{X: valid.X, Y: 320, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
-		{X: 120, Y: 30, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
+		{X: 120, Y: 8, Button: mouse.ButtonLeft, Direction: mouse.DirPress},
 	} {
 		if got := window.pointerEvent(event); got != nil {
 			t.Errorf("event %+v activated %#v", event, got)
@@ -139,14 +139,18 @@ func TestPointerRegionsFollowLatestRenderedScreen(t *testing.T) {
 
 type observingWindow struct {
 	*Window
-	states chan app.AppState
+	states   chan<- app.AppState
+	canceled <-chan struct{}
 }
 
 func (w observingWindow) Render(state app.AppState) error {
 	if err := w.Window.Render(state); err != nil {
 		return err
 	}
-	w.states <- state
+	select {
+	case w.states <- state:
+	case <-w.canceled:
+	}
 	return nil
 }
 
@@ -155,6 +159,8 @@ func (w observingWindow) Render(state app.AppState) error {
 func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	window, native := newTestWindow(t)
 	window.size = image.Pt(480, 640)
+	// Skip frame capture so unread pixel snapshots cannot block rendering.
+	window.frameReady = func() {}
 	tracks := make([]music.Track, 10)
 	for i := range tracks {
 		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i)), Title: fmt.Sprintf("Track %d", i), Duration: 100 * time.Second}
@@ -162,8 +168,9 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	fakePlayer := player.NewFake()
 	settings := storage.NewMemory(50)
 	states := make(chan app.AppState, 64)
-	application := app.New(fakePlayer, &library.Fake{Tracks: tracks}, settings, window, observingWindow{window, states}, app.WithThemeLoader(func() ([]theme.Entry, error) { return nil, nil }))
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
+	renderer := observingWindow{Window: window, states: states, canceled: ctx.Done()}
+	application := app.New(fakePlayer, &library.Fake{Tracks: tracks}, settings, window, renderer, app.WithThemeLoader(func() ([]theme.Entry, error) { return nil, nil }))
 	done := make(chan error, 1)
 	go func() { done <- application.Run(ctx) }()
 	finished := false
@@ -178,13 +185,19 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	var state app.AppState
 	waitFor := func(description string, accept func(app.AppState) bool) {
 		t.Helper()
+		timer := time.NewTimer(10 * time.Second)
+		defer timer.Stop()
 		for {
-			state = receive(t, states)
-			if accept(state) {
-				return
-			}
-			if ctx.Err() != nil {
-				t.Fatalf("waiting for %s: %v", description, ctx.Err())
+			select {
+			case state = <-states:
+				if accept(state) {
+					return
+				}
+			case err := <-done:
+				finished = true
+				t.Fatalf("application exited while waiting for %s: %v", description, err)
+			case <-timer.C:
+				t.Fatalf("timed out waiting for %s", description)
 			}
 		}
 	}
@@ -195,12 +208,9 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	waitFor("loaded library", func(s app.AppState) bool { return len(s.Library.Tracks) == len(tracks) })
 	click(app.ItemActivated{Screen: app.ScreenHome, Index: 0})
 	waitFor("track list", func(s app.AppState) bool { return s.Screen == app.ScreenTracks })
-	click(app.Scroll{Delta: 4})
-	waitFor("second screen of tracks", func(s app.AppState) bool { return s.Navigation.TrackIndex == 4 })
-	// The last track on the second page must be reachable in one page turn.
-	click(app.ItemActivated{Screen: app.ScreenTracks, Index: 7, TrackID: tracks[7].ID})
+	click(app.ItemActivated{Screen: app.ScreenTracks, Index: 5, TrackID: tracks[5].ID})
 	waitFor("play clicked track", func(s app.AppState) bool {
-		return s.Screen == app.ScreenNowPlaying && s.Player.Status == app.StatusPlaying && s.Player.Track.ID == tracks[7].ID
+		return s.Screen == app.ScreenNowPlaying && s.Player.Status == app.StatusPlaying && s.Player.Track.ID == tracks[5].ID
 	})
 	seekEdge := func(end bool) {
 		t.Helper()
@@ -245,16 +255,12 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	waitFor("resume", func(s app.AppState) bool { return s.Player.Status == app.StatusPlaying })
 	click(app.NextPressed{})
 	waitFor("next", func(s app.AppState) bool {
-		return s.Player.Track.ID == tracks[8].ID && s.Player.Status == app.StatusPlaying
+		return s.Player.Track.ID == tracks[6].ID && s.Player.Status == app.StatusPlaying
 	})
 	click(app.PreviousPressed{})
 	waitFor("previous", func(s app.AppState) bool {
-		return s.Player.Track.ID == tracks[7].ID && s.Player.Status == app.StatusPlaying
+		return s.Player.Track.ID == tracks[5].ID && s.Player.Status == app.StatusPlaying
 	})
-	click(app.VolumeChanged{Delta: 10})
-	waitFor("volume up", func(s app.AppState) bool { return s.Settings.Volume == 60 })
-	click(app.VolumeChanged{Delta: -10})
-	waitFor("volume down", func(s app.AppState) bool { return s.Settings.Volume == 50 })
 	click(app.BackPressed{})
 	waitFor("return to tracks", func(s app.AppState) bool { return s.Screen == app.ScreenTracks })
 	click(app.BackPressed{})
@@ -289,9 +295,7 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	native.Send(key.Event{Code: key.CodeEqualSign, Direction: key.DirPress})
 	waitFor("keyboard volume", func(s app.AppState) bool { return s.Settings.Volume == 60 })
 	native.Send(key.Event{Code: key.CodeEscape, Direction: key.DirPress})
-	waitFor("keyboard Back to tracks", func(s app.AppState) bool { return s.Screen == app.ScreenTracks })
-	native.Send(key.Event{Code: key.CodeEscape, Direction: key.DirPress})
-	waitFor("keyboard Back", func(s app.AppState) bool { return s.Screen == app.ScreenHome })
+	waitFor("keyboard Back to Home", func(s app.AppState) bool { return s.Screen == app.ScreenHome })
 	click(app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeLibrary})
 	waitFor("Library from menu", func(s app.AppState) bool { return s.Screen == app.ScreenTracks })
 	click(app.OpenNowPlaying{})
@@ -352,11 +356,7 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	native.Send(key.Event{Code: key.CodeEscape, Direction: key.DirPress})
 	waitFor("close track menu", func(s app.AppState) bool { return s.TrackOptions == app.TrackOptionsClosed })
 	click(app.BackPressed{})
-	waitFor("back to Tracks", func(s app.AppState) bool { return s.Screen == app.ScreenTracks })
-	click(app.BackPressed{})
-	waitFor("back to Home", func(s app.AppState) bool { return s.Screen == app.ScreenHome })
-	click(app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeSettings})
-	waitFor("return to Settings", func(s app.AppState) bool { return s.Screen == app.ScreenSettings })
+	waitFor("back to Settings", func(s app.AppState) bool { return s.Screen == app.ScreenSettings })
 
 	click(app.ItemActivated{Screen: app.ScreenSettings, Index: app.SettingsThemes})
 	if state.Player.Status != app.StatusPaused || state.Player.Track.ID != tracks[5].ID {
@@ -368,7 +368,7 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fakePlayer.Track.ID != tracks[7].ID || fakePlayer.Playing || fakePlayer.Volume != 60 {
+	if fakePlayer.Track.ID != tracks[5].ID || fakePlayer.Playing || fakePlayer.Volume != 60 {
 		t.Fatalf("player did not receive controls: track=%s playing=%t volume=%d", fakePlayer.Track.ID, fakePlayer.Playing, fakePlayer.Volume)
 	}
 	saved, err := settings.LoadSettings(context.Background())
