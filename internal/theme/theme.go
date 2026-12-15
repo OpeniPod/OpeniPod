@@ -16,8 +16,12 @@ import (
 )
 
 const (
-	// Version is the supported theme file format version.
+	// Version keeps ordinary exports compatible with the original player.
 	Version = 1
+	// PositionedVersion adds movable individual Now Playing elements.
+	PositionedVersion = 2
+	// PositionScale describes positions in hundredths of the available percent.
+	PositionScale = 10000
 	// MaxThemeBytes bounds memory use when reading untrusted theme files.
 	MaxThemeBytes = 64 << 10
 )
@@ -37,29 +41,38 @@ type Colors struct {
 	Paused     string `json:"paused"`
 }
 
+// Position anchors the top-left corner in the space available after
+// subtracting the element's own size. The same file fits different phones.
+type Position struct {
+	ID string `json:"id"`
+	X  int    `json:"x"`
+	Y  int    `json:"y"`
+}
+
 // NowPlaying configures the order and appearance of the player screen.
 // Order is a permutation of artwork, metadata, status, seek, progress, transport.
 // The legacy seek block and seek_height remain accepted for v1 compatibility;
 // modern playback uses the interactive progress bar instead.
 type NowPlaying struct {
-	Order           []string `json:"order"`
-	Artwork         string   `json:"artwork"`
-	ArtworkSize     int      `json:"artwork_size"`
-	MetadataHeight  int      `json:"metadata_height"`
-	TransportHeight int      `json:"transport_height"`
-	SeekHeight      int      `json:"seek_height"`
-	ProgressHeight  int      `json:"progress_height"`
-	BlockGap        int      `json:"block_gap"`
-	ArtworkAlign    string   `json:"artwork_align"`
-	ShowArtist      bool     `json:"show_artist"`
-	ShowModes       bool     `json:"show_modes"`
-	ShowNeedle      bool     `json:"show_needle"`
-	Animate         bool     `json:"animate"`
-	VinylColor      string   `json:"vinyl_color"`
-	VinylPalette    []string `json:"vinyl_palette"`
+	Order           []string   `json:"order"`
+	Artwork         string     `json:"artwork"`
+	ArtworkSize     int        `json:"artwork_size"`
+	MetadataHeight  int        `json:"metadata_height"`
+	TransportHeight int        `json:"transport_height"`
+	SeekHeight      int        `json:"seek_height"`
+	ProgressHeight  int        `json:"progress_height"`
+	BlockGap        int        `json:"block_gap"`
+	ArtworkAlign    string     `json:"artwork_align"`
+	ShowArtist      bool       `json:"show_artist"`
+	ShowModes       bool       `json:"show_modes"`
+	ShowNeedle      bool       `json:"show_needle"`
+	Animate         bool       `json:"animate"`
+	VinylColor      string     `json:"vinyl_color"`
+	VinylPalette    []string   `json:"vinyl_palette"`
+	Positions       []Position `json:"positions,omitempty"`
 }
 
-// Theme is a complete validated theme file. All JSON fields are required.
+// Theme is a complete validated theme file. Only version 2 uses positions.
 // Font sizes and geometry are logical units at the reference display scale.
 type Theme struct {
 	Version        int        `json:"version"`
@@ -120,8 +133,32 @@ func Default() Theme {
 
 // Validate checks a complete theme regardless of its source (JSON or editor).
 func Validate(t Theme) error {
-	if t.Version != Version {
-		return fmt.Errorf("theme version %d: supported version is %d", t.Version, Version)
+	switch t.Version {
+	case Version:
+		if t.NowPlaying.Positions != nil {
+			return errors.New("now_playing.positions requires theme version 2")
+		}
+	case PositionedVersion:
+		if len(t.NowPlaying.Positions) == 0 {
+			return errors.New("theme version 2 requires now_playing.positions")
+		}
+		seen := make(map[string]bool)
+		for _, p := range t.NowPlaying.Positions {
+			switch p.ID {
+			case "artwork", "title", "artist", "options", "progress", "repeat", "previous", "play_pause", "next", "shuffle", "back":
+			default:
+				return fmt.Errorf("unknown now_playing element %q", p.ID)
+			}
+			if seen[p.ID] {
+				return fmt.Errorf("duplicate now_playing position %q", p.ID)
+			}
+			if p.X < 0 || p.X > PositionScale || p.Y < 0 || p.Y > PositionScale {
+				return fmt.Errorf("position %q coordinates must be within 0..%d", p.ID, PositionScale)
+			}
+			seen[p.ID] = true
+		}
+	default:
+		return fmt.Errorf("unsupported theme version %d (expected 1 or 2)", t.Version)
 	}
 	if !utf8.ValidString(t.Name) || strings.TrimSpace(t.Name) != t.Name ||
 		utf8.RuneCountInString(t.Name) < 1 || utf8.RuneCountInString(t.Name) > 64 || len(t.Name) > 128 {
@@ -290,7 +327,7 @@ func Encode(w io.Writer, t Theme) error {
 	return nil
 }
 
-// validateJSONShape enforces exact JSON field names, all fields present, and
+// validateJSONShape enforces exact JSON field names, required fields and
 // strict primitive types. json.Unmarshal alone accepts casing aliases and
 // duplicate keys, which could silently change an imported theme.
 func validateJSONShape(dec *json.Decoder, typ reflect.Type) error {
@@ -306,7 +343,8 @@ func validateJSONShape(dec *json.Decoder, typ reflect.Type) error {
 		fields := make(map[string]reflect.Type, typ.NumField())
 		for i := 0; i < typ.NumField(); i++ {
 			field := typ.Field(i)
-			fields[field.Tag.Get("json")] = field.Type
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			fields[name] = field.Type
 		}
 		seen := make(map[string]bool, len(fields))
 		for dec.More() {
@@ -334,7 +372,8 @@ func validateJSONShape(dec *json.Decoder, typ reflect.Type) error {
 			return err
 		}
 		for name := range fields {
-			if !seen[name] {
+			// Validate checks the version-specific presence of positions.
+			if !seen[name] && !(typ == reflect.TypeOf(NowPlaying{}) && name == "positions") {
 				return fmt.Errorf("missing required field %q", name)
 			}
 		}

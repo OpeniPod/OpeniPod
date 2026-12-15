@@ -217,7 +217,10 @@ type screenLayout struct {
 	transportBottom int
 	themed          bool
 	metadata        image.Rectangle
+	titleText       image.Rectangle
+	artistText      image.Rectangle
 	artwork         image.Rectangle
+	positioned      bool
 }
 
 const (
@@ -297,11 +300,12 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 		break
 	}
 
-	if modernNowPlaying(state) {
-		applyModernLayout(&layout, state, height, activeTheme(state))
-	}
 	if state.Screen != app.ScreenHome {
 		layout.back = image.Rect(margin-8, 0, margin-8+backButtonSize, backButtonSize)
+	}
+	if modernNowPlaying(state) {
+		applyModernLayout(&layout, state, height, defaultTheme)
+		applyPositions(&layout, state, height, defaultTheme.NowPlaying)
 	}
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
@@ -969,7 +973,7 @@ func (d *Display) renderPixels(img *image.RGBA, state app.AppState, logicalSize,
 	if state.Screen == app.ScreenHome || popupOpen {
 		d.ResetBackHover()
 	}
-	if state.Screen != app.ScreenHome {
+	if state.Screen != app.ScreenHome && !layout.positioned {
 		d.renderBackHeader(content, layout.back, time.Now())
 	}
 
@@ -984,8 +988,14 @@ func (d *Display) renderPixels(img *image.RGBA, state app.AppState, logicalSize,
 		d.renderScreenHeading(content, layout.back, "Tracks")
 		d.renderTracks(content, state, layout)
 	case app.ScreenNowPlaying:
-		d.renderScreenHeading(content, layout.back, "OpeniPod")
+		if !layout.positioned {
+			d.renderScreenHeading(content, layout.back, "OpeniPod")
+		}
 		d.renderNowPlaying(content, state, layout)
+		if layout.positioned {
+			// A user may deliberately layer navigation over the artwork.
+			d.renderBackHeader(content, layout.back, time.Now())
+		}
 	case app.ScreenSettings:
 		d.renderScreenHeading(content, layout.back, "Settings")
 		d.renderSettings(content, state, layout)
