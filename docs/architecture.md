@@ -175,7 +175,14 @@ can exit. The window and display font resources are released only after
 sends `QuitRequested`, allowing App to flush pending settings before exit.
 Renderers may implement `FrameAnimator` to request 30 Hz redraws while visual
 transitions or playback-following animations are active; ordinary rendering
-remains event-driven.
+remains event-driven. On an animation tick, an optional `AnimationRenderer`
+can advance its last immutable snapshot without copying the library or
+rebuilding touch targets. The desktop window repaints only the animated
+artwork when it owns a clear region. Overlays, text scrolling, free layouts
+and track transitions use a full repaint. GTK can coalesce animation frames
+while the previous one is awaiting presentation. Input and state changes
+always replace the whole frame. Decoded source images are shared read-only.
+Each display owns its tinted images, scaled layers and animation state.
 Playback start and resume wait for the visible tonearm transition to finish,
 so audio starts after stylus contact. Pause stops audio immediately while the
 tonearm lifts off.

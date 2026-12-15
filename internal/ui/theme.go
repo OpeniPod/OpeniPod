@@ -187,53 +187,58 @@ func vinylSlideFrameAt(progress, travel float64) vinylSlideFrame {
 	}
 }
 
-var vinylHighlightTint = image.NewUniform(color.RGBA{R: 230, G: 226, B: 218, A: 255})
-
 type vinylHighlight struct {
 	cx, cy, radius float64
-	mask           *image.Alpha
+	pixels         *image.RGBA
 }
 
 func (h *vinylHighlight) draw(img *image.RGBA, cx, cy, radius float64) {
-	if h.mask == nil || h.cx != cx || h.cy != cy || h.radius != radius {
-		*h = vinylHighlight{cx: cx, cy: cy, radius: radius, mask: vinylHighlightMask(cx, cy, radius)}
+	if h.pixels == nil || h.cx != cx || h.cy != cy || h.radius != radius {
+		*h = vinylHighlight{cx: cx, cy: cy, radius: radius, pixels: vinylHighlightPixels(cx, cy, radius)}
 	}
-	draw.DrawMask(img, h.mask.Bounds(), vinylHighlightTint, image.Point{}, h.mask, h.mask.Bounds().Min, draw.Over)
+	overArtwork(img, h.pixels, h.pixels.Bounds().Min)
 }
 
-func vinylHighlightMask(cx, cy, radius float64) *image.Alpha {
+func vinylHighlightPixels(cx, cy, radius float64) *image.RGBA {
 	bounds := image.Rect(
 		int(math.Floor(cx-radius)), int(math.Floor(cy-radius)),
 		int(math.Ceil(cx+radius)), int(math.Ceil(cy+radius)),
 	)
-	mask := image.NewAlpha(bounds)
+	pixels := image.NewRGBA(bounds)
 	const mainHighlightAngle = -2.35
-	highlightAngles := [...]float64{mainHighlightAngle, mainHighlightAngle + math.Pi}
+	sin, cos := math.Sincos(mainHighlightAngle)
 	gaussian := func(x float64) float64 { return math.Exp(-.5 * (x * x)) }
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			dx, dy := float64(x)+.5-cx, float64(y)+.5-cy
-			radial := math.Hypot(dx, dy) / radius
-			if radial < .4 || radial > .97 {
-				continue
+	drawBands(bounds, func(bounds image.Rectangle) {
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				dx, dy := float64(x)+.5-cx, float64(y)+.5-cy
+				radial := math.Hypot(dx, dy) / radius
+				if radial < .4 || radial > .97 {
+					continue
+				}
+				// Both lobes are symmetric. Project onto the fixed highlight
+				// axis once, instead of evaluating sin/cos for each lobe.
+				angle := math.Atan2(math.Abs(dy*cos-dx*sin), math.Abs(dx*cos+dy*sin))
+				radialOffset := radial - .72
+				diffuseRadial := gaussian(radialOffset / .33)
+				broadRadial := gaussian(radialOffset / .24)
+				streakRadial := gaussian(radialOffset / .27)
+				intensity := 0.0
+				for _, delta := range [...]float64{angle, math.Pi - angle} {
+					diffuse := gaussian(delta/.5) * diffuseRadial
+					broad := gaussian(delta/.28) * broadRadial
+					streak := gaussian(delta/.075) * streakRadial
+					intensity += .15*diffuse + .32*broad + .42*streak
+				}
+				alpha := int(math.Round(150 * intensity))
+				pixels.SetRGBA(x, y, color.RGBA{
+					R: uint8((230*alpha + 127) / 255), G: uint8((226*alpha + 127) / 255),
+					B: uint8((218*alpha + 127) / 255), A: uint8(alpha),
+				})
 			}
-			angle := math.Atan2(dy, dx)
-			radialOffset := radial - .72
-			diffuseRadial := gaussian(radialOffset / .33)
-			broadRadial := gaussian(radialOffset / .24)
-			streakRadial := gaussian(radialOffset / .27)
-			intensity := 0.0
-			for _, highlightAngle := range highlightAngles {
-				delta := math.Atan2(math.Sin(angle-highlightAngle), math.Cos(angle-highlightAngle))
-				diffuse := gaussian(delta/.5) * diffuseRadial
-				broad := gaussian(delta/.28) * broadRadial
-				streak := gaussian(delta/.075) * streakRadial
-				intensity += .15*diffuse + .32*broad + .42*streak
-			}
-			mask.Pix[mask.PixOffset(x, y)] = uint8(math.Round(150 * intensity))
 		}
-	}
-	return mask
+	})
+	return pixels
 }
 
 func (d *Display) syncTonearm(s app.AppState) {
@@ -259,17 +264,21 @@ func (d *Display) vinylImage(tint color.RGBA) *image.RGBA {
 		d.vinyl.tint, d.vinyl.previousTint = d.vinyl.previousTint, d.vinyl.tint
 		return d.vinyl.tinted
 	}
-	pixels := image.NewNRGBA(d.vinyl.source.Bounds())
-	copy(pixels.Pix, d.vinyl.source.Pix)
-	tintVinylLabel(pixels, tint)
-	tinted := image.NewRGBA(pixels.Bounds())
-	draw.Draw(tinted, tinted.Bounds(), pixels, pixels.Bounds().Min, draw.Src)
+	// Only the label changes between tracks. Reuse premultiplied grooves,
+	// and keep the last record intact for the outgoing animation.
+	tinted := image.NewRGBA(d.vinyl.source.Bounds())
+	if d.vinyl.tinted == nil {
+		draw.Draw(tinted, tinted.Bounds(), d.vinyl.source, tinted.Bounds().Min, draw.Src)
+	} else {
+		copy(tinted.Pix, d.vinyl.tinted.Pix)
+	}
+	tintVinylLabel(tinted, d.vinyl.source, tint)
 	d.vinyl.previousTinted, d.vinyl.previousTint = d.vinyl.tinted, d.vinyl.tint
 	d.vinyl.tinted, d.vinyl.tint = tinted, tint
 	return tinted
 }
 
-func tintVinylLabel(record *image.NRGBA, tint color.RGBA) {
+func tintVinylLabel(record *image.RGBA, source *image.NRGBA, tint color.RGBA) {
 	// Geometry and reference paper luminance measured on the embedded vinyl PNG.
 	const centerX, centerY, radiusX, radiusY = 623, 622, 213, 216
 	const spindleX, spindleY, spindleRadius = 625, 616, 28
@@ -283,7 +292,7 @@ func tintVinylLabel(record *image.NRGBA, tint color.RGBA) {
 				spindleDX*spindleDX+spindleDY*spindleDY <= spindleRadius*spindleRadius {
 				continue
 			}
-			pixel := record.NRGBAAt(x, y)
+			pixel := source.NRGBAAt(x, y)
 			luminance := (54*int(pixel.R) + 183*int(pixel.G) + 19*int(pixel.B) + 128) / 256
 			if luminance < 24 || pixel.A == 0 {
 				continue
@@ -292,7 +301,8 @@ func tintVinylLabel(record *image.NRGBA, tint color.RGBA) {
 				return uint8(min(255, (int(channel)*luminance+paperWhite/2)/paperWhite))
 			}
 			pixel.R, pixel.G, pixel.B = shade(tint.R), shade(tint.G), shade(tint.B)
-			record.SetNRGBA(x, y, pixel)
+			r, g, b, a := pixel.RGBA()
+			record.SetRGBA(x, y, color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: uint8(a >> 8)})
 		}
 	}
 }

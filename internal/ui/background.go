@@ -34,11 +34,14 @@ func (d *Display) drawBackground(img *image.RGBA, layout screenLayout, cassette 
 	}
 	if d.background.image == nil || d.background.geometry != geometry {
 		background := image.NewRGBA(img.Bounds())
-		if cassette {
-			d.renderCassetteBackground(background, geometry.base)
-		} else {
-			d.renderGradientBackground(background, layout, geometry.base)
-		}
+		drawBands(background.Bounds(), func(bounds image.Rectangle) {
+			band := background.SubImage(bounds).(*image.RGBA)
+			if cassette {
+				d.renderCassetteBackground(band, geometry.base)
+			} else {
+				d.renderGradientBackground(band, layout, geometry.base)
+			}
+		})
 		*d.background = displayBackground{geometry: geometry, image: background}
 	}
 	draw.Draw(img, img.Bounds(), d.background.image, image.Point{}, draw.Src)
