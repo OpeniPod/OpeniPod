@@ -40,11 +40,14 @@
     header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 15px 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
     header .brand { margin-right: auto; }
     header .brand span { display: block; margin-top: 3px; }
+    .header-control { display: grid; gap: 4px; font-size: .82rem; color: var(--label); }
+    .header-control select { min-width: 150px; }
     main { display: grid; grid-template-columns: minmax(295px, 395px) minmax(340px, 1fr); gap: 18px; padding: 18px; max-width: 1540px; margin: auto; }
     .options { max-height: calc(100vh - 106px); overflow: auto; padding-right: 4px; }
     section { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
     .fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; }
     .field { display: grid; gap: 5px; font-size: .86rem; color: var(--label); min-width: 0; }
+    .field-help { color: var(--muted); font-size: .75rem; line-height: 1.35; }
     .field input[type="number"], .field input[type="text"], .field select { width: 100%; min-width: 0; }
     .field.wide { grid-column: 1 / -1; }
     .field.toggle { display: flex; align-items: center; gap: 9px; }
@@ -61,6 +64,24 @@
     figure { margin: 0; text-align: center; max-width: 100%; }
     figcaption { margin-top: 7px; font-size: .87rem; color: var(--muted); }
     .screen { display: block; width: 240px; max-width: 100%; height: auto; border: 1px solid var(--control-line); border-radius: 8px; background: #12112b; image-rendering: auto; }
+    .preview-frame { position: relative; width: 240px; max-width: 100%; margin: 0 auto; }
+    .preview-frame .screen { width: 100%; }
+    #layout-overlay { position: absolute; inset: 0; pointer-events: none; }
+    .placement-handle { position: absolute; display: flex; align-items: flex-start; justify-content: center; border: 1px dashed rgba(255,255,255,.82); border-radius: 3px; background: rgba(15,35,55,.12); color: #fff; font-size: 9px; line-height: 1.15; text-shadow: 0 1px 2px #000; pointer-events: none; }
+    .arrange { flex: 0 1 232px; max-width: 100%; text-align: left; }
+    .arrange h2 { margin: 0; }
+    .arrange p { line-height: 1.5; }
+    .placement-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+    .placement-actions button { padding: 6px 8px; font-size: .78rem; }
+    .placement-handle { padding: 0; pointer-events: auto; cursor: grab; touch-action: none; }
+    .placement-handle:not(.selected) { background: transparent; border-color: transparent; }
+    .placement-handle:not(.selected):hover { border-color: #9af4ed; background: rgba(16,95,115,.12); }
+    #layout-overlay[hidden] { display: none; }
+    .placement-handle.selected { border: 2px solid #45e2d5; background: rgba(16,95,115,.18); cursor: grab; pointer-events: auto; touch-action: none; }
+    .placement-handle.selected:active { cursor: grabbing; }
+    .placement-handle.selected:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+    .placement-handle.selected.adjusted { border-style: dotted; border-color: #ffcc66; }
+    .placement-handle.selected span { position: absolute; left: 0; bottom: 100%; min-width: max-content; max-width: 120px; padding: 2px 4px; background: rgba(0,0,0,.78); border-radius: 2px; }
     #feedback { min-height: 25px; padding: 6px 0; color: var(--accent); font-size: .88rem; }
     #feedback.error { color: var(--error); }
     .hidden { display: none; }
@@ -84,7 +105,10 @@
   <header>
     <div class="brand"><h1>OpeniPod Theme Studio</h1><span class="muted">Offline editor · rendered by the OpeniPod player</span></div>
     <button id="editor-theme" type="button" aria-label="Dark editor appearance" aria-pressed="false">Dark mode</button>
-    <button id="reset">Start from default</button>
+    <label class="header-control">Starting preset
+      <select id="preset"><option value="vinyl">Built-in Vinyl</option><option value="cassette">Built-in Cassette</option><option value="custom" disabled>Imported theme</option></select>
+    </label>
+    <button id="reset">Load preset</button>
     <button id="import">Import JSON</button>
     <button class="primary" id="download">Download theme JSON</button>
     <input id="file" type="file" accept=".json,application/json" class="hidden" aria-label="Import a theme JSON file">
@@ -93,11 +117,11 @@
     <div class="options">
       <section><h2>Theme</h2><div id="identity" class="fields"></div></section>
       <section><h2>Colors</h2><div id="colors" class="fields"></div></section>
-      <section><h2>Typography and layout</h2><div id="layout" class="fields"></div></section>
+      <section><h2>Typography and layout</h2><p class="muted tiny">The player may expand small text areas or shrink artwork and gaps to fit content on shorter phone screens. Imported version 1 values stay unchanged when you load and export a theme.</p><div id="layout" class="fields"></div></section>
       <section><h2>Now Playing: artwork</h2><div id="artwork" class="fields"></div></section>
       <section><h2>Now Playing: visibility and motion</h2><div id="features" class="fields"></div></section>
-      <section><h2>Vinyl colors</h2><p class="muted">Leave the palette empty to use a fixed color. With a palette, each track receives a stable color.</p><div id="vinyl" class="fields"></div><div id="palette"></div><button id="add-color">Add palette color</button></section>
-      <section><h2>Now Playing: block order</h2><p class="muted">Move each block up or down. Artwork, track details, progress, playback controls and status can be repositioned.</p><div id="order"></div></section>
+      <section><h2>Vinyl colors</h2><p class="muted">These settings apply when Artwork style is Vinyl. Leave the palette empty to use a fixed color; a palette assigns a stable color to each track.</p><div id="vinyl" class="fields"></div><div id="palette"></div><button id="add-color">Add palette color</button></section>
+      <section><h2>Now Playing: block order</h2><p class="muted">Move artwork, track details, progress and playback controls up or down. The version 1 status and seek order entries stay in imported and exported files but do not have separate rows in the player.</p><div id="order"></div></section>
     </div>
     <div class="preview-area"><section>
       <h2>Live preview</h2>
@@ -110,7 +134,29 @@
       <div id="feedback" role="status" aria-live="polite">Loading default theme...</div>
       <div class="screens">
         <figure><img id="tracks-img" class="screen" width="240" height="480" alt="Tracks screen preview"><figcaption>Tracks</figcaption></figure>
-        <figure><img id="playing-img" class="screen" width="240" height="480" alt="Now Playing screen preview"><figcaption>Now Playing</figcaption></figure>
+        <figure><div id="playing-frame" class="preview-frame">
+          <img id="playing-img" class="screen" width="240" height="480" alt="Now Playing screen preview">
+          <div id="layout-overlay" aria-label="Draggable Now Playing elements"></div>
+        </div><figcaption>Now Playing</figcaption></figure>
+      <aside class="arrange">
+        <h2>Arrange controls</h2>
+        <p class="muted">Drag any element in Now Playing, or choose it below. Use arrow keys for fine adjustments. Hold Shift to move by 10 px.</p>
+        <div class="fields">
+          <label class="field wide">Element
+            <select id="position-element">
+              <option value="artwork">Artwork</option><option value="title">Title</option><option value="artist">Artist</option>
+              <option value="options">Track options</option><option value="progress">Progress bar</option>
+              <option value="previous">Previous</option><option value="play_pause" selected>Play / pause</option><option value="next">Next</option>
+              <option value="repeat">Repeat</option><option value="shuffle">Shuffle</option><option value="back">Back</option>
+            </select>
+          </label>
+          <label class="field">X position <input id="position-x" type="number" min="0" step="1" inputmode="numeric"></label>
+          <label class="field">Y position <input id="position-y" type="number" min="0" step="1" inputmode="numeric"></label>
+        </div>
+        <div class="placement-actions"><button id="reset-position">Reset element</button> <button id="reset-all" disabled>Reset all positions</button></div>
+        <label class="field toggle"><input type="checkbox" id="show-guides" checked>Show editing guides</label>
+        <p id="position-feedback" class="muted tiny" role="status" aria-live="polite">Custom positions use theme format version 2 and require an updated player. Reset the last custom position to return to version 1.</p>
+      </aside>
       </div>
       <p class="muted tiny">Preview uses the actual player renderer with sample tracks, without the system Phosh panel. The editor appearance switch does not change the exported player theme.</p>
     </section></div>
@@ -120,9 +166,13 @@
   let theme = null;
   let previewTimer = null;
   let positionMs = 45000;
-  const pending = { tracks: null, playing: null };
+  const pending = { tracks: false, playing: false };
+  const queued = { tracks: null, playing: null };
   const version = { tracks: 0, playing: 0 };
   const imageURL = { tracks: null, playing: null };
+  let currentLayout = [];
+  let layoutDirty = true;
+  let dragging = null;
   const el = (id) => document.getElementById(id);
   const appearanceKey = 'openipod-editor-appearance';
   function setAppearance(mode) {
@@ -166,10 +216,10 @@
       {path:'now_playing.artwork',label:'Artwork style',type:'select',choices:['cover','vinyl','cassette','none']},
       {path:'now_playing.artwork_align',label:'Artwork alignment',type:'select',choices:['left','center','right']},
       {path:'now_playing.artwork_size',label:'Artwork size',min:36,max:208},
-      {path:'now_playing.metadata_height',label:'Track details height',min:32,max:44},
-      {path:'now_playing.transport_height',label:'Playback buttons height',min:26,max:40},
+      {path:'now_playing.metadata_height',label:'Track details height',min:32,max:44,help:'The player uses at least 40 px; imported values stay unchanged.'},
+      {path:'now_playing.transport_height',label:'Playback buttons height',min:26,max:40,help:'Values 26–28 use the same minimum; the player may shrink controls on a short screen.'},
       {path:'now_playing.progress_height',label:'Progress bar height',min:6,max:14},
-      {path:'now_playing.block_gap',label:'Gap between blocks',min:0,max:6},
+      {path:'now_playing.block_gap',label:'Gap between blocks',min:0,max:6,help:'The player uses at least a 2 px gap; imported values stay unchanged.'},
     ],
     features: [
       {path:'now_playing.show_artist',label:'Show artist',type:'checkbox'},
@@ -205,8 +255,15 @@
         value = Number(value);
       }
       setPath(def.path, value);
+      if (def.path === 'now_playing.artwork') updateArtworkControls();
     });
     label.append(control);
+    if (def.help) {
+      const help = document.createElement('span');
+      help.className = 'field-help';
+      help.textContent = def.help;
+      label.append(help);
+    }
     return label;
   }
   function buildPalette() {
@@ -240,7 +297,7 @@
     container.replaceChildren();
     // Keep the legacy seek field in imported/exported v1 files, but don't
     // show it as an editable block: the progress bar is now the seek control.
-    const visibleOrder = theme.now_playing.order.filter(name => name !== 'seek');
+    const visibleOrder = theme.now_playing.order.filter(name => !['seek', 'status'].includes(name));
     visibleOrder.forEach((name, index) => {
       const row = document.createElement('div'); row.className = 'order-row';
       const caption = document.createElement('span'); caption.textContent = labels(name);
@@ -263,12 +320,206 @@
       container.append(row);
     });
   }
+  function updateArtworkControls() {
+    const isVinyl = theme.now_playing.artwork === 'vinyl';
+    for (const control of el('vinyl').querySelectorAll('input, button')) control.disabled = !isVinyl;
+    for (const control of el('palette').querySelectorAll('input, button')) control.disabled = !isVinyl;
+    el('add-color').disabled = !isVinyl || theme.now_playing.vinyl_palette.length >= 15;
+    const needle = document.querySelector('[data-path="now_playing.show_needle"]');
+    needle.disabled = !isVinyl;
+  }
   function buildFields() {
     for (const [section, definitions] of Object.entries(fields)) {
       el(section).replaceChildren(...definitions.map(makeField));
     }
-    buildPalette(); buildOrder();
+    buildPalette(); buildOrder(); updateArtworkControls();
   }
+  const placementLabels = {
+    artwork:'Artwork', title:'Title', artist:'Artist', options:'Track options',
+    progress:'Progress bar', previous:'Previous', play_pause:'Play / pause',
+    next:'Next', repeat:'Repeat', shuffle:'Shuffle', back:'Back',
+  };
+  function selectedPlacement() {
+    return currentLayout.find(item => item.id === el('position-element').value);
+  }
+  function setPlacementFeedback(message) {
+    el('position-feedback').textContent = message;
+  }
+  function layoutCoordinates(item) {
+    return {
+      left: `${item.x / 240 * 100}%`, top: `${item.y / Number(el('height').value) * 100}%`,
+      width: `${item.width / 240 * 100}%`, height: `${item.height / Number(el('height').value) * 100}%`,
+    };
+  }
+  function updatePlacementNode(item) {
+    const node = el('layout-overlay').querySelector(`[data-id="${item.id}"]`);
+    if (!node) return;
+    const rect = layoutCoordinates(item);
+    Object.assign(node.style, rect);
+    node.classList.toggle('adjusted', Boolean(item.adjusted));
+  }
+  function updatePlacementControls() {
+    const selector = el('position-element');
+    const available = new Set(currentLayout.map(item => item.id));
+    for (const option of selector.options) option.disabled = !available.has(option.value);
+    if (!available.has(selector.value)) {
+      const first = [...selector.options].find(option => !option.disabled);
+      if (first) selector.value = first.value;
+    }
+    el('reset-all').disabled = !(theme.now_playing.positions || []).length;
+    const item = selectedPlacement();
+    const x = el('position-x'), y = el('position-y');
+    const active = Boolean(item);
+    x.disabled = y.disabled = !active;
+    el('reset-position').disabled = !active ||
+      !(theme.now_playing.positions || []).some(position => position.id === item.id);
+    if (!active) {
+      setPlacementFeedback('This element is not visible with the current artwork and visibility settings.');
+      return;
+    }
+    x.max = String(Math.max(0, 240-item.width));
+    y.max = String(Math.max(0, Number(el('height').value)-item.height));
+    x.value = String(item.x); y.value = String(item.y);
+    if (item.adjusted) {
+      setPlacementFeedback('The player moved this element to prevent control overlap. Move it or edit its coordinates to try another position.');
+    } else if (theme.version === 2) {
+      setPlacementFeedback('Saved as a version 2 position. Version 2 themes require an updated player.');
+    } else {
+      setPlacementFeedback('Using the player’s default layout. A custom position upgrades this theme to version 2.');
+    }
+  }
+  function renderLayoutOverlay() {
+    const overlay = el('layout-overlay');
+    const restoreFocus = overlay.contains(document.activeElement);
+    overlay.replaceChildren();
+    updatePlacementControls();
+    el('playing-frame').style.aspectRatio = `240 / ${Number(el('height').value)}`;
+    for (const item of currentLayout) {
+      const selected = item.id === el('position-element').value;
+      const node = document.createElement('button');
+      node.type = 'button';
+      node.className = 'placement-handle' + (selected ? ' selected' : '') + (item.adjusted ? ' adjusted' : '');
+      node.dataset.id = item.id;
+      node.tabIndex = selected ? 0 : -1;
+      node.setAttribute('aria-label', `${placementLabels[item.id] || item.id} position${item.adjusted ? ', adjusted to prevent overlap' : ''}`);
+      node.title = `${placementLabels[item.id] || item.id}${item.adjusted ? ' · adjusted by player to avoid overlap' : ''}`;
+      node.setAttribute('aria-pressed', String(selected));
+      node.style.zIndex = item.id === 'artwork' ? '1' : '2';
+      Object.assign(node.style, layoutCoordinates(item));
+      if (selected) {
+        const caption = document.createElement('span');
+        caption.textContent = placementLabels[item.id] || item.id;
+        node.append(caption);
+      }
+      node.addEventListener('pointerdown', event => {
+        if (dragging || event.button !== 0) return;
+        event.preventDefault();
+        if (!selected) {
+          el('position-element').value = item.id;
+          const previous = overlay.querySelector('.selected');
+          previous?.classList.remove('selected');
+          previous?.setAttribute('aria-pressed', 'false');
+          previous?.querySelector('span')?.remove();
+          node.classList.add('selected');
+          node.setAttribute('aria-pressed', 'true');
+          const caption = document.createElement('span');
+          caption.textContent = placementLabels[item.id] || item.id;
+          node.append(caption);
+          updatePlacementControls();
+        }
+        node.focus({preventScroll:true});
+        node.setPointerCapture(event.pointerId);
+        const frame = el('playing-frame').getBoundingClientRect();
+        dragging = {
+          id: item.id, pointerId: event.pointerId,
+          startX: event.clientX, startY: event.clientY,
+          x: item.x, y: item.y, frameWidth: frame.width, frameHeight: frame.height,
+          moved: false,
+        };
+      });
+      node.addEventListener('pointermove', event => {
+        if (!dragging || dragging.pointerId !== event.pointerId) return;
+        const dx = Math.round((event.clientX-dragging.startX) * 240 / dragging.frameWidth);
+        const dy = Math.round((event.clientY-dragging.startY) * Number(el('height').value) / dragging.frameHeight);
+        if (!dragging.moved && !dx && !dy) return;
+        dragging.moved = true;
+        applyPlacement(dragging.id, dragging.x+dx, dragging.y+dy, false);
+        if (!pending.playing) renderScreen('playing', JSON.stringify(theme));
+      });
+      const finishDrag = event => {
+        if (!dragging || dragging.pointerId !== event.pointerId) return;
+        const moved = dragging.moved;
+        dragging = null;
+        if (moved || layoutDirty) schedulePreview();
+        renderLayoutOverlay(); updatePlacementControls();
+      };
+      node.addEventListener('pointerup', finishDrag);
+      node.addEventListener('pointercancel', finishDrag);
+      node.addEventListener('lostpointercapture', finishDrag);
+      node.addEventListener('keydown', event => {
+        const steps = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+        const delta = steps[event.key];
+        if (!selected || !delta) return;
+        event.preventDefault();
+        const item = selectedPlacement();
+        if (!item) return;
+        const step = event.shiftKey ? 10 : 1;
+        applyPlacement(item.id, item.x+delta[0]*step, item.y+delta[1]*step, true);
+      });
+      overlay.append(node);
+    }
+    if (restoreFocus) overlay.querySelector('.selected')?.focus({preventScroll:true});
+  }
+  function applyPlacement(id, x, y, schedule) {
+    const item = currentLayout.find(value => value.id === id);
+    if (!item) return;
+    x = Math.max(0, Math.min(240-item.width, Math.round(x)));
+    y = Math.max(0, Math.min(Number(el('height').value)-item.height, Math.round(y)));
+    item.x = x; item.y = y; item.adjusted = false;
+    const positions = (theme.now_playing.positions || []).filter(position => position.id !== id);
+    const xTravel = Math.max(0, 240-item.width), yTravel = Math.max(0, Number(el('height').value)-item.height);
+    positions.push({
+      id,
+      x: xTravel ? Math.round(x*10000/xTravel) : 0,
+      y: yTravel ? Math.round(y*10000/yTravel) : 0,
+    });
+    theme.version = 2;
+    theme.now_playing.positions = positions;
+    updatePlacementNode(item); updatePlacementControls();
+    if (schedule) schedulePreview();
+  }
+  el('position-element').addEventListener('change', () => {
+    renderLayoutOverlay();
+    el('layout-overlay').querySelector('.selected')?.focus({preventScroll:true});
+  });
+  for (const axis of ['x','y']) {
+    el(`position-${axis}`).addEventListener('input', event => {
+      if (event.target.value === '') return;
+      const value = Number(event.target.value);
+      if (!Number.isFinite(value)) return;
+      const item = selectedPlacement();
+      if (!item) return;
+      applyPlacement(item.id, axis === 'x' ? value : item.x,
+        axis === 'y' ? value : item.y, true);
+    });
+  }
+  el('reset-position').addEventListener('click', () => {
+    const id = el('position-element').value;
+    theme.now_playing.positions = (theme.now_playing.positions || []).filter(position => position.id !== id);
+    if (theme.now_playing.positions.length === 0) {
+      theme.version = 1;
+      delete theme.now_playing.positions;
+    }
+    schedulePreview();
+  });
+  el('reset-all').addEventListener('click', () => {
+    theme.version = 1;
+    delete theme.now_playing.positions;
+    schedulePreview();
+  });
+  el('show-guides').addEventListener('change', () => {
+    el('layout-overlay').hidden = !el('show-guides').checked;
+  });
   function previewQuery(screen) {
     const params = new URLSearchParams({
       screen,
@@ -279,41 +530,63 @@
     });
     return `/preview?${params}`;
   }
-  async function renderScreen(screen, snapshot, animated = false) {
-    if (animated && pending[screen]) return;
-    const sequence = ++version[screen];
-    if (pending[screen]) pending[screen].abort();
-    const controller = new AbortController();
-    pending[screen] = controller;
-    try {
-      const result = await fetch(previewQuery(screen), {
-        method:'POST', headers:{'Content-Type':'application/json'}, body:snapshot, signal:controller.signal,
-      });
-      if (!result.ok) throw new Error(await result.text());
-      const blob = await result.blob();
-      if (sequence !== version[screen]) return;
-      const url = URL.createObjectURL(blob);
-      const img = el(screen === 'tracks' ? 'tracks-img' : 'playing-img');
-      const old = imageURL[screen]; imageURL[screen] = url;
-      img.src = url;
-      img.height = Number(el('height').value);
-      if (old) URL.revokeObjectURL(old);
-      showFeedback('Preview is up to date.');
-    } catch (error) {
-      if (error.name !== 'AbortError' && sequence === version[screen]) {
-        showFeedback(error.message.trim(), true);
+  function renderScreen(screen, snapshot) {
+    const includeLayout = screen === 'playing' && layoutDirty;
+    queued[screen] = {
+      sequence: ++version[screen], snapshot, query: previewQuery(screen),
+      includeLayout: includeLayout || Boolean(queued[screen]?.includeLayout),
+    };
+    if (!pending[screen]) void flushPreview(screen);
+  }
+  async function flushPreview(screen) {
+    if (pending[screen]) return;
+    pending[screen] = true;
+    while (queued[screen]) {
+      const request = queued[screen];
+      queued[screen] = null;
+      try {
+        const previewRequest = fetch(request.query, {
+          method:'POST', headers:{'Content-Type':'application/json'}, body:request.snapshot,
+        });
+        const layoutRequest = request.includeLayout
+          ? fetch(request.query.replace('/preview?', '/layout?'), {
+              method:'POST', headers:{'Content-Type':'application/json'}, body:request.snapshot,
+            })
+          : null;
+        const [result, layoutResult] = await Promise.all([previewRequest, layoutRequest]);
+        if (!result.ok) throw new Error(await result.text());
+        if (layoutResult && !layoutResult.ok) throw new Error(await layoutResult.text());
+        const blob = await result.blob();
+        const placements = layoutResult ? await layoutResult.json() : null;
+        if (request.sequence !== version[screen]) continue;
+        const url = URL.createObjectURL(blob);
+        const img = el(screen === 'tracks' ? 'tracks-img' : 'playing-img');
+        const old = imageURL[screen]; imageURL[screen] = url;
+        img.src = url;
+        img.height = Number(el('height').value);
+        if (old) URL.revokeObjectURL(old);
+        if (placements && !dragging) {
+          currentLayout = placements;
+          layoutDirty = false;
+          renderLayoutOverlay();
+        }
+        showFeedback('Preview is up to date.');
+      } catch (error) {
+        if (request.sequence === version[screen]) showFeedback(error.message.trim(), true);
       }
-    } finally {
-      if (pending[screen] === controller) pending[screen] = null;
     }
+    pending[screen] = false;
+    if (queued[screen]) void flushPreview(screen);
   }
   function drawAll() {
     if (!theme) return;
+    layoutDirty = true;
     const snapshot = JSON.stringify(theme);
     void renderScreen('tracks', snapshot);
     void renderScreen('playing', snapshot);
   }
   function schedulePreview() {
+    layoutDirty = true;
     clearTimeout(previewTimer);
     previewTimer = setTimeout(drawAll, 140);
   }
@@ -324,13 +597,20 @@
     if (!result.ok) throw new Error((await result.text()).trim());
     return result.json();
   }
+  el('preset').addEventListener('change', () => {
+    el('reset').disabled = el('preset').value === 'custom';
+  });
   el('reset').addEventListener('click', async () => {
+    const preset = el('preset').value;
+    if (preset === 'custom') return;
+    el('reset').disabled = true; el('preset').disabled = true;
     try {
-      const result = await fetch('/default');
-      if (!result.ok) throw new Error('Could not load default theme');
+      const result = await fetch(preset === 'cassette' ? '/cassette' : '/default');
+      if (!result.ok) throw new Error('Could not load the selected preset');
       theme = await result.json();
       buildFields(); schedulePreview();
     } catch (error) { showFeedback(error.message, true); }
+    finally { el('preset').disabled = false; el('reset').disabled = el('preset').value === 'custom'; }
   });
   el('import').addEventListener('click', () => el('file').click());
   el('file').addEventListener('change', async (event) => {
@@ -344,6 +624,8 @@
       });
       if (!result.ok) throw new Error((await result.text()).trim());
       theme = await result.json();
+      el('preset').value = 'custom';
+      el('reset').disabled = true;
       buildFields(); schedulePreview();
     } catch (error) { showFeedback(`Import failed: ${error.message}`, true); }
     event.target.value = '';
@@ -387,14 +669,15 @@
     positionMs = Number(event.target.value) * 1000;
     updateTime(); schedulePreview();
   });
-  // When animated vinyl is enabled, position advances at 4 Hz in the same
-  // renderer used by the app. Skip a frame when an earlier PNG is pending.
+  // When animated artwork is enabled, position advances at 4 Hz in the
+  // same stateful renderer used by the player. Requests stay serialized and
+  // coalesce to the latest state so slow frames cannot build a backlog.
   setInterval(() => {
-    if (!theme || !['vinyl', 'cassette'].includes(theme.now_playing.artwork) || !theme.now_playing.animate ||
+    if (dragging || !theme || !['vinyl', 'cassette'].includes(theme.now_playing.artwork) || !theme.now_playing.animate ||
         el('status').value !== 'playing') return;
     positionMs = (positionMs + 250) % (180001);
     updateTime();
-    if (!pending.playing) void renderScreen('playing', JSON.stringify(theme), true);
+    renderScreen('playing', JSON.stringify(theme));
   }, 250);
   el('reset').click();
   </script>
