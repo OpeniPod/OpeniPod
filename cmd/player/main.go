@@ -143,7 +143,7 @@ func runApplication(ctx context.Context, opts options, audio app.Player, input a
 			if err := os.MkdirAll(opts.themesDir, 0700); err != nil {
 				return nil, err
 			}
-			return theme.LoadDirectory(opts.themesDir)
+			return theme.LoadPlayerThemes(opts.themesDir)
 		}))
 	}
 	if os.Getenv("OPENIPOD_SYSTEM_CONTROLS") == "1" {

@@ -65,11 +65,12 @@ future standard-library versions.
 
 ## Settings and controls
 
-Settings keeps the existing Update Library and Equalizer items, followed by
-Volume, Repeat and Shuffle. Keyboard movement plus Enter and on-screen row
-activation use the same reducer. Enter increases Volume by 10 percentage
-points; the existing global minus/plus controls still allow both directions.
-Repeat cycles Off → All → One → Off; Shuffle toggles Off/On.
+Now Playing exposes Repeat and Shuffle as touch buttons. Repeat cycles
+Off → All → One → Off; Shuffle toggles Off/On without interrupting playback.
+Their press events are interpreted against the current App state; taps from
+a previous screen are ignored after navigation. Settings retains Update
+Library, Equalizer, Volume and Themes. Enter increases Volume by 10 percentage
+points; the Volume row's minus/plus controls allow both directions.
 
 `SettingsState` adds `repeat` (`all`/`one`) and `shuffle` (boolean). Off values
 are zero values and omitted from saved JSON, keeping old files compatible.

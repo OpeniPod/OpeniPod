@@ -61,9 +61,9 @@ func TestWaylandKeyEventFromGDKUsesUnicodeText(t *testing.T) {
 	if event.Code != key.CodeUnknown || event.Rune != 'я' {
 		t.Fatalf("Wayland key event = %#v, want unknown code with Cyrillic Rune", event)
 	}
-	got, ok := textKeyEvent(event)
-	if !ok || got != (app.TextEntered{Text: "я"}) {
-		t.Fatalf("translated event = (%#v, %t), want Cyrillic text", got, ok)
+	window, _ := newTestWindow(t)
+	if got := window.keyAction(event); got != (app.TextEntered{Text: "я"}) {
+		t.Fatalf("translated event = %#v, want Cyrillic text", got)
 	}
 }
 
@@ -72,8 +72,9 @@ func TestWaylandKeyEventFromGDKLeavesInvalidUnicodeRuneEmpty(t *testing.T) {
 	if event.Rune != 0 || event.Code != key.CodeDeleteBackspace {
 		t.Fatalf("Wayland backspace event = %#v, want backspace code without Rune", event)
 	}
-	if got, ok := textKeyEvent(event); !ok || got != (app.SearchBackspace{}) {
-		t.Fatalf("translated event = (%#v, %t), want SearchBackspace", got, ok)
+	window, _ := newTestWindow(t)
+	if got := window.keyAction(event); got != (app.SearchBackspace{}) {
+		t.Fatalf("translated event = %#v, want SearchBackspace", got)
 	}
 }
 

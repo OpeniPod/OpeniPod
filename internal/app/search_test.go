@@ -109,8 +109,18 @@ func TestSearchResultActivationUsesTrackIDAndFullLibrary(t *testing.T) {
 		t.Fatal("stale result click selected a different track")
 	}
 	state, commands = Reduce(state, ItemActivated{Screen: ScreenSearch, Index: 0, TrackID: "wanted"})
-	if len(commands) != 1 || state.Player.Track.ID != "wanted" || state.Navigation.TrackIndex != 1 || !reflect.DeepEqual(state.Library.Tracks, tracks) {
+	if len(commands) != 1 || state.Player.Track.ID != "wanted" || state.Navigation.TrackIndex != 1 ||
+		state.Screen != ScreenNowPlaying || state.nowPlayingReturn != ScreenSearch ||
+		!reflect.DeepEqual(state.Library.Tracks, tracks) {
 		t.Fatalf("result activation=%+v %#v", state, commands)
+	}
+	state, _ = Reduce(state, BackPressed{})
+	if state.Screen != ScreenSearch {
+		t.Fatalf("Back from result playback returned to %v, want Search", state.Screen)
+	}
+	state, _ = Reduce(state, BackPressed{})
+	if state.Screen != ScreenTracks {
+		t.Fatalf("Back from Search returned to %v, want Tracks", state.Screen)
 	}
 	state, _ = Reduce(state, PlaybackStarted{Track: tracks[1]})
 	state, commands = Reduce(state, NextPressed{})

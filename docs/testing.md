@@ -21,10 +21,11 @@ OPENIPOD_SEARCH_PREVIEW_DIR=/tmp/openipod-search-previews \
 
 For human acceptance, open Tracks → Search, find a Latin and a Cyrillic track
 by title, artist, and album, and try a query with words from different fields.
-Repeat with physical input and the EN/RU touch keyboard, including digits,
-Space, Del, Clear, Done, and Back. Select a match and verify Next/Previous still
-follow the full library and that playback continues while searching. Check
-an empty library, no matches, and a long query. Restarting must clear the query.
+Repeat with physical input and the EN/RU/123 touch keyboards, including digits,
+punctuation, Space, Del, Clear, Done, and Back. Select a match and verify
+Next/Previous still follow the full library and playback continues while
+searching. Check an empty library, no matches, and a long query. Restarting must
+clear the query.
 Phone touch delivery and native keyboard layouts require checks in the target
 graphical session; CI tests replace only the native window/device boundaries.
 

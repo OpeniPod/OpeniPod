@@ -19,11 +19,11 @@ func TestItemActivatedSelectsHomeAndSettingsRows(t *testing.T) {
 	settings, commands := Reduce(AppState{
 		Screen:     ScreenSettings,
 		Navigation: NavigationState{SettingsIndex: 0},
-	}, ItemActivated{Screen: ScreenSettings, Index: 1})
-	if settings.Navigation.SettingsIndex != 1 || settings.Settings.Equalizer != EqualizerBassBoost {
+	}, ItemActivated{Screen: ScreenSettings, Index: SettingsVolume})
+	if settings.Navigation.SettingsIndex != SettingsVolume || settings.Settings.Volume != 10 {
 		t.Fatalf("settings activation state = %+v", settings)
 	}
-	if !reflect.DeepEqual(commands, []command{setEqualizer{EqualizerBassBoost}, saveSettings{}}) {
+	if !reflect.DeepEqual(commands, []command{setVolume{10}, saveSettings{}}) {
 		t.Fatalf("settings activation commands = %#v", commands)
 	}
 }
@@ -73,7 +73,7 @@ func TestKeyboardSelectStillWorksAfterScroll(t *testing.T) {
 	}
 
 	state, commands = Reduce(state, SelectPressed{})
-	if state.Screen != ScreenNowPlaying || len(commands) != 0 {
+	if state.Screen != ScreenFavorites || len(commands) != 0 {
 		t.Fatalf("keyboard select after scroll state = %+v, commands = %#v", state, commands)
 	}
 }

@@ -16,7 +16,7 @@ func searchKeyboardLayout(keyboard app.SearchKeyboard, top int) []searchKeyRegio
 	default:
 		rows = [6]string{"abcdef", "ghijkl", "mnopqr", "stuvwx", "yz", ""}
 	}
-	const keyHeight, keyGap, commandGap, commandHeight = 27, 2, 5, 30
+	const keyHeight, keyGap, commandGap, commandHeight = 24, 1, 5, 25
 	left, width := 0, ScreenWidth
 	keyWidth := width / 6
 	keys := make([]searchKeyRegion, 0, 42)

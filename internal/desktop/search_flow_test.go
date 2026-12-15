@@ -21,8 +21,9 @@ func TestTouchSearchKeyboardFindsAndPlaysCyrillicTrack(t *testing.T) {
 	}
 	fake := player.NewFake()
 	states := make(chan app.AppState, 64)
-	application := app.New(fake, &library.Fake{Tracks: tracks}, storage.NewMemory(50), window, observingWindow{window, states})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	application := app.New(fake, &library.Fake{Tracks: tracks}, storage.NewMemory(50), window,
+		observingWindow{Window: window, states: states, canceled: ctx.Done()})
 	done := make(chan error, 1)
 	go func() { done <- application.Run(ctx) }()
 	finished := false

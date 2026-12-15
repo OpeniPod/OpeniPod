@@ -357,7 +357,7 @@ func TestLibraryRefreshKeepsControlsResponsive(t *testing.T) {
 		if _, err := wait(func(s app.AppState) bool { return s.Player.Status == app.StatusPlaying }); err != nil {
 			return err
 		}
-		if err := send(app.BackPressed{}, app.Scroll{Delta: 2}, app.SelectPressed{}, app.SelectPressed{}); err != nil {
+		if err := send(app.BackPressed{}, app.BackPressed{}, app.Scroll{Delta: 2}, app.SelectPressed{}, app.SelectPressed{}); err != nil {
 			return err
 		}
 		if _, err := wait(func(s app.AppState) bool { return s.Library.Refreshing }); err != nil {

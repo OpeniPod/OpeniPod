@@ -21,13 +21,17 @@ func TestTracksSearchButtonExistsWithAndWithoutTracks(t *testing.T) {
 		{Screen: app.ScreenTracks, Library: app.LibraryState{Tracks: []music.Track{{ID: "one"}}}},
 	} {
 		controls := Controls(state)
+		layout := layoutFor(state)
 		if !hasControlEvent(controls, app.SearchOpened{}) {
 			t.Fatal("Tracks screen has no Search control")
 		}
 		for _, control := range controls {
-			if _, ok := control.Event.(app.SearchOpened); ok && control.Bounds != layoutFor(state).trackSearch {
-				t.Fatalf("Search control bounds = %v, layout = %v", control.Bounds, layoutFor(state).trackSearch)
+			if _, ok := control.Event.(app.SearchOpened); ok && control.Bounds != layout.trackSearch {
+				t.Fatalf("Search control bounds = %v, layout = %v", control.Bounds, layout.trackSearch)
 			}
+		}
+		if layout.back.Overlaps(layout.trackSearch) {
+			t.Fatalf("Tracks Back and Search controls overlap: back=%v search=%v", layout.back, layout.trackSearch)
 		}
 	}
 }
@@ -78,7 +82,7 @@ func TestSearchFieldClearDoneAndKeyboardControls(t *testing.T) {
 	}
 }
 
-func TestSearchRefreshingIndicatorStaysLeftOfBackControl(t *testing.T) {
+func TestSearchRefreshingIndicatorStaysClearOfBackControl(t *testing.T) {
 	display := newTestDisplay(t)
 	state := app.AppState{
 		Screen:  app.ScreenSearch,
@@ -86,9 +90,8 @@ func TestSearchRefreshingIndicatorStaysLeftOfBackControl(t *testing.T) {
 		Library: app.LibraryState{Refreshing: true},
 	}
 	layout := layoutFor(state)
-	const updateX = 91
-	if updateX+measure(display.smallFace, "Updating...") > layout.searchBack.Min.X {
-		t.Fatal("Updating indicator overlaps the header Back control")
+	if layout.searchQuery.Overlaps(layout.back) {
+		t.Fatalf("query field overlaps header Back control: query=%v back=%v", layout.searchQuery, layout.back)
 	}
 	display.Render(state)
 	if !hasControlEvent(Controls(state), app.BackPressed{}) {
@@ -116,7 +119,7 @@ func TestSearchKeyboardKeysFitAndDoNotOverlap(t *testing.T) {
 			}
 			seen := make(map[string]bool)
 			for i, key := range layout.searchKeys {
-				if key.Bounds.Dx() < 28 || key.Bounds.Dy() < 27 {
+				if key.Bounds.Dx() < 28 || key.Bounds.Dy() < 24 {
 					t.Errorf("key %q touch bounds too small: %v", key.Label, key.Bounds)
 				}
 				if measure(display.smallFace, key.Label) > key.Bounds.Dx() {
@@ -262,7 +265,8 @@ func TestSearchPreviews(t *testing.T) {
 		size  image.Point
 	}{
 		{"tracks-search-entry", app.AppState{Screen: app.ScreenTracks, Library: app.LibraryState{Tracks: tracks}}, image.Pt(ScreenWidth, ScreenHeight)},
-		{"search-query-results", app.AppState{Screen: app.ScreenSearch, Search: app.SearchState{Query: "night", Results: tracks}, Library: app.LibraryState{Tracks: tracks}}, image.Pt(ScreenWidth, ScreenHeight)},
+		{"search-query-results", app.AppState{Screen: app.ScreenSearch, Search: app.SearchState{Query: "night", Results: tracks}, Library: app.LibraryState{Tracks: tracks}, Player: app.PlayerState{Track: tracks[0], HasTrack: true, Status: app.StatusPlaying}}, image.Pt(ScreenWidth, ScreenHeight)},
+		{"search-query-results-tall", app.AppState{Screen: app.ScreenSearch, Search: app.SearchState{Query: "night", Results: tracks}, Library: app.LibraryState{Tracks: tracks}, Player: app.PlayerState{Track: tracks[0], HasTrack: true, Status: app.StatusPlaying}}, image.Pt(ScreenWidth, 480)},
 		{"search-keyboard-en", app.AppState{Screen: app.ScreenSearch, Search: app.SearchState{Query: "n", Editing: true, Results: tracks}, Library: app.LibraryState{Tracks: tracks}}, image.Pt(ScreenWidth, ScreenHeight)},
 		{"search-keyboard-refreshing", app.AppState{Screen: app.ScreenSearch, Search: app.SearchState{Query: "n", Editing: true, Results: tracks}, Library: app.LibraryState{Tracks: tracks, Refreshing: true}}, image.Pt(ScreenWidth, ScreenHeight)},
 		{"search-keyboard-ru", app.AppState{Screen: app.ScreenSearch, Search: app.SearchState{Query: "но", Editing: true, Keyboard: app.SearchKeyboardRussian, Results: tracks}, Library: app.LibraryState{Tracks: tracks}}, image.Pt(ScreenWidth, ScreenHeight)},
