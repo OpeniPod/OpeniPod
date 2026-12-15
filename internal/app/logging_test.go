@@ -113,7 +113,7 @@ func TestLibraryRefreshDiagnostics(t *testing.T) {
 			var out bytes.Buffer
 			view := &recordingUI{}
 			application := app.New(player.NewFake(), lib, storage.NewMemory(50),
-				eventInput{events: []app.Event{app.Scroll{Delta: 2}, app.SelectPressed{}, app.SelectPressed{}}},
+				eventInput{events: []app.Event{app.Scroll{Delta: app.HomeSettings}, app.SelectPressed{}, app.SelectPressed{}}},
 				view, app.WithLogger(diagnosticLogger(&out)))
 			if err := application.Run(ctx); err != nil {
 				t.Fatal(err)

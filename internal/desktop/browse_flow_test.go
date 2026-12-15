@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"image"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/storage"
 	"github.com/OpeniPod/OpeniPod/internal/ui"
 	"golang.org/x/mobile/event/lifecycle"
+	"golang.org/x/mobile/event/mouse"
 )
 
 func TestTouchArtistAndAlbumBrowsingPlaysOnlyAlbum(t *testing.T) {
@@ -30,7 +32,7 @@ func TestTouchArtistAndAlbumBrowsingPlaysOnlyAlbum(t *testing.T) {
 			key := app.AlbumKey{Artist: "кино", Title: "ночь"}
 			fake := player.NewFake()
 			states := make(chan app.AppState, 64)
-			application := app.New(fake, &library.Fake{Tracks: tracks}, storage.NewMemory(50), window, observingWindow{window, states})
+			application := app.New(fake, &library.Fake{Tracks: tracks}, storage.NewMemory(50), window, observingWindow{Window: window, states: states})
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			done := make(chan error, 1)
 			go func() { done <- application.Run(ctx) }()
@@ -63,18 +65,24 @@ func TestTouchArtistAndAlbumBrowsingPlaysOnlyAlbum(t *testing.T) {
 				waitFor(func(s app.AppState) bool { return s.Screen == app.ScreenArtists })
 				click(app.BrowseItemActivated{Screen: app.ScreenArtists, Index: 1, ArtistKey: "кино"})
 			} else {
-				var page app.Scroll
+				var rail app.HomeListScrolledTo
+				var bounds image.Rectangle
 				for _, control := range ui.Controls(state) {
-					if scroll, ok := control.Event.(app.Scroll); ok && scroll.Delta > 0 {
-						page = scroll
+					if marker, ok := control.Event.(app.HomeListScrolledTo); ok {
+						rail, bounds = marker, control.Bounds
 						break
 					}
 				}
-				if page.Delta == 0 {
-					t.Fatal("Home has no next page control")
+				if bounds.Empty() {
+					t.Fatal("Home has no scroll thumb")
 				}
-				click(page)
-				waitFor(func(s app.AppState) bool { return s.Navigation.HomeIndex >= app.HomeAlbums })
+				thumb := ui.TrackScrollbarThumb(bounds, rail.Offset, rail.VisibleRows, rail.ItemCount)
+				start := image.Pt(bounds.Min.X+1, thumb.Min.Y+thumb.Dy()/2)
+				end := image.Pt(start.X, bounds.Max.Y-thumb.Dy()/2)
+				native.Send(logicalMouseEvent(start, mouse.DirPress))
+				native.Send(logicalMouseEvent(end, mouse.DirNone))
+				native.Send(logicalMouseEvent(end, mouse.DirRelease))
+				waitFor(func(s app.AppState) bool { return s.Navigation.HomeScrollOffset > 0 })
 				click(app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeAlbums})
 			}
 			waitFor(func(s app.AppState) bool { return s.Screen == app.ScreenAlbums })

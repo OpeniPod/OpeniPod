@@ -24,6 +24,8 @@ func TestKeyEventMapping(t *testing.T) {
 		{name: "escape goes back", code: key.CodeEscape, want: app.BackPressed{}},
 		{name: "P toggles playback", code: key.CodeP, want: app.PlayPausePressed{}},
 		{name: "space toggles playback", code: key.CodeSpacebar, want: app.PlayPausePressed{}},
+		{name: "R cycles repeat", code: key.CodeR, want: app.RepeatPressed{}},
+		{name: "S toggles shuffle", code: key.CodeS, want: app.ShufflePressed{}},
 		{name: "N advances track", code: key.CodeN, want: app.NextPressed{}},
 		{name: "right arrow seeks forward", code: key.CodeRightArrow, want: app.SeekBy{Delta: app.SeekStep}},
 		{name: "shift right arrow advances track", code: key.CodeRightArrow, modifiers: key.ModShift, want: app.NextPressed{}},

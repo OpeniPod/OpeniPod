@@ -12,54 +12,32 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
-func TestHomePagesAllItemsWithoutOverlappingRows(t *testing.T) {
-	base := layoutFor(app.AppState{Screen: app.ScreenHome})
-	if base.homePageRows != 4 || len(base.homeRows) != 4 || base.homeRows[0].Bounds.Min.Y != 39 || base.homeRows[3].Bounds.Max.Y != 190 || base.homePrevious != image.Rect(margin, 194, 82, 219) || base.homeNext != image.Rect(158, 194, contentRight, 219) {
-		t.Fatalf("240x320 Home paging geometry = %+v", base)
+func TestHomeSectionsScrollWithoutOverlappingRows(t *testing.T) {
+	state := app.AppState{Screen: app.ScreenHome}
+	base := layoutFor(state)
+	if len(base.homeRows) >= app.HomeSectionCount || len(base.homeRows) < 1 {
+		t.Fatalf("reference Home visible rows = %d, want a scrollable subset", len(base.homeRows))
 	}
-	for _, wantCount := range []int{app.HomeContinueListening, app.HomeContinueListening + 1} {
-		state := app.AppState{Screen: app.ScreenHome}
-		if wantCount > app.HomeContinueListening {
-			track := music.Track{ID: "paused", Title: "Paused"}
-			state.Library.Tracks = []music.Track{track}
-			state.Player.HasTrack = true
-			state.Player.Status = app.StatusPaused
-			state.Settings.LastTrackID = "paused"
-			state.Player.Track = track
+	for i, row := range base.homeRows {
+		if row.Index != app.HomeLibrary+i || (i > 0 && !base.homeRows[i-1].Bounds.Intersect(row.Bounds).Empty()) {
+			t.Fatalf("Home rows are out of order or overlap: %+v", base.homeRows)
 		}
-		for _, selection := range []int{0, 3, 4, 5} {
-			state.Navigation.HomeIndex = selection
-			layout := layoutFor(state)
-			for i, row := range layout.homeRows {
-				if i > 0 && row.Bounds.Min.Y < layout.homeRows[i-1].Bounds.Max.Y {
-					t.Fatalf("home rows overlap: %v and %v", row.Bounds, layout.homeRows[i-1].Bounds)
-				}
-				if row.Bounds.Max.Y > layout.homePrevious.Min.Y {
-					t.Fatalf("home row %v overlaps pager %v", row.Bounds, layout.homePrevious)
-				}
-			}
-			controls := Controls(state)
-			var visible []int
-			for _, control := range controls {
-				if event, ok := control.Event.(app.ItemActivated); ok && event.Screen == app.ScreenHome {
-					visible = append(visible, event.Index)
-				}
-			}
-			start := selection / layout.homePageRows * layout.homePageRows
-			end := min(start+layout.homePageRows, wantCount)
-			wantVisible := make([]int, end-start)
-			for i := range wantVisible {
-				wantVisible[i] = start + i
-			}
-			if !reflect.DeepEqual(visible, wantVisible) {
-				t.Fatalf("visible Home indexes at selection %d = %v, want %v", selection, visible, wantVisible)
-			}
-			if start == 0 && end < wantCount && !hasControlEvent(controls, app.Scroll{Delta: layout.homePageRows}) {
-				t.Fatal("home list is missing its next-page control")
-			}
-			if start > 0 && !hasControlEvent(controls, app.Scroll{Delta: -layout.homePageRows}) {
-				t.Fatal("home list is missing its previous-page control")
-			}
+	}
+	controls := Controls(state)
+	if !hasControlEvent(controls, app.HomeListScrolledTo{Offset: 0, VisibleRows: len(base.homeRows), ItemCount: app.HomeSectionCount}) {
+		t.Fatal("scrollable Home is missing its scrollbar control")
+	}
+	for range app.HomeSectionCount {
+		state, _ = app.Reduce(state, app.Scroll{Delta: 1, VisibleRows: len(base.homeRows)})
+	}
+	last := layoutFor(state)
+	if state.Navigation.HomeIndex != app.HomeSettings || last.homeRows[len(last.homeRows)-1].Index != app.HomeSettings {
+		t.Fatalf("keyboard scrolling did not reach Settings: state=%+v rows=%+v", state.Navigation, last.homeRows)
+	}
+	for _, screen := range []image.Point{image.Pt(ScreenWidth, 480), image.Pt(569, 480)} {
+		tall := layoutForSize(app.AppState{Screen: app.ScreenHome}, screen.Y)
+		if len(tall.homeRows) != app.HomeSectionCount {
+			t.Fatalf("tall Home at %v shows %d rows, want %d", screen, len(tall.homeRows), app.HomeSectionCount)
 		}
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +15,7 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
-func TestSleepTimerSettingsRowsPageWithUsableTargets(t *testing.T) {
+func TestAllSettingsRowsFitWithUsableTargets(t *testing.T) {
 	display := newTestDisplay(t)
 	for _, size := range []image.Point{image.Pt(240, 320), image.Pt(240, 480), image.Pt(480, 640)} {
 		state := app.AppState{
@@ -26,61 +25,38 @@ func TestSleepTimerSettingsRowsPageWithUsableTargets(t *testing.T) {
 			Settings:      app.SettingsState{ThemeID: "demo", Volume: 50},
 		}
 		count := state.SettingsItemCount()
-		seen := make(map[int]bool, count)
-		for selected := 0; selected < count; selected += layoutForSize(state, size.Y).settingsPageRows {
+		for selected := 0; selected < count; selected++ {
 			state.Navigation.SettingsIndex = selected
 			layout := layoutForSize(state, size.Y)
 			controls := display.ControlsForSize(state, size)
+			if len(layout.settingsRows) != count {
+				t.Fatalf("size %v shows %d of %d Settings rows", size, len(layout.settingsRows), count)
+			}
 			for _, row := range layout.settingsRows {
 				if row.Bounds.Dy() < 29 {
 					t.Errorf("size %v row %d height=%d, want at least 29", size, row.Index, row.Bounds.Dy())
 				}
-				seen[row.Index] = true
-				if !hasControlAt(controls, app.ItemActivated{Screen: app.ScreenSettings, Index: row.Index}, row.Bounds.Add(image.Pt((size.X-ScreenWidth)/2, 0))) {
+				expectedBounds := row.Bounds
+				if row.Index == app.SettingsVolume {
+					expectedBounds.Max.X = layout.settingsVolumeDown.Min.X - 3
+				}
+				expectedBounds = expectedBounds.Add(image.Pt((size.X-ScreenWidth)/2, 0))
+				if !hasControlAt(controls, app.ItemActivated{Screen: app.ScreenSettings, Index: row.Index}, expectedBounds) {
 					t.Errorf("size %v settings row %d has no matching activation control", size, row.Index)
 				}
 			}
-			if layout.settingsCanPageUp && !hasControlEvent(controls, app.Scroll{Delta: -layout.settingsPageRows}) {
-				t.Errorf("size %v page %d has no previous control", size, selected)
+			for _, control := range controls {
+				switch control.Event.(type) {
+				case app.Scroll, app.TrackListScrolledTo:
+					t.Errorf("size %v Settings has a scroll control: %v", size, control)
+				}
 			}
-			if layout.settingsCanPageDown && !hasControlEvent(controls, app.Scroll{Delta: layout.settingsPageRows}) {
-				t.Errorf("size %v page %d has no next control", size, selected)
-			}
-		}
-		if len(seen) != count || !seen[count-1] {
-			t.Errorf("size %v exposed settings rows %v, want all %d including Themes", size, seen, count)
 		}
 	}
 }
 
 func TestSleepTimerDisplayChangesOnlyRelevantRegions(t *testing.T) {
 	display := newTestDisplay(t)
-	off := app.AppState{Screen: app.ScreenSettings}
-	active := off
-	active.SleepTimer = app.SleepTimerState{Duration: 15 * time.Minute, Remaining: 14*time.Minute + 59*time.Second}
-	off.Navigation.SettingsIndex = app.SettingsSleepTimer
-	active.Navigation.SettingsIndex = app.SettingsSleepTimer
-	var row image.Rectangle
-	for _, candidate := range layoutFor(off).settingsRows {
-		if candidate.Index == app.SettingsSleepTimer {
-			row = candidate.Bounds
-		}
-	}
-	if row.Empty() {
-		t.Fatal("selected sleep timer row is not visible")
-	}
-	offImage, activeImage := display.Render(off), display.Render(active)
-	if imagesEqualInRect(offImage, activeImage, row) {
-		t.Fatal("sleep timer settings row did not show the active countdown")
-	}
-	if got := activeImage.RGBAAt(row.Min.X+1, row.Min.Y+5); got != parseThemeColor(theme.Default().Colors.Accent) {
-		t.Fatalf("sleep timer row is not selected: got %v", got)
-	}
-	update := off
-	update.Navigation.SettingsIndex = app.SettingsUpdateLibrary
-	if imagesEqualInRect(activeImage, display.Render(update), image.Rect(margin, contentBottom-14, contentRight, contentBottom)) {
-		t.Fatal("sleep timer selection retained the Update Library hint")
-	}
 
 	track := music.Track{ID: "demo", Title: "Afterglow", Artist: "OpeniPod", Duration: 3 * time.Minute}
 	for _, customTheme := range []bool{false, true} {
@@ -91,32 +67,24 @@ func TestSleepTimerDisplayChangesOnlyRelevantRegions(t *testing.T) {
 			themeState.Themes = []theme.Entry{{ID: "demo", Theme: custom}}
 			themeState.Settings.ThemeID = "demo"
 		}
+		themeState.TrackOptions = app.TrackOptionsMenu
 		activeState := themeState
-		activeState.SleepTimer = active.SleepTimer
-		if imagesEqualInRect(display.Render(themeState), display.Render(activeState), image.Rect(0, 0, ScreenWidth, headerRuleY)) {
-			t.Errorf("customTheme=%t Now Playing header did not show the active countdown", customTheme)
+		activeState.SleepTimer = app.SleepTimerState{Duration: 15 * time.Minute, Remaining: 14*time.Minute + 59*time.Second}
+		footer := trackPopupBounds(activeState, layoutFor(activeState).trackOptions, ScreenHeight)
+		if footer.Empty() || imagesEqualInRect(display.Render(themeState), display.Render(activeState), footer) {
+			t.Errorf("customTheme=%t track popup did not show the active countdown", customTheme)
 		}
-	}
-
-	custom := theme.Default()
-	custom.SmallSize = 11
-	custom.Margin = 24
-	state := app.AppState{
-		Screen:        app.ScreenNowPlaying,
-		ThemesEnabled: true,
-		Themes:        []theme.Entry{{ID: "large-label", Theme: custom}},
-		Settings:      app.SettingsState{ThemeID: "large-label"},
-		Library:       app.LibraryState{Refreshing: true},
-		SleepTimer:    active.SleepTimer,
-	}
-	display.Render(state) // Populate the selected theme font face.
-	layout := layoutFor(state)
-	label, _ := nowPlayingHeaderLabel(state, display.themeFonts.small, contentRight-layout.back.Max.X-8)
-	if got, want := measure(display.themeFonts.small, label), contentRight-layout.back.Max.X-8; got > want {
-		t.Fatalf("header label width=%d, available=%d: %q", got, want, label)
-	}
-	if label != "Sleep 14:59" && !strings.HasPrefix(label, "UPDATING...") {
-		t.Fatalf("active refresh header lost its status or timer: %q", label)
+		activeState.TrackOptions = app.TrackOptionsClosed
+		themeState.TrackOptions = app.TrackOptionsClosed
+		footer = layoutFor(activeState).statusFooter
+		if !reflect.DeepEqual(layoutFor(themeState), layoutFor(activeState)) ||
+			!reflect.DeepEqual(Controls(themeState), Controls(activeState)) {
+			t.Errorf("customTheme=%t enabling the timer moved the player layout", customTheme)
+		}
+		if footer.Empty() || footer.Max.Y != ScreenHeight-4 ||
+			imagesEqualInRect(display.Render(themeState), display.Render(activeState), footer) {
+			t.Errorf("customTheme=%t active countdown is missing at the bottom of Now Playing", customTheme)
+		}
 	}
 }
 
@@ -162,8 +130,23 @@ func TestSleepTimerPreviewPNGs(t *testing.T) {
 			}
 		}
 	}
-	state := app.AppState{Screen: app.ScreenSettings, Navigation: app.NavigationState{SettingsIndex: app.SettingsSleepTimer}, SleepTimer: app.SleepTimerState{Duration: 15 * time.Minute, Remaining: 14*time.Minute + 59*time.Second}}
-	writePreviewPNG(t, filepath.Join(dir, "settings-active.png"), display.Render(state))
+	state := app.AppState{Screen: app.ScreenNowPlaying, TrackOptions: app.TrackOptionsMenu, SleepEditor: app.SleepEditorState{Open: true, Parts: [3]int{1, 24, 35}}}
+	writePreviewPNG(t, filepath.Join(dir, "sleep-editor.png"), display.RenderPixels(state, image.Pt(240, 320), image.Pt(480, 640)))
+	menu := themeUITestState(theme.Cassette(), app.ScreenNowPlaying)
+	menu.Player.Track.Title, menu.Player.Track.Artist = "Samurai", "Basta & Guf"
+	menu.TrackOptions = app.TrackOptionsMenu
+	writePreviewPNG(t, filepath.Join(dir, "track-menu.png"), display.RenderPixels(menu, image.Pt(240, 320), image.Pt(480, 640)))
+	menu.SleepEditor = state.SleepEditor
+	writePreviewPNG(t, filepath.Join(dir, "cassette-sleep-menu.png"), display.RenderPixels(menu, image.Pt(240, 320), image.Pt(480, 640)))
+	menu.TrackOptions, menu.SleepEditor = app.TrackOptionsClosed, app.SleepEditorState{}
+	menu.SleepTimer = app.SleepTimerState{Duration: 15 * time.Minute, Remaining: 7*time.Minute + 7*time.Second}
+	writePreviewPNG(t, filepath.Join(dir, "cassette-now-playing.png"), display.RenderPixels(menu, image.Pt(240, 320), image.Pt(480, 640)))
+	display.cassette.motion.started = time.Now().Add(-cassetteEjectDuration - 20*time.Millisecond)
+	display.cassette.motion.replacing = true
+	writePreviewPNG(t, filepath.Join(dir, "cassette-mechanism.png"), display.RenderPixels(menu, image.Pt(240, 320), image.Pt(480, 640)))
+	empty := themeUITestState(theme.Cassette(), app.ScreenHome)
+	empty.Player = app.PlayerState{}
+	writePreviewPNG(t, filepath.Join(dir, "cassette-empty.png"), display.RenderPixels(empty, image.Pt(240, 320), image.Pt(480, 640)))
 }
 
 func writePreviewPNG(t *testing.T, path string, img image.Image) {

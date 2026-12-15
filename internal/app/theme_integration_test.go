@@ -50,7 +50,7 @@ func themeIntegrationRun(t *testing.T, path, dir string, events []app.Event) (ap
 
 func themeIntegrationChoose(n int) []app.Event {
 	steps := []app.Event{
-		app.Scroll{Delta: 2}, app.SelectPressed{},
+		app.Scroll{Delta: app.HomeSettings}, app.SelectPressed{},
 		app.Scroll{Delta: app.SettingsThemes},
 	}
 	for i := 0; i < n; i++ {

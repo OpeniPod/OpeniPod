@@ -16,16 +16,22 @@ func TestProgressPointerGestures(t *testing.T) {
 		name       string
 		start, end image.Point
 		motion     *image.Point
+		motionWant app.Event
 		stale      bool
 		want       app.Event
 	}{
 		{name: "start", start: image.Pt(20, 110), end: image.Pt(20, 110), want: app.SeekTo{TrackID: "current", Fraction: 0}},
 		{name: "end", start: image.Pt(120, 110), end: image.Pt(120, 110), want: app.SeekTo{TrackID: "current", Fraction: 10000}},
-		{name: "drag", start: image.Pt(25, 110), end: image.Pt(70, 110), motion: &image.Point{X: 45, Y: 110}, want: app.SeekTo{TrackID: "current", Fraction: 5000}},
-		{name: "reverse drag", start: image.Pt(100, 110), end: image.Pt(40, 110), motion: &image.Point{X: 80, Y: 110}, want: app.SeekTo{TrackID: "current", Fraction: 2000}},
+		{name: "drag", start: image.Pt(25, 110), end: image.Pt(70, 110), motion: &image.Point{X: 45, Y: 110},
+			motionWant: app.SeekTo{TrackID: "current", Fraction: 2500}, want: app.SeekTo{TrackID: "current", Fraction: 5000}},
+		{name: "drag release at last preview", start: image.Pt(25, 110), end: image.Pt(45, 110), motion: &image.Point{X: 45, Y: 110},
+			motionWant: app.SeekTo{TrackID: "current", Fraction: 2500}},
+		{name: "reverse drag", start: image.Pt(100, 110), end: image.Pt(40, 110), motion: &image.Point{X: 80, Y: 110},
+			motionWant: app.SeekTo{TrackID: "current", Fraction: 6000}, want: app.SeekTo{TrackID: "current", Fraction: 2000}},
 		{name: "vertical swipe", start: image.Pt(50, 101), end: image.Pt(50, 118)},
 		{name: "vertical detour", start: image.Pt(50, 110), end: image.Pt(90, 110), motion: &image.Point{X: 50, Y: 150}},
-		{name: "release outside", start: image.Pt(50, 110), end: image.Pt(130, 110)},
+		{name: "release outside", start: image.Pt(50, 110), end: image.Pt(130, 110),
+			want: app.SeekTo{TrackID: "current", Fraction: 10000}},
 		{name: "track changed", start: image.Pt(50, 110), end: image.Pt(60, 110), stale: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -37,8 +43,8 @@ func TestProgressPointerGestures(t *testing.T) {
 				t.Fatalf("press emitted %v", got)
 			}
 			if tc.motion != nil {
-				if got := send(*tc.motion, mouse.DirNone); got != nil {
-					t.Fatalf("motion emitted %v", got)
+				if got := send(*tc.motion, mouse.DirNone); got != tc.motionWant {
+					t.Fatalf("motion emitted %#v, want %#v", got, tc.motionWant)
 				}
 			}
 			if tc.stale {

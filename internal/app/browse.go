@@ -217,6 +217,7 @@ func selectBrowseItem(state AppState) (AppState, []command) {
 			state.albumPlayback, state.playbackAlbum, state.albumReturn = true, browse.AlbumKey, true
 			state.sleepExpired = false
 			state = rebuildOrder(state, track.ID, "")
+			state.openNowPlaying()
 			return startTrack(state, track)
 		}
 	}
