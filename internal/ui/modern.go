@@ -259,7 +259,10 @@ func (d *Display) renderModernPlaying(img *image.RGBA, s app.AppState, l screenL
 		d.syncTonearm(s)
 	}
 	if !l.artwork.Empty() {
-		d.renderThemeArtwork(img, s, l.artwork, t)
+		clip := scaleRect(artworkBounds(app.ScreenNowPlaying, l, t), d.scaleX, d.scaleY).Intersect(img.Bounds())
+		if !clip.Empty() {
+			d.renderThemeArtwork(img.SubImage(clip).(*image.RGBA), s, l.artwork, t)
+		}
 	}
 	if s.Player.HasTrack {
 		if !l.metadata.Empty() {

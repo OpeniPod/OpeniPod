@@ -28,16 +28,21 @@ var cassettePlayerAsset []byte
 //go:embed cassette/mechanism.jpg
 var cassetteMechanism []byte
 
-type cassetteArtwork struct {
-	once      sync.Once
+type cassetteSources struct {
 	tape      *image.NRGBA
 	player    image.Image
 	buttons   [len(cassetteButtonRects)]image.Image
 	mechanism image.Image
-	bay       *image.RGBA
-	err       error
-	motion    cassetteMotion
-	bezel     *image.RGBA
+}
+
+type cassetteArtwork struct {
+	cassetteSources
+	once   sync.Once
+	bay    *image.RGBA
+	err    error
+	motion cassetteMotion
+	bezel  *image.RGBA
+	loaded *image.RGBA
 }
 
 const (
@@ -141,34 +146,33 @@ func (m *cassetteMotion) update(s app.PlayerState, animate bool, now time.Time) 
 	return load, angle
 }
 
+var embeddedCassette = sync.OnceValues(func() (cassetteSources, error) {
+	var a cassetteSources
+	tape, err := decodeNRGBA(cassetteAsset)
+	if err != nil {
+		return a, err
+	}
+	a.tape = tape
+	player, err := png.Decode(bytes.NewReader(cassettePlayerAsset))
+	if err != nil {
+		return a, err
+	}
+	bezel := image.NewNRGBA(player.Bounds())
+	draw.Draw(bezel, bezel.Bounds(), player, player.Bounds().Min, draw.Src)
+	for i, bounds := range cassetteButtonRects {
+		button := image.NewNRGBA(bounds)
+		draw.Draw(button, bounds, player, bounds.Min, draw.Src)
+		draw.Draw(bezel, bounds, image.Transparent, image.Point{}, draw.Src)
+		a.buttons[i] = button
+	}
+	a.player = bezel
+	a.mechanism, err = jpeg.Decode(bytes.NewReader(cassetteMechanism))
+	return a, err
+})
+
 func (a *cassetteArtwork) load() error {
 	a.once.Do(func() {
-		var tape image.Image
-		tape, a.err = png.Decode(bytes.NewReader(cassetteAsset))
-		if a.err != nil {
-			return
-		}
-		var ok bool
-		a.tape, ok = tape.(*image.NRGBA)
-		if !ok {
-			a.tape = image.NewNRGBA(tape.Bounds())
-			draw.Draw(a.tape, tape.Bounds(), tape, tape.Bounds().Min, draw.Src)
-		}
-		player, err := png.Decode(bytes.NewReader(cassettePlayerAsset))
-		if err != nil {
-			a.err = err
-			return
-		}
-		bezel := image.NewNRGBA(player.Bounds())
-		draw.Draw(bezel, bezel.Bounds(), player, player.Bounds().Min, draw.Src)
-		for i, bounds := range cassetteButtonRects {
-			button := image.NewNRGBA(bounds)
-			draw.Draw(button, bounds, player, bounds.Min, draw.Src)
-			draw.Draw(bezel, bounds, image.Transparent, image.Point{}, draw.Src)
-			a.buttons[i] = button
-		}
-		a.player = bezel
-		a.mechanism, a.err = jpeg.Decode(bytes.NewReader(cassetteMechanism))
+		a.cassetteSources, a.err = embeddedCassette()
 	})
 	return a.err
 }
@@ -196,8 +200,8 @@ func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectan
 		if bay == nil || bay.Bounds().Size() != window.Size() {
 			bay = prepareCassetteBay(d.cassette.mechanism, window.Size(), source.Dx())
 			d.cassette.bay = bay
+			d.cassette.loaded = nil
 		}
-		draw.Draw(img, window, bay, image.Point{}, draw.Src)
 	}
 	now := time.Now()
 	load, angle := d.cassette.motion.update(s.Player, t.NowPlaying.Animate, now)
@@ -207,10 +211,23 @@ func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectan
 			t.NowPlaying.Animate && now.Before(d.transport.until)
 	}
 	y := float64(window.Min.Y+window.Max.Y)/2 - cassetteReelY*scale - (1-load)*float64(device.Dy())*deviceScale*.55
-	if !window.Empty() && load > 0 {
+	if !window.Empty() {
 		inside := img.SubImage(window).(*image.RGBA)
-		xdraw.ApproxBiLinear.Transform(inside, f64.Aff3{scale, 0, x, 0, scale, y}, d.cassette.tape, source, xdraw.Over, nil)
-		if t.NowPlaying.Animate {
+		// Once the tape has settled, only the reels move. Cache the scaled
+		// tape over the bay; never sample a previous frame's rotated hubs.
+		if load == 1 && d.cassette.loaded != nil {
+			draw.Draw(inside, window, d.cassette.loaded, image.Point{}, draw.Src)
+		} else {
+			draw.Draw(inside, window, d.cassette.bay, image.Point{}, draw.Src)
+			if load > 0 {
+				xdraw.ApproxBiLinear.Transform(inside, f64.Aff3{scale, 0, x, 0, scale, y}, d.cassette.tape, source, xdraw.Over, nil)
+			}
+			if load == 1 {
+				d.cassette.loaded = image.NewRGBA(image.Rectangle{Max: window.Size()})
+				draw.Draw(d.cassette.loaded, d.cassette.loaded.Bounds(), inside, window.Min, draw.Src)
+			}
+		}
+		if load > 0 && t.NowPlaying.Animate {
 			for _, centerX := range []float64{cassetteLeftReel, cassetteRightReel} {
 				d.rotateCassetteHub(inside, d.cassette.bay, window.Min, x, y, scale, centerX, cassetteReelY, 168, angle)
 			}
@@ -225,7 +242,7 @@ func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectan
 		}, d.cassette.player, device, xdraw.Over, nil)
 		d.cassette.bezel = bezel
 	}
-	draw.Draw(img, px, d.cassette.bezel, image.Point{}, draw.Over)
+	overArtwork(img, d.cassette.bezel, px.Min)
 	buttonClip := image.Rect(px.Min.X, px.Min.Y, px.Max.X, int(math.Ceil(deviceY+129*deviceScale))).Intersect(px)
 	buttonLayer := img.SubImage(buttonClip).(*image.RGBA)
 	for i, bounds := range cassetteButtonRects {
@@ -313,7 +330,7 @@ func (d *Display) rotateCassetteHub(img *image.RGBA, backdrop *image.RGBA, bayOr
 	for py := bounds.Min.Y; py < bounds.Max.Y; py++ {
 		for px := bounds.Min.X; px < bounds.Max.X; px++ {
 			dx, dy := (float64(px)+.5-cx)/scale, (float64(py)+.5-cy)/scale
-			if math.Hypot(dx, dy) > radius {
+			if dx*dx+dy*dy > radius*radius {
 				continue
 			}
 			sx := int(math.Round(sourceX + dx*cos + dy*sin))

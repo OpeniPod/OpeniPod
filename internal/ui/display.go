@@ -131,17 +131,23 @@ type tonearmMotion struct {
 	seekStarted         time.Time
 }
 
+// The decoded source pixels are read-only. Each display owns its layers,
+// color choices and motion independently, including simultaneous previews.
+type vinylSources struct {
+	source        *image.NRGBA
+	discRadius    float64
+	platter       *image.NRGBA
+	tonearm       *image.RGBA
+	tonearmBounds image.Rectangle
+	tonearmShadow *image.RGBA
+}
+
 type vinylArtwork struct {
+	vinylSources
 	mu             sync.Mutex
-	source         *image.NRGBA
-	discRadius     float64
 	needleLayer    vinylNeedleLayer
 	discLayer      vinylDiscLayer
 	platterLayer   vinylPlatterLayer
-	platter        *image.NRGBA
-	tonearm        *image.RGBA
-	tonearmBounds  image.Rectangle
-	tonearmShadow  *image.RGBA
 	tinted         *image.RGBA
 	tint           color.RGBA
 	previousTinted *image.RGBA
@@ -463,28 +469,39 @@ func seekControlsAvailable(state app.AppState) bool {
 	return state.Player.Status == app.StatusPlaying || state.Player.Status == app.StatusPaused
 }
 
-func NewDisplay() (*Display, error) {
-	parsed, err := opentype.Parse(goregular.TTF)
+func decodeNRGBA(data []byte) (*image.NRGBA, error) {
+	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("parse embedded display font: %w", err)
+		return nil, err
 	}
-	decodedVinyl, err := png.Decode(bytes.NewReader(vinylAsset))
-	if err != nil {
-		return nil, fmt.Errorf("decode embedded vinyl artwork: %w", err)
+	if src, ok := img.(*image.NRGBA); ok {
+		return src, nil
 	}
-	vinyl := image.NewNRGBA(decodedVinyl.Bounds())
-	draw.Draw(vinyl, vinyl.Bounds(), decodedVinyl, decodedVinyl.Bounds().Min, draw.Src)
+	out := image.NewNRGBA(img.Bounds())
+	draw.Draw(out, out.Bounds(), img, img.Bounds().Min, draw.Src)
+	return out, nil
+}
 
-	decodedPlatter, err := png.Decode(bytes.NewReader(platterAsset))
-	if err != nil {
-		return nil, fmt.Errorf("decode embedded vinyl platter: %w", err)
-	}
-	platter := image.NewNRGBA(decodedPlatter.Bounds())
-	draw.Draw(platter, platter.Bounds(), decodedPlatter, decodedPlatter.Bounds().Min, draw.Src)
-
+var embeddedVinyl = sync.OnceValues(func() (vinylSources, error) {
+	var sources vinylSources
+	var vinylErr, platterErr error
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		sources.source, vinylErr = decodeNRGBA(vinylAsset)
+		if vinylErr == nil {
+			sources.discRadius = vinylDiscRadius(sources.source)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		sources.platter, platterErr = decodeNRGBA(platterAsset)
+	}()
 	decodedTonearm, err := png.Decode(bytes.NewReader(tonearmAsset))
-	if err != nil {
-		return nil, fmt.Errorf("decode embedded vinyl tonearm: %w", err)
+	wg.Wait()
+	if err := errors.Join(vinylErr, platterErr, err); err != nil {
+		return vinylSources{}, fmt.Errorf("decode embedded vinyl artwork: %w", err)
 	}
 	tonearm := image.NewRGBA(decodedTonearm.Bounds())
 	draw.Draw(tonearm, tonearm.Bounds(), decodedTonearm, decodedTonearm.Bounds().Min, draw.Src)
@@ -496,15 +513,27 @@ func NewDisplay() (*Display, error) {
 		}
 	}
 
+	sources.tonearm, sources.tonearmShadow = tonearm, tonearmShadow
+	sources.tonearmBounds = vinylAlphaBounds(tonearm)
+	return sources, nil
+})
+
+func NewDisplay() (*Display, error) {
+	parsed, err := opentype.Parse(goregular.TTF)
+	if err != nil {
+		return nil, fmt.Errorf("parse embedded display font: %w", err)
+	}
+	sources, err := embeddedVinyl()
+	if err != nil {
+		return nil, err
+	}
 	faces, err := newDisplayFaces(parsed, 1, [3]int{19, 13, 10})
 	if err != nil {
 		return nil, err
 	}
 	return &Display{
 		titleFace: faces.title, bodyFace: faces.body, smallFace: faces.small,
-		parsedFont: parsed, vinyl: &vinylArtwork{
-			source: vinyl, discRadius: vinylDiscRadius(vinyl), platter: platter, tonearm: tonearm, tonearmShadow: tonearmShadow, tonearmBounds: vinylAlphaBounds(tonearm),
-		},
+		parsedFont: parsed, vinyl: &vinylArtwork{vinylSources: sources},
 		cassette: &cassetteArtwork{}, vinylMotion: &vinylRotation{},
 		tonearm: &tonearmMotion{}, titleMarquee: &titleMarquee{},
 		artistMarquee: &titleMarquee{},
