@@ -11,8 +11,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/theme"
+	"github.com/OpeniPod/OpeniPod/internal/ui"
 )
 
 func encodedDefault(t *testing.T) []byte {
@@ -36,7 +39,11 @@ func editorRequest(method, path string, body []byte) *http.Request {
 func serve(t *testing.T, request *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
 	result := httptest.NewRecorder()
-	newHandler().ServeHTTP(result, request)
+	handler := newHandler()
+	handler.ServeHTTP(result, request)
+	if err := handler.Close(); err != nil {
+		t.Errorf("close editor handler: %v", err)
+	}
 	return result
 }
 
@@ -44,7 +51,8 @@ func TestEditorRootAndDefault(t *testing.T) {
 	root := serve(t, editorRequest(http.MethodGet, "/", nil))
 	if root.Code != http.StatusOK || !strings.Contains(root.Body.String(), "OpeniPod Theme Studio") ||
 		!strings.Contains(root.Body.String(), "id=\"playing-img\"") ||
-		!strings.Contains(root.Body.String(), "id=\"tracks-img\"") {
+		!strings.Contains(root.Body.String(), "id=\"tracks-img\"") ||
+		!strings.Contains(root.Body.String(), "id=\"position-element\"") {
 		t.Fatalf("editor root failed: status=%d html=%q", root.Code, root.Body.String())
 	}
 	if root.Header().Get("Content-Security-Policy") == "" {
@@ -57,6 +65,11 @@ func TestEditorRootAndDefault(t *testing.T) {
 	got, err := theme.Decode(response.Body)
 	if err != nil || !reflect.DeepEqual(got, theme.Default()) {
 		t.Fatalf("default theme response: %v %+v", err, got)
+	}
+	cassette := serve(t, editorRequest(http.MethodGet, "/cassette", nil))
+	gotCassette, err := theme.Decode(cassette.Body)
+	if cassette.Code != http.StatusOK || err != nil || !reflect.DeepEqual(gotCassette, theme.Cassette()) {
+		t.Fatalf("cassette preset response: status=%d err=%v theme=%+v", cassette.Code, err, gotCassette)
 	}
 	validation := serve(t, editorRequest(http.MethodPost, "/validate", encodedDefault(t)))
 	if validation.Code != http.StatusOK {
@@ -93,6 +106,29 @@ func TestEditorPreviewUsesRendererForBothScreens(t *testing.T) {
 	tracks := serve(t, editorRequest(http.MethodPost, "/preview?screen=tracks", payload))
 	if bytes.Equal(playing.Body.Bytes(), tracks.Body.Bytes()) {
 		t.Fatal("Tracks and Now Playing previews are identical")
+	}
+}
+
+func TestEditorLayoutReturnsActualRendererPlacements(t *testing.T) {
+	handler := newHandler()
+	defer handler.Close()
+	request := editorRequest(http.MethodPost,
+		"/layout?screen=playing&status=paused&height=480&position_ms=45000&track=1", encodedDefault(t))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json; charset=utf-8" {
+		t.Fatalf("layout status/type = %d / %q: %s", response.Code, response.Header().Get("Content-Type"), response.Body.String())
+	}
+	var got []ui.Placement
+	if err := json.NewDecoder(response.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	want := ui.NowPlayingElements(previewState(theme.Default(), previewOptions{
+		screen: app.ScreenNowPlaying, status: app.StatusPaused, height: 480,
+		position: 45 * time.Second, track: 1,
+	}), 480)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("layout placements = %+v, want renderer placements %+v", got, want)
 	}
 }
 
@@ -211,7 +247,9 @@ func TestEditorDisallowsUnexpectedMethodsAndPaths(t *testing.T) {
 		{http.MethodPost, "/", http.StatusMethodNotAllowed},
 		{http.MethodGet, "/preview", http.StatusMethodNotAllowed},
 		{http.MethodGet, "/validate", http.StatusMethodNotAllowed},
+		{http.MethodGet, "/layout", http.StatusMethodNotAllowed},
 		{http.MethodPost, "/default", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/cassette", http.StatusMethodNotAllowed},
 		{http.MethodGet, "/not-found", http.StatusNotFound},
 	} {
 		result := serve(t, editorRequest(tc.method, tc.path, nil))
