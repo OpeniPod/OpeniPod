@@ -187,7 +187,7 @@ func TestRunUsesSavedLibraryUntilMenuRefresh(t *testing.T) {
 	}
 
 	refresh := runPlayer(t, args, eventInput{events: []app.Event{
-		app.Scroll{Delta: 2},
+		app.Scroll{Delta: app.HomeSettings},
 		app.SelectPressed{},
 		app.SelectPressed{},
 		app.BackPressed{},
@@ -244,7 +244,7 @@ func TestRunPreservesAndRefreshesTrackMetadata(t *testing.T) {
 	}
 
 	refresh := runPlayer(t, args, eventInput{events: []app.Event{
-		app.Scroll{Delta: 2},
+		app.Scroll{Delta: app.HomeSettings},
 		app.SelectPressed{},
 		app.SelectPressed{},
 		app.BackPressed{},
@@ -290,7 +290,7 @@ func TestRunMenuRefreshRecoversInvalidLibraryIndex(t *testing.T) {
 	}
 
 	got := runPlayer(t, []string{"--music-dir", musicDir, "--log-level", "debug"}, eventInput{events: []app.Event{
-		app.Scroll{Delta: 2},
+		app.Scroll{Delta: app.HomeSettings},
 		app.SelectPressed{},
 		app.SelectPressed{},
 		app.BackPressed{},
@@ -409,7 +409,7 @@ func TestRunPersistsPlaybackModesFromPlayer(t *testing.T) {
 	writePlayerTestFile(t, musicDir, "track.mp3")
 	args := []string{"--settings-file", path, "--music-dir", musicDir}
 	first := runPlayer(t, args, eventInput{events: []app.Event{
-		app.Scroll{Delta: 2}, app.SelectPressed{},
+		app.Scroll{Delta: app.HomeSettings}, app.SelectPressed{},
 		app.Scroll{Delta: app.SettingsVolume}, app.SelectPressed{},
 		app.BackPressed{}, app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeLibrary}, app.SelectPressed{},
 		app.RepeatPressed{}, app.ShufflePressed{}, app.QuitRequested{},

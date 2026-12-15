@@ -169,6 +169,12 @@ type itemRegion struct {
 	Index  int
 }
 
+type searchKeyRegion struct {
+	Bounds image.Rectangle
+	Label  string
+	Event  app.Event
+}
+
 // screenLayout owns the geometry shared by rendering and pointer hit testing.
 // Keeping the row rectangles here prevents a visual row and its hit region from
 // drifting apart as screens are reflowed.
@@ -189,6 +195,7 @@ type screenLayout struct {
 	settingsVolumeDown  image.Rectangle
 	settingsVolumeUp    image.Rectangle
 	trackRows           []itemRegion
+	trackSearch         image.Rectangle
 	trackVisibleRows    int
 	trackScrollbar      image.Rectangle
 	trackThumb          image.Rectangle
@@ -204,6 +211,18 @@ type screenLayout struct {
 	miniPrevious        image.Rectangle
 	miniPlayPause       image.Rectangle
 	miniNext            image.Rectangle
+	searchQuery         image.Rectangle
+	searchClear         image.Rectangle
+	searchDone          image.Rectangle
+	searchRows          []itemRegion
+	searchKeys          []searchKeyRegion
+	searchKeyboardTop   int
+	searchResultsStartY int
+	searchPrevious      image.Rectangle
+	searchNext          image.Rectangle
+	searchPageRows      int
+	searchCanPageUp     bool
+	searchCanPageDown   bool
 
 	repeatButton    image.Rectangle
 	shuffleButton   image.Rectangle
@@ -315,6 +334,45 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 	if state.Screen != app.ScreenHome {
 		layout.back = image.Rect(margin-8, 0, margin-8+backButtonSize, backButtonSize)
 	}
+	layout.trackSearch = image.Rect(151, 3, contentRight, 36)
+	searchPagerY := contentBottom - 25
+	searchStartY := 91
+	searchRowHeight := 32
+	searchRowStep := 35
+	layout.searchQuery = image.Rect(margin, 43, 142, 71)
+	layout.searchClear = image.Rect(145, 43, 185, 71)
+	layout.searchDone = image.Rect(188, 43, contentRight, 71)
+	layout.searchResultsStartY = searchStartY
+	layout.searchPrevious = image.Rect(margin, searchPagerY, 82, contentBottom)
+	layout.searchNext = image.Rect(158, searchPagerY, contentRight, contentBottom)
+	layout.searchPageRows = max(1, (searchPagerY-searchStartY+2)/(searchRowStep))
+	layout.searchPageRows = min(layout.searchPageRows, 12)
+	if state.Screen == app.ScreenSearch && state.Search.Editing {
+		const keyHeight, keyGap, commandHeight = 24, 1, 25
+		keyboardHeight := 6*keyHeight + 5*keyGap + 5 + commandHeight
+		layout.searchKeyboardTop = height - 4 - keyboardHeight
+		visibleRows := max(0, (layout.searchKeyboardTop-layout.searchResultsStartY-3)/searchRowStep)
+		layout.searchPageRows = visibleRows
+	}
+	if state.Screen == app.ScreenSearch && len(state.Search.Results) > 0 && layout.searchPageRows > 0 {
+		selected := clamp(state.Search.Index, 0, len(state.Search.Results)-1)
+		pageSize := max(1, layout.searchPageRows)
+		start := selected / pageSize * pageSize
+		end := min(start+layout.searchPageRows, len(state.Search.Results))
+		for i := start; i < end; i++ {
+			row := i - start
+			layout.searchRows = append(layout.searchRows, itemRegion{
+				Bounds: image.Rect(margin, layout.searchResultsStartY+row*searchRowStep,
+					contentRight, layout.searchResultsStartY+row*searchRowStep+searchRowHeight),
+				Index: i,
+			})
+		}
+		layout.searchCanPageUp = start > 0
+		layout.searchCanPageDown = end < len(state.Search.Results)
+	}
+	if state.Screen == app.ScreenSearch && state.Search.Editing {
+		layout.searchKeys = searchKeyboardLayout(state.Search.Keyboard, layout.searchKeyboardTop)
+	}
 	tracks := state.Library.Tracks
 	if len(tracks) == 0 {
 		return layout
@@ -406,11 +464,42 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		}
 	case app.ScreenTracks:
 		appendItems(layout.trackRows, app.ScreenTracks)
+		controls = append(controls, Control{Bounds: layout.trackSearch.Add(image.Pt(contentOffset, 0)), Event: app.SearchOpened{}})
 		if !layout.trackScrollbar.Empty() {
 			controls = append(controls, Control{
 				Bounds: layout.trackScrollbar.Add(image.Pt(contentOffset, 0)),
 				Event:  app.TrackListScrolledTo{Offset: layout.trackRows[0].Index, VisibleRows: layout.trackVisibleRows, TrackCount: len(state.Library.Tracks)},
 			})
+		}
+	case app.ScreenSearch:
+		controls = append(controls,
+			Control{Bounds: layout.searchQuery.Add(image.Pt(contentOffset, 0)), Event: app.SearchFocused{}},
+		)
+		if state.Search.Editing {
+			controls = append(controls, Control{Bounds: layout.searchDone.Add(image.Pt(contentOffset, 0)), Event: app.SearchEditingFinished{}})
+		}
+		if state.Search.Editing {
+			for _, key := range layout.searchKeys {
+				controls = append(controls, Control{Bounds: key.Bounds.Add(image.Pt(contentOffset, 0)), Event: key.Event})
+			}
+		}
+		if state.Search.Query != "" {
+			controls = append(controls, Control{Bounds: layout.searchClear.Add(image.Pt(contentOffset, 0)), Event: app.SearchCleared{}})
+		}
+		appendItems(layout.searchRows, app.ScreenSearch)
+		for i := range controls {
+			if activated, ok := controls[i].Event.(app.ItemActivated); ok && activated.Screen == app.ScreenSearch {
+				if activated.Index >= 0 && activated.Index < len(state.Search.Results) {
+					activated.TrackID = state.Search.Results[activated.Index].ID
+					controls[i].Event = activated
+				}
+			}
+		}
+		if !state.Search.Editing && layout.searchCanPageUp {
+			controls = append(controls, Control{Bounds: layout.searchPrevious.Add(image.Pt(contentOffset, 0)), Event: app.Scroll{Delta: -layout.searchPageRows}})
+		}
+		if !state.Search.Editing && layout.searchCanPageDown {
+			controls = append(controls, Control{Bounds: layout.searchNext.Add(image.Pt(contentOffset, 0)), Event: app.Scroll{Delta: layout.searchPageRows}})
 		}
 	case app.ScreenSettings:
 		appendItems(layout.settingsRows, app.ScreenSettings)
@@ -463,7 +552,8 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 			Control{Bounds: layout.playPause.Add(image.Pt(contentOffset, 0)), Event: app.PlayPausePressed{}},
 			Control{Bounds: layout.next.Add(image.Pt(contentOffset, 0)), Event: app.NextPressed{}},
 		)
-	} else if state.Screen != app.ScreenHome && state.Player.HasTrack {
+	} else if state.Screen != app.ScreenHome && state.Player.HasTrack &&
+		!(state.Screen == app.ScreenSearch && state.Search.Editing) {
 		controls = append(controls,
 			Control{Bounds: layout.miniOpen.Add(image.Pt(contentOffset, 0)), Event: app.OpenNowPlaying{}},
 			Control{Bounds: layout.miniPrevious.Add(image.Pt(contentOffset, 0)), Event: app.PreviousPressed{}},
@@ -1007,8 +1097,11 @@ func (d *Display) renderPixels(img *image.RGBA, state app.AppState, logicalSize,
 	case app.ScreenHome:
 		d.renderHome(content, state, layout)
 	case app.ScreenTracks:
-		d.renderScreenHeading(content, layout.back, "Tracks")
+		d.renderTrackHeading(content, layout.back, layout.trackSearch)
 		d.renderTracks(content, state, layout)
+	case app.ScreenSearch:
+		d.renderScreenHeading(content, layout.back, "Search")
+		d.renderSearch(content, state, layout)
 	case app.ScreenNowPlaying:
 		d.renderScreenHeading(content, layout.back, "OpeniPod")
 		d.renderNowPlaying(content, state, layout)
@@ -1026,10 +1119,14 @@ func (d *Display) renderPixels(img *image.RGBA, state app.AppState, logicalSize,
 	if errorMessage == "" {
 		errorMessage = state.Player.OutputError
 	}
-	if errorMessage != "" {
+	if errorMessage != "" && state.Screen == app.ScreenSearch && state.Search.Editing {
+		d.drawText(content, d.smallFace, d.truncate("ERROR: "+errorMessage, contentRight-margin, d.smallFace), margin, 81, colorError)
+	} else if errorMessage != "" {
 		d.renderError(content, errorMessage, layout)
 	}
-	d.renderGlobalControls(content, state, layout)
+	if state.Screen != app.ScreenSearch || !state.Search.Editing {
+		d.renderGlobalControls(content, state, layout)
+	}
 	d.renderStatusFooter(content, state, layout.statusFooter)
 	if popupOpen {
 		d.renderTrackPopup(content, state, layout)
@@ -1091,6 +1188,142 @@ func (d *Display) renderScreenHeading(img *image.RGBA, back image.Rectangle, tit
 	metrics := d.bodyFace.Metrics()
 	baseline := (back.Min.Y + back.Max.Y + metrics.Ascent.Ceil() - metrics.Descent.Ceil()) / 2
 	d.drawText(img, d.bodyFace, title, contentRight-measure(d.bodyFace, title), baseline, colorText)
+}
+
+func (d *Display) renderTrackHeading(img *image.RGBA, back, search image.Rectangle) {
+	metrics := d.bodyFace.Metrics()
+	baseline := (back.Min.Y + back.Max.Y + metrics.Ascent.Ceil() - metrics.Descent.Ceil()) / 2
+	d.drawText(img, d.bodyFace, "Tracks", back.Max.X+8, baseline, colorText)
+	d.drawButton(img, search, "SEARCH", colorText)
+}
+
+func (d *Display) renderSearch(img *image.RGBA, state app.AppState, layout screenLayout) {
+	d.drawClickableRow(img, layout.searchQuery, state.Search.Editing)
+	d.fillRect(img, image.Rect(layout.searchQuery.Min.X, layout.searchQuery.Max.Y-2,
+		layout.searchQuery.Max.X, layout.searchQuery.Max.Y), colorAccent)
+	metrics := d.bodyFace.Metrics()
+	queryBaseline := (layout.searchQuery.Min.Y + layout.searchQuery.Max.Y + metrics.Ascent.Ceil() - metrics.Descent.Ceil()) / 2
+	if state.Search.Query == "" {
+		d.drawText(img, d.smallFace, "Search music...", layout.searchQuery.Min.X+7, queryBaseline, colorMuted)
+	} else {
+		query := fittingSuffix(state.Search.Query, layout.searchQuery.Dx()-14, d.bodyFace)
+		d.drawText(img, d.bodyFace, query, layout.searchQuery.Min.X+7, queryBaseline, colorText)
+	}
+	if state.Search.Query != "" {
+		d.drawButton(img, layout.searchClear, "CLEAR", colorText)
+	} else {
+		d.drawButton(img, layout.searchClear, "CLEAR", colorMuted)
+	}
+	doneColor := colorMuted
+	if state.Search.Editing {
+		doneColor = colorText
+	}
+	d.drawButton(img, layout.searchDone, "DONE", doneColor)
+	countY := 82
+	inlineError := state.Search.Editing && (state.Error != "" || state.Player.OutputError != "")
+	drawCount := func(label string) {
+		if !inlineError {
+			d.drawText(img, d.smallFace, label, margin, countY, colorMuted)
+		}
+		if state.Library.Refreshing {
+			updating := "Updating..."
+			x := contentRight - measure(d.smallFace, updating)
+			d.drawText(img, d.smallFace, updating, x, countY, colorAccent)
+		}
+	}
+
+	if len(state.Library.Tracks) == 0 {
+		label := "0 results"
+		if state.Search.Editing {
+			label = "0 results · No tracks in library"
+		}
+		drawCount(label)
+		if !state.Search.Editing {
+			d.drawText(img, d.bodyFace, "No tracks in library", margin, countY+35, colorText)
+			d.drawWrapped(img, "Add music, then update the library.", d.smallFace,
+				margin, countY+58, contentRight-margin, 2, colorMuted, 14)
+		}
+	} else if len(state.Search.Results) == 0 {
+		label := "0 results"
+		if state.Search.Editing {
+			label = "0 results · No matches"
+		}
+		drawCount(label)
+		if !state.Search.Editing {
+			d.drawText(img, d.bodyFace, "No matches", margin, countY+35, colorText)
+		}
+	} else {
+		selected := clamp(state.Search.Index, 0, len(state.Search.Results)-1)
+		pageSize := max(1, layout.searchPageRows)
+		start := selected / pageSize * pageSize
+		end := min(start+layout.searchPageRows, len(state.Search.Results))
+		drawCount(fmt.Sprintf("%d results", len(state.Search.Results)))
+		for _, region := range layout.searchRows {
+			i, row := region.Index, region.Bounds
+			track := state.Search.Results[i]
+			d.drawTransparentRow(img, row, i == selected, i < len(state.Search.Results)-1)
+			cover := state.Library.Artwork[track.ID]
+			if cover == nil && state.Player.HasTrack && state.Player.Track.ID == track.ID {
+				cover = state.Artwork
+			}
+			artSize := min(27, row.Dy()-4)
+			artBounds := image.Rect(row.Min.X+5, row.Min.Y+(row.Dy()-artSize)/2,
+				row.Min.X+5+artSize, row.Min.Y+(row.Dy()+artSize)/2)
+			d.drawTrackArtwork(img, artBounds, cover)
+			title := track.Title
+			if title == "" {
+				title = "Unknown title"
+			}
+			artist := track.Artist
+			if artist == "" {
+				artist = "Unknown artist"
+			}
+			duration := trackDuration(track.Duration)
+			durationWidth := measure(d.smallFace, duration)
+			durationX := row.Max.X - 7 - durationWidth
+			textX := artBounds.Max.X + 8
+			textWidth := max(0, durationX-textX-8)
+			d.drawText(img, d.bodyFace, d.fitText(title, textWidth, d.bodyFace),
+				textX, row.Min.Y+14, colorText)
+			d.drawText(img, d.smallFace, d.fitText(artist, textWidth, d.smallFace),
+				textX, row.Min.Y+28, colorMuted)
+			d.drawText(img, d.smallFace, duration, durationX, row.Min.Y+21, colorMuted)
+		}
+		drawDisabledButton := func(bounds image.Rectangle, label string, enabled bool) {
+			c := colorMuted
+			if enabled {
+				c = colorText
+			}
+			d.drawButton(img, bounds, label, c)
+		}
+		if !state.Search.Editing {
+			drawDisabledButton(layout.searchPrevious, "UP", layout.searchCanPageUp)
+			drawDisabledButton(layout.searchNext, "DOWN", layout.searchCanPageDown)
+			d.drawText(img, d.smallFace, fmt.Sprintf("%d–%d / %d", start+1, end, len(state.Search.Results)),
+				94, layout.contentBottom-9, colorMuted)
+		}
+	}
+	if state.Search.Editing {
+		for _, key := range layout.searchKeys {
+			d.drawButton(img, key.Bounds, key.Label, colorText)
+		}
+	}
+}
+
+func fittingSuffix(value string, maxWidth int, face font.Face) string {
+	runes := []rune(value)
+	start := len(runes)
+	for start > 0 {
+		candidate := string(runes[start-1:])
+		if measure(face, candidate) > maxWidth {
+			break
+		}
+		start--
+	}
+	if start == len(runes) && len(runes) > 0 {
+		return string(runes[len(runes)-1:])
+	}
+	return string(runes[start:])
 }
 
 func (d *Display) renderNowPlaying(img *image.RGBA, state app.AppState, layout screenLayout) {

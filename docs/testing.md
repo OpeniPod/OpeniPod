@@ -26,6 +26,35 @@ Restart and confirm Continue listening restores the song and position, with
 full-library playback. Physical touch delivery and listening still require
 the target graphical session or phone.
 
+## Library search
+
+Search tests cover title/artist/album matching, words across metadata fields,
+case folding and canonical Unicode normalization, Cyrillic, empty queries,
+missing tags, and no matches. Reducer and application tests check query editing,
+character limits, snapshot isolation, refresh while searching, stale result
+clicks, correct track activation, unchanged playback order, and session-only
+query state. Input tests check printable shortcut keys during editing, Unicode
+backspace, queued input before the next render, and native Wayland text routing.
+UI tests check touch keyboard keys, query/results paging, and geometry at the
+reference display size and larger default/custom-theme windows.
+
+Generate search and keyboard PNG examples without a window or audio device:
+
+```sh
+OPENIPOD_SEARCH_PREVIEW_DIR=/tmp/openipod-search-previews \
+  go test ./internal/ui -run '^TestSearchPreviews$' -count=1
+```
+
+For human acceptance, open Tracks → Search, find a Latin and a Cyrillic track
+by title, artist, and album, and try a query with words from different fields.
+Repeat with physical input and the EN/RU/123 touch keyboards, including digits,
+punctuation, Space, Del, Clear, Done, and Back. Select a match and verify
+Next/Previous still follow the full library and playback continues while
+searching. Check an empty library, no matches, and a long query. Restarting must
+clear the query.
+Phone touch delivery and native keyboard layouts require checks in the target
+graphical session; CI tests replace only the native window/device boundaries.
+
 ## Sleep timer
 
 Sleep-timer tests advance a controlled clock instead of waiting real minutes.

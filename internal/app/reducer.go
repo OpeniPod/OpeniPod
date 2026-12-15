@@ -39,6 +39,49 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 	switch e := event.(type) {
 	case BrowseItemActivated:
 		return activateBrowseItem(state, e)
+	case SearchOpened:
+		if state.Screen != ScreenTracks && state.Screen != ScreenSearch {
+			break
+		}
+		state.Screen = ScreenSearch
+		state.Search.Editing = true
+		return refreshSearch(state, true), nil
+	case SearchFocused:
+		if state.Screen == ScreenSearch {
+			state.Search.Editing = true
+		}
+	case SearchEditingFinished:
+		if state.Screen == ScreenSearch {
+			state.Search.Editing = false
+		}
+	case SearchKeyboardChanged:
+		if state.Screen == ScreenSearch && state.Search.Editing && e.Keyboard <= SearchKeyboardSymbols {
+			state.Search.Keyboard = e.Keyboard
+		}
+	case SearchCleared:
+		if state.Screen == ScreenSearch {
+			state.Search.Query = ""
+			state.Search.Editing = true
+			return refreshSearch(state, false), nil
+		}
+	case SearchBackspace:
+		if state.Screen == ScreenSearch && state.Search.Editing {
+			runes := []rune(state.Search.Query)
+			if len(runes) > 0 {
+				state.Search.Query = string(runes[:len(runes)-1])
+				return refreshSearch(state, false), nil
+			}
+		}
+	case TextEntered:
+		if state.Screen == ScreenSearch && state.Search.Editing {
+			query := appendSearchText(state.Search.Query, e.Text)
+			if query != state.Search.Query {
+				state.Search.Query = query
+				return refreshSearch(state, false), nil
+			}
+		} else if e.Shortcut != nil {
+			return Reduce(state, e.Shortcut)
+		}
 	case TrackListScrolled:
 		return scrollTrackViewport(state, state.Navigation.TrackScrollOffset+e.Delta, e.VisibleRows), nil
 	case TrackListScrolledTo:
@@ -128,6 +171,9 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				selected = clamp(selected+e.Delta, 0, max(0, trackCount-1))
 			}
 			state.Navigation.TrackIndex = selected
+		case ScreenSearch:
+			state.Search.Editing = false
+			state.Search.Index = clamp(state.Search.Index+e.Delta, 0, max(0, len(state.Search.Results)-1))
 		case ScreenSettings:
 			state.Navigation.SettingsIndex = clamp(state.Navigation.SettingsIndex+e.Delta, 0, state.SettingsItemCount()-1)
 		case ScreenArtists:
@@ -162,6 +208,13 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				break
 			}
 			state.Navigation.SettingsIndex = e.Index
+			valid = true
+		case ScreenSearch:
+			if e.Index < 0 || e.Index >= len(state.Search.Results) || state.Search.Results[e.Index].ID != e.TrackID {
+				break
+			}
+			state.Search.Index = e.Index
+			state.Search.Editing = false
 			valid = true
 		}
 		if !valid {
@@ -238,6 +291,24 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				state.openNowPlaying()
 				return startTrack(state, track)
 			}
+		case ScreenSearch:
+			if state.Search.Editing {
+				state.Search.Editing = false
+				break
+			}
+			if state.Search.Index >= 0 && state.Search.Index < len(state.Search.Results) {
+				track := state.Search.Results[state.Search.Index]
+				if index := trackIndex(state.Library.Tracks, track.ID); index >= 0 {
+					state.Navigation.TrackIndex = index
+					state.albumPlayback, state.albumReturn = false, false
+					state.sleepExpired = false
+					if state.Settings.Shuffle {
+						state = rebuildOrder(state, track.ID, "")
+					}
+					state.openNowPlaying()
+					return startTrack(state, track)
+				}
+			}
 		}
 	case BackPressed:
 		if state.SleepEditor.Open {
@@ -270,6 +341,11 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			if state.Screen == ScreenHome {
 				state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex, 0, state.HomeItemCount()-1)
 			}
+			return state, nil
+		}
+		if state.Screen == ScreenSearch {
+			state.Screen = ScreenTracks
+			state.Search.Editing = false
 			return state, nil
 		}
 		state.Screen = ScreenHome
@@ -313,6 +389,9 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		target := (d/SeekFractionMax)*f + (d%SeekFractionMax)*f/SeekFractionMax
 		return state, []command{seekAbsolute{trackID: e.TrackID, position: target}}
 	case SeekBy:
+		if state.Screen == ScreenSearch && state.Search.Editing {
+			break
+		}
 		return seek(state, e.Delta)
 	case VolumeChanged:
 		volume := clamp(state.Settings.Volume+e.Delta, 0, 100)
@@ -391,6 +470,9 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		}
 		state = refreshBrowse(state)
 		state = rebuildOrder(state, currentTrackID(state), "")
+		if state.Search.Results != nil || state.Screen == ScreenSearch {
+			state = refreshSearch(state, true)
+		}
 	case TrackArtworkLoaded:
 		if trackIndex(state.Library.Tracks, e.TrackID) < 0 {
 			break

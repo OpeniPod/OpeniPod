@@ -95,3 +95,21 @@ func TestBrowseStateCloneCopiesCatalogAndTracks(t *testing.T) {
 		t.Fatal("cloned browse snapshot shares mutable catalog or track storage")
 	}
 }
+
+func TestSearchSelectionLeavesAlbumPlayback(t *testing.T) {
+	tracks := []music.Track{{ID: "one", Title: "One", Album: "Green"}, {ID: "two", Title: "Two", Album: "Red"}}
+	s := AppState{Screen: ScreenTracks, Library: LibraryState{Tracks: tracks}, albumPlayback: true, playbackAlbum: albumKey(tracks[0]), albumReturn: true}
+	s, _ = Reduce(s, SearchOpened{})
+	s, _ = Reduce(s, TextEntered{Text: "two"})
+	if len(playbackTracks(s)) != 1 || playbackTracks(s)[0].ID != "one" {
+		t.Fatal("typing changed the playing album")
+	}
+	s, _ = Reduce(s, ItemActivated{Screen: ScreenSearch, Index: 0, TrackID: "two"})
+	if s.Screen != ScreenNowPlaying || s.Player.Track.ID != "two" || len(playbackTracks(s)) != 2 {
+		t.Fatalf("search selection kept album scope: %+v", s.Player)
+	}
+	s, _ = Reduce(s, BackPressed{})
+	if s.Screen != ScreenSearch {
+		t.Fatalf("Back opened %v", s.Screen)
+	}
+}

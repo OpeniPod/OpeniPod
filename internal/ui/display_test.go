@@ -294,7 +294,12 @@ func TestTopEdgeShowsScreenHeader(t *testing.T) {
 				background.renderBackHeader(want, layout.back, time.Now())
 				bottom = backButtonSize
 			}
-			if title := headings[screen]; title != "" {
+			if screen == app.ScreenTracks {
+				background.renderTrackHeading(want, layout.back, layout.trackSearch)
+				if countPixelsInRect(img, image.Rect(layout.back.Max.X+8, 0, layout.trackSearch.Min.X, bottom), parseThemeColor(visual.Colors.Text)) == 0 {
+					t.Errorf("%s Tracks heading is missing beside Search", visual.Name)
+				}
+			} else if title := headings[screen]; title != "" {
 				background.renderScreenHeading(want, layout.back, title)
 				if countPixelsInRect(img, image.Rect(ScreenWidth/2, 0, contentRight, bottom), parseThemeColor(visual.Colors.Text)) == 0 {
 					t.Errorf("%s heading %q is missing from the right side", visual.Name, title)
