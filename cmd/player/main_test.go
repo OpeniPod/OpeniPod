@@ -412,7 +412,7 @@ func TestRunPersistsPlaybackModesFromPlayer(t *testing.T) {
 		app.Scroll{Delta: app.HomeSettings}, app.SelectPressed{},
 		app.Scroll{Delta: app.SettingsVolume}, app.SelectPressed{},
 		app.BackPressed{}, app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeLibrary}, app.SelectPressed{},
-		app.RepeatPressed{}, app.ShufflePressed{}, app.QuitRequested{},
+		app.RepeatPressed{}, app.ShufflePressed{}, // End input to drain the pending PlaybackStarted event.
 	}})
 	if first.err != nil {
 		t.Fatal(first.err)

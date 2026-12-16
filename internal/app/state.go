@@ -183,7 +183,6 @@ type AppState struct {
 	// Reduce deterministic.
 	albumPlayback     bool
 	playbackAlbum     AlbumKey
-	albumReturn       bool
 	playbackOrder     []music.TrackID
 	shuffleSeed       uint64
 	shuffleGeneration uint64

@@ -161,6 +161,9 @@ func refreshBrowse(state AppState) AppState {
 		if state.Screen == ScreenAlbums || state.Screen == ScreenAlbumTracks {
 			state.Screen = ScreenArtists
 		}
+		if state.Screen == ScreenNowPlaying && (state.nowPlayingReturn == ScreenAlbums || state.nowPlayingReturn == ScreenAlbumTracks) {
+			state.nowPlayingReturn = ScreenArtists
+		}
 		browse.FromArtist = false
 	}
 	browse.Albums = make([]AlbumGroup, 0, len(albums))
@@ -172,8 +175,13 @@ func refreshBrowse(state AppState) AppState {
 	browse.AlbumIndex = max(0, slices.IndexFunc(browse.Albums, func(a AlbumGroup) bool { return a.Key == selectedAlbum }))
 	browse.Tracks = albumTracks(state.Library.Tracks, browse.AlbumKey)
 	browse.TrackIndex = max(0, trackIndex(browse.Tracks, selectedTrack))
-	if state.Screen == ScreenAlbumTracks && len(browse.Tracks) == 0 {
-		state.Screen = ScreenAlbums
+	if len(browse.Tracks) == 0 {
+		if state.Screen == ScreenAlbumTracks {
+			state.Screen = ScreenAlbums
+		}
+		if state.Screen == ScreenNowPlaying && state.nowPlayingReturn == ScreenAlbumTracks {
+			state.nowPlayingReturn = ScreenAlbums
+		}
 	}
 	state.Browse = browse
 	return state
@@ -214,7 +222,7 @@ func selectBrowseItem(state AppState) (AppState, []command) {
 			if trackIndex(state.Library.Tracks, track.ID) < 0 {
 				return state, nil
 			}
-			state.albumPlayback, state.playbackAlbum, state.albumReturn = true, browse.AlbumKey, true
+			state.albumPlayback, state.playbackAlbum = true, browse.AlbumKey
 			state.sleepExpired = false
 			state = rebuildOrder(state, track.ID, "")
 			state.openNowPlaying()
