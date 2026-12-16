@@ -1,5 +1,8 @@
 # Optional OpeniPod autostart inside Phosh
 
+For a lock screen, player and limited shade with no app launcher, use the
+[dedicated Phosh profile](phosh-player.md). Choose a single startup method.
+
 This is an **opt-in, user-level** way to run OpeniPod in an existing Phosh
 session on Nura. It is not the dedicated OpeniPod/KWin boot session. It does
 not install, configure, stop, replace or imitate the system Phosh status bar,
