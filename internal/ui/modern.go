@@ -259,7 +259,10 @@ func (d *Display) renderModernPlaying(img *image.RGBA, s app.AppState, l screenL
 		d.syncTonearm(s)
 	}
 	if !l.artwork.Empty() {
-		d.renderThemeArtwork(img, s, l.artwork, t)
+		clip := scaleRect(artworkBounds(app.ScreenNowPlaying, l, t), d.scaleX, d.scaleY).Intersect(img.Bounds())
+		if !clip.Empty() {
+			d.renderThemeArtwork(img.SubImage(clip).(*image.RGBA), s, l.artwork, t)
+		}
 	}
 	if s.Player.HasTrack {
 		if !l.metadata.Empty() {
@@ -274,25 +277,23 @@ func (d *Display) renderModernPlaying(img *image.RGBA, s app.AppState, l screenL
 			if l.metadata.Dy() < 40 {
 				titleFace = d.bodyFace
 			}
-			textBounds := l.metadata
-			textBounds.Max.X = l.trackOptions.Min.X - 3
-			titleBaseline := l.metadata.Min.Y + titleFace.Metrics().Ascent.Ceil()
-			d.renderMarqueeText(img, titleFace, track.Title, textBounds, titleBaseline,
+			titleBaseline := l.titleText.Min.Y + titleFace.Metrics().Ascent.Ceil()
+			d.renderMarqueeText(img, titleFace, track.Title, l.titleText, titleBaseline,
 				string(track.ID), d.titleMarquee, colorText)
 			if n.ShowArtist {
 				artist := track.Artist
 				if artist == "" {
 					artist = "Unknown artist"
 				}
-				artistBaseline := l.metadata.Max.Y - d.bodyFace.Metrics().Descent.Ceil() - 1
-				d.renderMarqueeText(img, d.bodyFace, artist, textBounds, artistBaseline,
+				artistBaseline := l.artistText.Max.Y - d.bodyFace.Metrics().Descent.Ceil() - 1
+				d.renderMarqueeText(img, d.bodyFace, artist, l.artistText, artistBaseline,
 					string(track.ID), d.artistMarquee, colorMuted)
 			} else {
 				d.artistMarquee.stop()
 			}
 		}
 	} else if !l.metadata.Empty() {
-		d.drawText(img, d.bodyFace, "Choose a track", l.metadata.Min.X, l.metadata.Min.Y+19, colorText)
+		d.drawText(img, d.bodyFace, "Choose a track", l.titleText.Min.X, l.titleText.Min.Y+19, colorText)
 	}
 	d.renderTrackOptionsButton(img, l.trackOptions, s.TrackOptions != app.TrackOptionsClosed)
 	repeatIconBounds := centeredModeIconBounds(l.repeatButton)

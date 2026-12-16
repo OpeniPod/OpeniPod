@@ -5,6 +5,10 @@ same source on a physical phone. The test targets are Xiaomi Redmi 4X
 (`santoni`) and Google Pixel 4a (`sunfish`). On a physical phone, start
 with Nura (formerly postmarketOS) booted into a graphical session.
 
+For a phone that boots to the lock screen, OpeniPod and a limited system shade,
+use the [dedicated Phosh installation](phosh-player.md). The KWin VM steps
+below launch a different test environment without a lock screen or panel.
+
 ## Nura in QEMU
 
 To create a VM on an x86-64 Linux laptop, install
@@ -282,15 +286,14 @@ failed installation. Never mount or change the saved recovery image.
 After unmounting, record the new image SHA256. A successful offline
 installation does not establish that the image boots on the phone.
 
-### Dedicated image versus existing Phosh session
+### Choose the phone session
 
-The packaged dedicated systemd session uses KWin/XWayland, as above.
-It has no system panel; OpeniPod does not draw a replacement. For the
-Redmi 4X user-facing deployment, prefer the existing Phosh session below
-to keep the normal battery indicator and quick settings.
-The native Wayland launch in an existing Phosh session is a different
-deployment path. It leaves Phosh and its system panel in place; it does not
-enable the dedicated system session. When a working Nura phone
+For a dedicated music player follow the [Phosh profile](phosh-player.md).
+The package includes the optional Phosh drop-in, shell module source and
+shade generator. The default KWin/XWayland image has no system panel.
+
+To try the player on a normal Phosh desktop, keep the current login manager
+and use the native Wayland launcher. When a working Nura phone
 already exposes USB SSH, verify its host key on the device before trusting
 it, and transfer the locally built package by SCP instead of reflashing.
 Install it using the package command above, and launch the installed

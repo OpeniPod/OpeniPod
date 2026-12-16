@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
@@ -58,8 +60,10 @@ func run(port int) error {
 	}
 	defer listener.Close()
 
+	handler := newHandler()
+	defer handler.Close()
 	server := &http.Server{
-		Handler:           newHandler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -86,71 +90,102 @@ func run(port int) error {
 	return err
 }
 
-func newHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+type editorHandler struct {
+	previews previewRenderer
+}
 
-		if !loopbackHost(r.Host) || !sameOrigin(r) {
-			http.Error(w, "local editor only", http.StatusForbidden)
+func newHandler() *editorHandler {
+	return &editorHandler{}
+}
+
+func (h *editorHandler) Close() error {
+	return h.previews.Close()
+}
+
+func (h *editorHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+
+	if !loopbackHost(r.Host) || !sameOrigin(r) {
+		http.Error(w, "local editor only", http.StatusForbidden)
+		return
+	}
+	switch r.URL.Path {
+	case "/":
+		if !allowMethod(w, r, http.MethodGet) {
 			return
 		}
-		switch r.URL.Path {
-		case "/":
-			if !allowMethod(w, r, http.MethodGet) {
-				return
-			}
-			data, err := editorFiles.ReadFile("editor.html")
+		data, err := editorFiles.ReadFile("editor.html")
+		if err != nil {
+			http.Error(w, "editor unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(data)
+	case "/default", "/cassette":
+		if !allowMethod(w, r, http.MethodGet) {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		value := theme.Default()
+		if r.URL.Path == "/cassette" {
+			value = theme.Cassette()
+		}
+		if err := theme.Encode(w, value); err != nil {
+			log.Printf("serve theme preset: %v", err)
+		}
+	case "/validate":
+		if !allowMethod(w, r, http.MethodPost) {
+			return
+		}
+		t, ok := readTheme(w, r)
+		if !ok {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err := theme.Encode(w, t); err != nil {
+			log.Printf("serve validated theme: %v", err)
+		}
+	case "/preview", "/layout":
+		if !allowMethod(w, r, http.MethodPost) {
+			return
+		}
+		options, err := parsePreviewOptions(r.URL)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		t, ok := readTheme(w, r)
+		if !ok {
+			return
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		if r.URL.Path == "/layout" {
+			placements := ui.NowPlayingElements(previewState(t, options), options.height)
+			data, err := json.Marshal(placements)
 			if err != nil {
-				http.Error(w, "editor unavailable", http.StatusInternalServerError)
+				http.Error(w, "failed to calculate preview layout", http.StatusInternalServerError)
+				log.Printf("calculate preview layout: %v", err)
 				return
 			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			_, _ = w.Write(data)
-		case "/default":
-			if !allowMethod(w, r, http.MethodGet) {
-				return
-			}
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			if err := theme.Encode(w, theme.Default()); err != nil {
-				log.Printf("serve default theme: %v", err)
-			}
-		case "/validate":
-			if !allowMethod(w, r, http.MethodPost) {
-				return
-			}
-			t, ok := readTheme(w, r)
-			if !ok {
-				return
-			}
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			if err := theme.Encode(w, t); err != nil {
-				log.Printf("serve validated theme: %v", err)
-			}
-		case "/preview":
-			if !allowMethod(w, r, http.MethodPost) {
-				return
-			}
-			options, err := parsePreviewOptions(r.URL)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			t, ok := readTheme(w, r)
-			if !ok {
-				return
-			}
-			if err := servePreview(w, t, options); err != nil {
+			return
+		}
+		if err := h.servePreview(w, r, t, options); err != nil {
+			if r.Context().Err() == nil {
 				http.Error(w, "failed to render preview", http.StatusInternalServerError)
 				log.Printf("render preview: %v", err)
 			}
-		default:
-			http.NotFound(w, r)
 		}
-	})
+	default:
+		http.NotFound(w, r)
+	}
 }
 
 func allowMethod(w http.ResponseWriter, r *http.Request, allowed string) bool {
@@ -319,19 +354,65 @@ func previewState(t theme.Theme, opt previewOptions) app.AppState {
 	}
 }
 
-func servePreview(w http.ResponseWriter, t theme.Theme, opt previewOptions) error {
-	display, err := ui.NewDisplay()
+type previewSurface struct {
+	mu      sync.Mutex
+	display *ui.Display
+}
+
+type previewRenderer struct {
+	tracks  previewSurface
+	playing previewSurface
+}
+
+func (p *previewRenderer) render(t theme.Theme, opt previewOptions) ([]byte, error) {
+	surface := &p.playing
+	if opt.screen == app.ScreenTracks {
+		surface = &p.tracks
+	}
+	surface.mu.Lock()
+	defer surface.mu.Unlock()
+	if surface.display == nil {
+		display, err := ui.NewDisplay()
+		if err != nil {
+			return nil, err
+		}
+		surface.display = display
+	}
+	frame := surface.display.RenderSize(previewState(t, opt), image.Pt(ui.ScreenWidth, opt.height))
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, frame); err != nil {
+		return nil, err
+	}
+	return encoded.Bytes(), nil
+}
+
+func (p *previewRenderer) Close() error {
+	var result error
+	for _, surface := range []*previewSurface{&p.tracks, &p.playing} {
+		surface.mu.Lock()
+		if surface.display != nil {
+			result = errors.Join(result, surface.display.Close())
+			surface.display = nil
+		}
+		surface.mu.Unlock()
+	}
+	return result
+}
+
+func (h *editorHandler) servePreview(w http.ResponseWriter, r *http.Request, t theme.Theme, opt previewOptions) error {
+	data, err := h.previews.render(t, opt)
 	if err != nil {
 		return err
 	}
-	defer display.Close()
-	frame := display.RenderSize(previewState(t, opt), image.Pt(ui.ScreenWidth, opt.height))
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, frame); err != nil {
-		return err
+	if r.Context().Err() != nil {
+		return nil
 	}
 	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Content-Length", strconv.Itoa(encoded.Len()))
-	_, err = w.Write(encoded.Bytes())
-	return err
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	// The browser may close a preview request while navigating away. Writing
+	// an HTTP error after a partial PNG would emit a superfluous WriteHeader
+	// and noisy broken-pipe logs, so client write failures are intentionally
+	// ignored here.
+	_, _ = w.Write(data)
+	return nil
 }

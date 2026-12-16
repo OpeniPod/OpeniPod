@@ -37,6 +37,10 @@ bin_dir="$HOME/.local/bin"
 launcher="$bin_dir/openipod-phosh-launch"
 autostart_dir="$config_home/autostart"
 entry="$autostart_dir/openipod-phosh.desktop"
+if [ -e "$config_home/systemd/user/openipod-panel.service" ]; then
+	printf 'Remove the dedicated Phosh profile before adding desktop autostart.\n' >&2
+	exit 1
+fi
 
 # Refuse to follow a symlink at any location we manage. Other pre-existing
 # user files, including the dedicated kiosk autostart, belong to their owners.
