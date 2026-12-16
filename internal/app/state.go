@@ -198,10 +198,12 @@ type AppState struct {
 	// Session playback scope and order are not persisted. PRNG inputs keep
 	// Reduce deterministic.
 	playbackAlbum     AlbumKey
-	albumReturn       bool
 	playbackOrder     []music.TrackID
 	shuffleSeed       uint64
 	shuffleGeneration uint64
+	// This gap only preserves a shuffle pass after its current favorite is removed.
+	removedFavoriteID    music.TrackID
+	removedFavoriteIndex int
 }
 
 func (s AppState) clone() AppState {

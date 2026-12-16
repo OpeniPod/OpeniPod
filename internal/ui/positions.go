@@ -41,15 +41,23 @@ func elements(l *screenLayout) [11]element {
 func NowPlayingElements(state app.AppState, height int) []Placement {
 	height = max(ScreenHeight, height)
 	state.Screen = app.ScreenNowPlaying
-	l := layoutForSize(state, height)
-	positions := activeTheme(state).NowPlaying.Positions
+	visual := activeTheme(state)
+	l := layoutForTheme(state, height, visual)
+	positions := visual.NowPlaying.Positions
+	original := l
+	if len(positions) > 0 {
+		visual.NowPlaying.Positions = nil
+		original = layoutForTheme(state, height, visual)
+	}
+	defaults := elements(&original)
 	var result []Placement
-	for _, e := range elements(&l) {
+	for i, e := range elements(&l) {
 		r := *e.rect
 		if r.Empty() {
 			continue
 		}
 		p := Placement{ID: e.id, X: r.Min.X, Y: r.Min.Y, Width: r.Dx(), Height: r.Dy()}
+		p.Adjusted = *defaults[i].rect != r
 		for _, want := range positions {
 			if want.ID == e.id {
 				p.Adjusted = anchoredRect(want, r.Size(), height) != r

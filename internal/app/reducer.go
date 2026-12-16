@@ -297,7 +297,6 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		case ScreenTracks:
 			if len(state.Library.Tracks) > 0 {
 				state.PlaybackSource = PlaybackLibrary
-				state.albumReturn = false
 				state.sleepExpired = false
 				track := state.Library.Tracks[state.Navigation.TrackIndex]
 				if state.Settings.Shuffle {
@@ -311,7 +310,6 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			if state.Navigation.FavoriteIndex >= 0 && state.Navigation.FavoriteIndex < len(tracks) {
 				track := tracks[state.Navigation.FavoriteIndex]
 				state.PlaybackSource = PlaybackLikes
-				state.albumReturn = false
 				state.sleepExpired = false
 				if state.Settings.Shuffle {
 					state = rebuildOrder(state, track.ID, "")
@@ -329,7 +327,6 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				if index := trackIndex(state.Library.Tracks, track.ID); index >= 0 {
 					state.Navigation.TrackIndex = index
 					state.PlaybackSource = PlaybackLibrary
-					state.albumReturn = false
 					state.sleepExpired = false
 					if state.Settings.Shuffle {
 						state = rebuildOrder(state, track.ID, "")
@@ -362,10 +359,6 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				return state, nil
 			}
 		case ScreenNowPlaying:
-			if state.albumReturn && state.Browse.AlbumKey == state.playbackAlbum && len(state.Browse.Tracks) > 0 {
-				state.Screen = ScreenAlbumTracks
-				return state, nil
-			}
 			state.Screen = state.nowPlayingReturn
 			if state.Screen == ScreenHome {
 				state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex, 0, state.HomeItemCount()-1)
@@ -492,7 +485,6 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		state.Settings = settings
 		state.PlaybackSource = PlaybackLibrary
 		state.playbackAlbum = AlbumKey{}
-		state.albumReturn = false
 		state = rebuildOrder(state, currentTrackID(state), "")
 	case LibraryLoaded:
 		if !state.Library.Refreshing {
@@ -564,7 +556,6 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 	case PlaybackRestored:
 		state.PlaybackSource = state.Settings.LastPlaybackSource
 		state.playbackAlbum = AlbumKey{}
-		state.albumReturn = false
 		state.Player.Track = e.Track
 		state.Player.HasTrack = true
 		state.Player.Status = StatusPaused
@@ -582,7 +573,6 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		state.Player = PlayerState{OutputError: state.Player.OutputError}
 		state.PlaybackSource = PlaybackLibrary
 		state.playbackAlbum = AlbumKey{}
-		state.albumReturn = false
 		state.Settings.LastTrackID = ""
 		state.Settings.LastPosition = 0
 		state.Settings.LastPlaybackSource = PlaybackLibrary
@@ -646,6 +636,8 @@ func seek(state AppState, delta time.Duration) (AppState, []command) {
 
 func startTrack(state AppState, track music.Track) (AppState, []command) {
 	state.resumePending = false
+	state.removedFavoriteID = ""
+	state.removedFavoriteIndex = 0
 	state.Player.Track = track
 	state.Player.HasTrack = true
 	state.Player.Status = StatusStarting
@@ -655,31 +647,6 @@ func startTrack(state AppState, track music.Track) (AppState, []command) {
 		state.Navigation.TrackIndex = index
 	}
 	return state, []command{playTrack{track}}
-}
-
-func stepTrack(state AppState, delta int) (AppState, []command) {
-	if state.Settings.Shuffle {
-		return stepShuffledTrack(state, delta)
-	}
-	tracks := playbackTracks(state)
-	if len(tracks) == 0 {
-		return state, nil
-	}
-	index := -1
-	if state.Player.HasTrack {
-		for i, track := range tracks {
-			if track.ID == state.Player.Track.ID {
-				index = i
-				break
-			}
-		}
-	}
-	if index == -1 {
-		index = 0
-	} else {
-		index = (index + delta + len(tracks)) % len(tracks)
-	}
-	return startTrack(state, tracks[index])
 }
 
 func clamp(value, low, high int) int {

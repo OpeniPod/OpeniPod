@@ -99,10 +99,20 @@ func changeTrackLike(state AppState, event TrackLikeChanged) (AppState, []comman
 	}
 	if state.PlaybackSource == PlaybackLikes && state.Settings.Shuffle {
 		order := slices.Clone(state.playbackOrder)
-		if event.Liked {
-			// A new like joins the remainder of the current shuffle pass.
-			order = append(order, id)
+		if event.Liked && trackIndex(state.Library.Tracks, id) >= 0 {
+			if id == state.removedFavoriteID {
+				// Re-adding the playing song restores its place in this pass.
+				order = slices.Insert(order, min(state.removedFavoriteIndex, len(order)), id)
+				state.removedFavoriteID = ""
+			} else {
+				order = append(order, id)
+			}
 		} else if index := slices.Index(order, id); index >= 0 {
+			if id == currentTrackID(state) {
+				state.removedFavoriteID, state.removedFavoriteIndex = id, index
+			} else if state.removedFavoriteID != "" && index < state.removedFavoriteIndex {
+				state.removedFavoriteIndex--
+			}
 			order = slices.Delete(order, index, index+1)
 		}
 		state.playbackOrder = order
@@ -120,7 +130,6 @@ func playLikes(state AppState, id music.TrackID) (AppState, []command) {
 		return state, nil
 	}
 	state.PlaybackSource = PlaybackLikes
-	state.albumReturn = false
 	state.sleepExpired = false
 	state = rebuildOrder(state, id, "")
 	if state.Settings.Shuffle {
