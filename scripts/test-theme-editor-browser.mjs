@@ -526,6 +526,19 @@ async function main() {
   assert.equal(await colorRegion('playing',[195,94,75]),null,'imported none theme must hide the sample cover');
   console.log('PASS: imported v1 custom designs retain both Cover and None artwork choices');
 
+  await loadPreset('vinyl');
+  await setControl('#position-element','title','change');
+  const defaultPlayY = await evaluate("currentLayout.find(item=>item.id==='play_pause').y");
+  await setControl('#position-y',defaultPlayY);
+  await waitFor('default play/pause moved away from the title',
+    "currentLayout.some(item=>item.id==='play_pause' && item.adjusted)");
+  await setControl('#position-element','play_pause','change');
+  assert.equal(await evaluate("document.getElementById('reset-position').disabled"),true);
+  assert.match(await evaluate("document.getElementById('position-feedback').textContent"),/from its default position/);
+  await setControl('#position-element','back','change');
+  assert.match(await evaluate("document.getElementById('position-feedback').textContent"),/default position/);
+  console.log('PASS: displaced default controls show why they moved without claiming a saved position');
+
   // A real drag on the player-derived play/pause box creates a v2 position.
   await loadPreset('cassette');
   await setControl('[data-path="name"]','User Cassette','change');
