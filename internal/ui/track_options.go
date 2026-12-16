@@ -22,7 +22,8 @@ func trackPopupBounds(state app.AppState, anchor image.Rectangle, height int) im
 		top = anchor.Min.Y - h - 4
 	}
 	top = clamp(top, 8, height-h-8)
-	return image.Rect(anchor.Max.X-w, top, anchor.Max.X, top+h)
+	left := clamp(anchor.Max.X-w, 4, ScreenWidth-w-4)
+	return image.Rect(left, top, left+w, top+h)
 }
 
 func trackPopupRows(panel image.Rectangle, first, count int) []image.Rectangle {

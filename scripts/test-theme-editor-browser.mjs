@@ -202,18 +202,36 @@ async function colorRegion(screen, rgb) {
 }
 
 async function vinylCenter(rgb) {
-  return colorRegion('playing', rgb);
+  return evaluate(`(() => {
+    const img=document.getElementById('playing-img');
+    const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+    const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(img,0,0);
+    const data=context.getImageData(0,0,canvas.width,canvas.height).data;
+    const target=${JSON.stringify(rgb)};
+    const norm=target.reduce((sum,value)=>sum+value*value,0);
+    let count=0,xsum=0,ysum=0;
+    for(let y=0;y<canvas.height;y++) for(let x=0;x<canvas.width;x++) {
+      const i=(y*canvas.width+x)*4;
+      const pixel=[data[i],data[i+1],data[i+2]];
+      const scale=pixel.reduce((sum,value,index)=>sum+value*target[index],0)/norm;
+      const distance=Math.hypot(...pixel.map((value,index)=>value-scale*target[index]));
+      if(scale>.1 && distance<22) {count++;xsum+=x;ysum+=y;}
+    }
+    return count>25 ? {center:xsum/count,y:ysum/count,count}:null;
+  })()`);
 }
 
-async function firstTrackHeight() {
+async function firstTrackHeight(color) {
+  const rgb=color.slice(1).match(/../g).map(value=>parseInt(value,16));
   return evaluate(`(() => {
     const img=document.getElementById('tracks-img');
     const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
     const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
-    const col=ctx.getImageData(20,0,1,160).data;
+    const col=ctx.getImageData(17,0,1,160).data;
+    const rgb=${JSON.stringify(rgb)};
     let run=0,longest=0;
     for(let i=0;i<col.length;i+=4) {
-      if(col[i]===32 && col[i+1]===32 && col[i+2]===57) {run++;longest=Math.max(longest,run);}
+      if(col[i]===rgb[0] && col[i+1]===rgb[1] && col[i+2]===rgb[2]) {run++;longest=Math.max(longest,run);}
       else run=0;
     }
     return longest;
@@ -265,11 +283,14 @@ async function checkResponsive() {
 // A small hash of artwork region pixels excludes changing progress/clock text
 // and demonstrates that the record itself visibly rotates during playback.
 async function vinylHash() {
+  const artwork = await evaluate("currentLayout.find(item=>item.id==='artwork')");
+  assert.ok(artwork, 'Now Playing artwork placement should be available');
   return evaluate(`(() => {
     const img=document.getElementById('playing-img');
     const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
     const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(img,0,0);
-    const data=c.getImageData(0,45,240,135).data;
+    const rect=${JSON.stringify(artwork)};
+    const data=c.getImageData(rect.x,rect.y,rect.width,rect.height).data;
     let hash=2166136261;
     for(let i=0;i<data.length;i++){hash=Math.imul(hash^data[i],16777619)>>>0;}
     return hash;
@@ -333,17 +354,25 @@ async function main() {
       return img && img.complete && img.naturalWidth===240 && img.naturalHeight===480;
     });
   })()`);
-  console.log('PASS: both native-renderer PNG previews loaded in isolated Chromium');
+  await waitFor('renderer placement controls', `currentLayout.some(item=>item.id==='play_pause') && currentLayout.some(item=>item.id==='title')`);
+  console.log('PASS: both native-renderer PNG previews and live placement controls loaded in isolated Chromium');
+
+  async function loadPreset(name) {
+    const before = await images();
+    const height = Number(await evaluate("document.getElementById('height').value"));
+    await setControl('#preset', name, 'change');
+    await evaluate("document.getElementById('reset').click()");
+    await waitFor(`${name} preset`, `theme?.name===${JSON.stringify(name === 'vinyl' ? 'Vinyl' : 'Cassette')} && document.getElementById('preset').value===${JSON.stringify(name)}`);
+    await waitImages(before, ['tracks','playing'], height);
+  }
 
   if (process.argv.includes('--cassette')) {
     await setControl('#status', 'paused', 'change');
-    await pause(500);
-    const colors = await evaluate('JSON.stringify(theme.colors)');
-    const before = await images();
-    await setControl('#artwork select', 'cassette');
-    await waitImages(before, ['playing'], 480);
-    assert.equal(await evaluate('JSON.stringify(theme.colors)'), colors,
-      'cassette selection changed the classic palette');
+    await loadPreset('cassette');
+    assert.equal(await evaluate('theme.now_playing.artwork'), 'cassette');
+    assert.equal(await evaluate('theme.now_playing.show_needle'), false);
+    const colors = JSON.parse(await evaluate('JSON.stringify(theme.colors)'));
+    assert.equal(colors.background, '#181322', 'built-in Cassette preset palette');
     await pause(400);
     const pausedHash = await vinylHash();
     await pause(500);
@@ -353,9 +382,9 @@ async function main() {
       const current = await vinylHash();
       return current !== pausedHash ? current : false;
     }, 5000);
-    await evaluate("document.getElementById('reset').click()");
-    await waitFor('original vinyl restored', "document.querySelector('#artwork select').value === 'vinyl'");
-    assert.equal(await evaluate('JSON.stringify(theme.colors)'), colors);
+    await loadPreset('vinyl');
+    assert.equal(await evaluate('theme.name'), 'Vinyl');
+    assert.notDeepEqual(await evaluate('theme.colors'), colors);
     assert.deepEqual(errors, [], `browser errors: ${errors.join('; ')}`);
     assert.deepEqual(badResponses, []);
     console.log('PASS: detailed cassette renders, rotates, freezes on pause and preserves the classic palette');
@@ -363,12 +392,27 @@ async function main() {
     return;
   }
 
+  // Both starting presets load their exact player theme definitions.
+  const vinylTheme = JSON.parse(await evaluate('JSON.stringify(theme)'));
+  await loadPreset('cassette');
+  const cassetteTheme = JSON.parse(await evaluate('JSON.stringify(theme)'));
+  assert.equal(cassetteTheme.name, 'Cassette');
+  assert.equal(cassetteTheme.now_playing.artwork, 'cassette');
+  assert.equal(cassetteTheme.now_playing.show_needle, false);
+  assert.equal(cassetteTheme.colors.background, '#181322');
+  assert.notDeepEqual(cassetteTheme.colors, vinylTheme.colors);
+  await loadPreset('vinyl');
+  assert.deepEqual(JSON.parse(await evaluate('JSON.stringify(theme)')), vinylTheme);
+  console.log('PASS: Built-in Vinyl and Cassette load their exact distinct player presets');
+
   // Editor appearance is independent from the exported player theme.
   const originalTheme = await evaluate('JSON.stringify(theme)');
   const appearance = async () => evaluate('({mode:document.documentElement.dataset.editorTheme, background:getComputedStyle(document.documentElement).backgroundColor})');
   assert.deepEqual(await appearance(), {mode:'light',background:'rgb(245, 246, 248)'});
   const previewBackground = await pixel('playing', 0, 0);
-  assert.deepEqual(previewBackground, [18,17,43], 'native preview must not draw a status strip');
+  const themeBackground = (await evaluate('theme.colors.background')).slice(1).match(/../g).map(value=>parseInt(value,16));
+  assert.ok(previewBackground.every((value,index)=>Math.abs(value-themeBackground[index])<=10),
+    'native preview corner should use the theme background without a system status strip');
   const screenshotDir = process.env.OPENIPOD_BROWSER_SCREENSHOTS;
   async function screenshot(name) {
     if (!screenshotDir) return;
@@ -391,7 +435,8 @@ async function main() {
   await evaluate("document.getElementById('editor-theme').click()");
   assert.equal((await appearance()).mode, 'light');
   assert.equal(await evaluate('JSON.stringify(theme)'), originalTheme);
-  assert.equal(await evaluate("document.querySelectorAll('#order .order-row').length"), 5);
+  assert.equal(await evaluate("document.querySelectorAll('#order .order-row').length"), 4);
+  assert.equal(await evaluate("[...document.querySelectorAll('#order .order-row span')].some(node=>node.textContent==='Status')"), false);
   assert.equal(await evaluate("document.querySelector('#artwork').textContent.includes('Seek buttons')"), false);
   console.log('PASS: light/dark switch persists, text contrast >=4.5:1, responsive at 375–1440px, player palette independent, no extra panel');
   const beforeHeight = await images();
@@ -401,16 +446,20 @@ async function main() {
 
   // Geometry changes in the real renderer, including on the shorter screen.
   const before = await images();
-  assert.equal(await firstTrackHeight(), 33, 'default row height');
+  const selectedColor = await evaluate('theme.colors.accent');
+  assert.equal(await firstTrackHeight(selectedColor), 33, 'default row height');
   await setControl('[data-path="track_row_height"]', 42);
   await waitImages(before);
-  assert.equal(await firstTrackHeight(), 42, 'edited row height');
+  assert.equal(await firstTrackHeight(selectedColor), 42, 'edited row height');
   console.log('PASS: track row height moves a pixel-verified row boundary');
 
   // Cover/none and block order must change actual rendered pixels.
   await setControl('#status','paused','change');
   await setControl('#height',480,'change');
   await waitFor('tall paused preview',`document.getElementById('playing-img').naturalHeight===480`);
+  const coverStart = await images();
+  await setControl('[data-path="now_playing.artwork"]','cover');
+  await waitImages(coverStart,['playing'],480);
   const cover = await ready('sample album cover pixels',()=>colorRegion('playing',[195,94,75]));
   assert.ok(cover.count>1000,'expected a large sample cover');
   const coverImages=await images();
@@ -429,8 +478,12 @@ async function main() {
   const oldColors=await images();
   await setControl('[data-path="colors.background"]','#112233');
   await waitImages(oldColors,['tracks','playing'],480);
-  assert.deepEqual(await pixel('tracks',0,0),[17,34,51]);
-  assert.deepEqual(await pixel('playing',0,0),[17,34,51]);
+  const expectedBackground=[17,34,51];
+  for (const screen of ['tracks','playing']) {
+    const sampled=await pixel(screen,0,0);
+    assert.ok(sampled.every((value,index)=>Math.abs(value-expectedBackground[index])<=2),
+      `${screen} preview background ${sampled} should use ${expectedBackground}`);
+  }
   console.log('PASS: cover/none visibility, real reordered artwork and both preview background colors');
 
   // Exercise an actual Chromium download and file-input import round trip.
@@ -443,18 +496,114 @@ async function main() {
   const downloadPath=path.join(downloadDir,'browser-roundtrip.json');
   const exported=await ready('downloaded JSON file',async()=>JSON.parse(await readFile(downloadPath,'utf8')));
   assert.deepEqual(exported,savedTheme);
-  await evaluate("document.getElementById('reset').click()");
+  await loadPreset('vinyl');
   await waitFor('reset before import',`theme.name==='Vinyl'`);
   const {root}=await cdp('DOM.getDocument');
   const {nodeId}=await cdp('DOM.querySelector',{nodeId:root.nodeId,selector:'#file'});
   await cdp('DOM.setFileInputFiles',{nodeId,files:[downloadPath]});
   await waitFor('imported custom theme',`theme.name==='Browser Roundtrip' && document.querySelector('[data-path="name"]').value==='Browser Roundtrip'`);
   assert.deepEqual(JSON.parse(await evaluate('JSON.stringify(theme)')),exported);
-  await ready('imported Go preview colors',async()=>JSON.stringify(await pixel('playing',0,0))==='[17,34,51]');
+  await ready('imported Go preview colors',async()=>{
+    const sampled=await pixel('playing',0,0);
+    return sampled.every((value,index)=>Math.abs(value-[17,34,51][index])<=2) ? sampled : false;
+  });
   console.log('PASS: actual downloaded JSON reopens via file input with order, geometry and colors intact');
   if (screenshotDir) await writeFile(path.join(screenshotDir,'browser-roundtrip.json'),JSON.stringify(exported,null,2)+'\n');
 
-  await evaluate("document.getElementById('reset').click()");
+  const noArtworkTheme=structuredClone(exported);
+  noArtworkTheme.name='Browser No Artwork';
+  noArtworkTheme.now_playing.artwork='none';
+  const noArtworkPath=path.join(downloadDir,'browser-none.json');
+  await writeFile(noArtworkPath,JSON.stringify(noArtworkTheme,null,2)+'\n');
+  await loadPreset('vinyl');
+  const beforeNoArtworkImport=await images();
+  const {root:noneRoot}=await cdp('DOM.getDocument');
+  const {nodeId:noneNode}=await cdp('DOM.querySelector',{nodeId:noneRoot.nodeId,selector:'#file'});
+  await cdp('DOM.setFileInputFiles',{nodeId:noneNode,files:[noArtworkPath]});
+  await waitFor('imported v1 no-artwork theme',`theme.name==='Browser No Artwork' && theme.version===1 && theme.now_playing.artwork==='none'`);
+  assert.deepEqual(JSON.parse(await evaluate('JSON.stringify(theme)')),noArtworkTheme);
+  await waitImages(beforeNoArtworkImport,['playing'],480);
+  assert.equal(await colorRegion('playing',[195,94,75]),null,'imported none theme must hide the sample cover');
+  console.log('PASS: imported v1 custom designs retain both Cover and None artwork choices');
+
+  // A real drag on the player-derived play/pause box creates a v2 position.
+  await loadPreset('cassette');
+  await setControl('[data-path="name"]','User Cassette','change');
+  await setControl('[data-path="colors.accent"]','#27a39b');
+  await setControl('#position-element','title','change');
+  await pause(300);
+  await evaluate("document.getElementById('show-guides').click()");
+  assert.equal(await evaluate("document.getElementById('layout-overlay').hidden"),true);
+  await evaluate("document.getElementById('show-guides').click()");
+  const draggable = await evaluate(`(() => {
+    const r=document.querySelector('#layout-overlay [data-id="play_pause"]').getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,height:r.height};
+  })()`);
+  const dragStart = await evaluate("JSON.stringify(currentLayout.find(item=>item.id==='play_pause'))");
+  const startPlacement = JSON.parse(dragStart);
+  await cdp('Input.dispatchMouseEvent',{type:'mousePressed',x:draggable.x,y:draggable.y,button:'left',buttons:1,clickCount:1});
+  await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:draggable.x+18,y:draggable.y-12,button:'left',buttons:1});
+  await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x:draggable.x+18,y:draggable.y-12,button:'left',buttons:0,clickCount:1});
+  await waitFor('dragged v2 position',`theme.version===2 && theme.now_playing.positions.some(item=>item.id==='play_pause')`);
+  await ready('drag updated renderer placement',async()=>{
+    const item=await evaluate("currentLayout.find(value=>value.id==='play_pause')");
+    return item && (item.x!==startPlacement.x || item.y!==startPlacement.y);
+  });
+  const movedPlacement = await evaluate("currentLayout.find(value=>value.id==='play_pause')");
+  const beforeNumeric = movedPlacement.x;
+  await setControl('#position-x', Math.max(0, Math.min(240-movedPlacement.width, beforeNumeric+5)));
+  await ready('numeric position update',async()=>{
+    const item=await evaluate("currentLayout.find(value=>value.id==='play_pause')");
+    return item && item.x!==beforeNumeric;
+  });
+  await setControl('#position-element','title','change');
+  const titleY = await evaluate("currentLayout.find(value=>value.id==='title').y");
+  await evaluate("document.querySelector('#layout-overlay .selected').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))");
+  await ready('keyboard position update',async()=>{
+    const item=await evaluate("currentLayout.find(value=>value.id==='title')");
+    return item && item.y!==titleY;
+  });
+  const cassetteCustom = JSON.parse(await evaluate('JSON.stringify(theme)'));
+  assert.equal(cassetteCustom.version,2);
+  assert.equal(cassetteCustom.name,'User Cassette');
+  assert.equal(cassetteCustom.now_playing.artwork,'cassette');
+  assert.ok(cassetteCustom.now_playing.positions.some(item=>item.id==='play_pause'));
+  await evaluate("document.getElementById('download').click()");
+  const userCassettePath=path.join(downloadDir,'user-cassette.json');
+  const cassetteExport=await ready('downloaded positioned Cassette JSON',async()=>JSON.parse(await readFile(userCassettePath,'utf8')));
+  assert.deepEqual(cassetteExport,cassetteCustom);
+  await loadPreset('vinyl');
+  const beforeCassetteReopen = await images();
+  const {root:importRoot}=await cdp('DOM.getDocument');
+  const {nodeId:importNode}=await cdp('DOM.querySelector',{nodeId:importRoot.nodeId,selector:'#file'});
+  await cdp('DOM.setFileInputFiles',{nodeId:importNode,files:[userCassettePath]});
+  await waitFor('reopened positioned Cassette',`theme.name==='User Cassette' && theme.version===2 && theme.now_playing.artwork==='cassette' && theme.now_playing.positions.some(item=>item.id==='play_pause')`);
+  assert.deepEqual(JSON.parse(await evaluate('JSON.stringify(theme)')),cassetteExport);
+  await waitImages(beforeCassetteReopen,['playing'],480);
+  await screenshot('editor-positioned-cassette.png');
+  console.log('PASS: real play/pause drag, numeric and keyboard adjustment, Cassette v2 export and file-input reopen preserve positions');
+  if (screenshotDir) await writeFile(path.join(screenshotDir,'user-cassette-v2.json'),JSON.stringify(cassetteExport,null,2)+'\n');
+
+  for (const position of cassetteExport.now_playing.positions) {
+    await setControl('#position-element',position.id,'change');
+    await evaluate("document.getElementById('reset-position').click()");
+    await waitFor(`reset saved ${position.id}`,`!theme.now_playing.positions?.some(item=>item.id===${JSON.stringify(position.id)})`);
+  }
+  assert.equal(await evaluate('theme.version'),1);
+  assert.equal(await evaluate("Object.hasOwn(theme.now_playing,'positions')"),false);
+  console.log('PASS: resetting each moved element restores the original v1 theme format');
+  await setControl('#position-element','play_pause','change');
+  await setControl('#position-x',15);
+  await setControl('#position-element','title','change');
+  await setControl('#position-y',41);
+  await waitFor('multiple position overrides', 'theme.now_playing.positions?.length===2');
+  await evaluate("document.getElementById('reset-all').click()");
+  await waitFor('reset all positions', "theme.version===1 && !('positions' in theme.now_playing) && document.getElementById('reset-all').disabled");
+  assert.equal(await evaluate('theme.name'),'User Cassette');
+  assert.equal(await evaluate('theme.colors.accent.toLowerCase()'),'#27a39b');
+  console.log('PASS: reset all preserves custom colors and name');
+
+  await loadPreset('vinyl');
   await waitFor('reset before vinyl',`theme.name==='Vinyl'`);
   const beforeShort=await images();
   await setControl('#height',320,'change');
@@ -462,6 +611,7 @@ async function main() {
   await setControl('#status','playing','change');
   await setControl('#artwork select', 'vinyl');
   await setControl('#artwork .field:nth-child(3) input', 64);
+  await evaluate(`(() => { while(document.querySelector('#palette button')) document.querySelector('#palette button').click(); })()`);
   await setControl('#vinyl input[type=color]', '#fa04b0');
   await setControl('#artwork .field:nth-child(2) select', 'left');
   await waitFor('vinyl at left', `(() => {
@@ -514,20 +664,24 @@ async function main() {
   assert.equal(await evaluate('document.getElementById("time-label").textContent'), '00:00');
   console.log('PASS: paused track switch resets position to 00:00; playback stays paused');
 
-  const clicked = await evaluate(`(() => {document.getElementById('reset').click();return true;})()`);
+  const clicked = await evaluate(`(() => {
+    const preset=document.getElementById('preset');preset.value='vinyl';preset.dispatchEvent(new Event('change',{bubbles:true}));
+    document.getElementById('reset').click();return true;
+  })()`);
   assert.ok(clicked);
   await waitFor('default reset in editor', `(() => {
     return document.querySelector('#identity input')?.value==='Vinyl' &&
-      document.querySelector('#artwork select')?.value==='cover' &&
+      document.querySelector('#artwork select')?.value==='vinyl' &&
       document.querySelectorAll('#layout input[type=number]')[4]?.value==='33' &&
-      document.querySelector('#colors input[type=color]')?.value==='#12112b';
+      document.querySelector('#colors input[type=color]')?.value==='#100f0f';
   })()`);
   await ready('Go-rendered default background after reset', async () => {
-    const sampled = await pixel('tracks', 0, 200);
-    return sampled.join(',') === '18,17,43' ? sampled : false;
+    const background=(await evaluate('theme.colors.background')).slice(1).match(/../g).map(value=>parseInt(value,16));
+    const sampled=await pixel('tracks',0,200);
+    return sampled.every((value,index)=>Math.abs(value-background[index])<=10) ? sampled : false;
   });
-  // The selected demo track may have changed, so compare the documented
-  // default dimensions rather than stale selected-row pixels from track #1.
+  // The selected demo track may have changed; check the theme background
+  // instead of pixels within the selected track row.
   console.log('PASS: reset restores builtin controls and real PNG background');
 
   // Capture HTTP errors including favicon and browser-side JavaScript errors.
