@@ -292,7 +292,7 @@ the same logical layout and rasterizes text at the backend's pixel scale.
 The player's catalog includes an embedded Cassette theme before imported
 JSON themes. It keeps the classic vinyl layout and controls with a purple
 grain background and an embedded portable-player frame around the animated
-cassette. The frame and tape PNGs decode lazily once per Display. Its reserved
+cassette. The frame and tape PNGs decode once and are shared read-only. Its reserved
 ID `builtin/cassette` cannot collide with a theme filename; no extra settings
 fields or color presets are introduced. Back is visible on every inner
 screen; Repeat and Shuffle remain interactive even in a legacy theme with
@@ -301,3 +301,9 @@ Embedded JPEG/PNG cover art is decoded and bounded by the library adapter
 when App selects a new track in a cover theme. UI reads no audio files.
 The loopback-only browser editor calls the same renderer with sample state
 and never receives filesystem paths from the browser.
+Version 1 uses the built-in layout rules. Version 2 stores individual
+Now Playing elements as fractions of their available movement along each
+axis. The editor reads actual element bounds from `/layout`. The renderer
+and hit testing apply the same placement rules to each phone's canvas.
+Controls can cover artwork. If two controls collide, the last moved takes
+priority and the editor shows the adjustment.

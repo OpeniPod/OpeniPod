@@ -11,6 +11,13 @@ The current Go app provides a graphical window, a local music library,
 MP3 and FLAC playback, and persistent volume, equalizer, repeat and shuffle
 settings. Use the keyboard to develop and test on a laptop or in QEMU.
 
+## Use a phone as a dedicated player
+
+Follow the [Phosh player installation and recovery guide](docs/phosh-player.md)
+to boot Nura into a lock screen, OpeniPod and a limited system shade. It
+includes the required package, user services, exact panel setup and rollback.
+For a normal desktop with optional autostart, see [Phosh autostart](docs/phosh.md).
+
 ## Customize the design
 
 Run `make theme-editor` and open <http://127.0.0.1:8765/>.
