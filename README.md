@@ -179,7 +179,7 @@ The last played track and position are checkpointed during playback (every
 five seconds when the position changes) and pending changes are saved before
 shutdown. On startup, an available last track is prepared in pause at the
 restored position. Home selects **Continue listening** and shows the track
-and position. Press Enter or tap the row to resume in Now Playing. If the track has been
+and position. Press Enter or tap the track at the top to resume in Now Playing. If the track has been
 removed or can no longer be decoded, the app opens normally and allows
 selecting another track. On Linux the default
 file is `$XDG_CONFIG_HOME/openipod/settings.json`, or
@@ -188,8 +188,8 @@ Use `--settings-file /path/to/settings.json` to choose another location.
 A missing file starts with default settings (volume 50%, equalizer off); an invalid file causes
 a startup error. Parent directories are created on the first save.
 
-In **Settings**, move from **Update Library** down to **Equalizer** with `j` or
-↓. Enter cycles **Off → Bass boost → Vocal → Off**. The selected preset applies
+Open **Now Playing → ⋯ → Equalizer** and select **Off**, **Bass boost** or
+**Vocal**. The selected preset applies
 to the current and subsequent tracks without restarting playback or changing
 the volume setting. It also works while paused and is restored after a restart.
 Older settings files without an equalizer field use Off; an unknown preset
@@ -200,21 +200,20 @@ emphasizes the speech range. Enabled presets reserve headroom to avoid overload,
 so their overall loudness can be lower than Off. No additional audio dependency
 is required.
 
-Settings also exposes **Volume**, **Repeat**, and **Shuffle**. Enter changes the
-selected value; the on-screen rows do the same. Volume still uses the global
-minus/plus controls. Repeat cycles **Off → All → One → Off**; Shuffle toggles a
+Use **Settings → Volume** to adjust the player volume. The physical phone
+buttons change the system volume in Phosh. Now Playing provides **Repeat**
+and **Shuffle**. Repeat cycles **Off → All → One → Off**. Shuffle toggles a
 per-pass random order without duplicate tracks. Repeat One takes priority at
 automatic completion, but manual Next/Previous still work. With Repeat Off,
 automatic playback stops at the end; manual navigation still wraps. Modes are
 restored after restart and default to Off in older files. See the
 [shuffle research and behavior](docs/repeat-shuffle.md) for details and tests.
 
-**Sleep timer** in Settings cycles **Off → 15 min → 30 min → 60 min → Off**
-with Enter or a tap. Selecting a new interval restarts its countdown; Off
-cancels it. Settings shows the interval and time remaining, and Now Playing
-shows a compact countdown. At expiry, playback pauses at its current position
-and the app stays open. Repeat and Shuffle do not restart playback after expiry;
-press Play or choose a track to continue manually.
+Open **Now Playing → ⋯ → Sleep Timer**. Drag the hours, minutes and
+seconds sliders and choose **Set timer**. To cancel, choose **Turn off**.
+The menu and Now Playing show the remaining time. At expiry, playback
+pauses at its current position and the player stays open. Press Play
+or choose a track to continue.
 
 The countdown continues while paused, while navigating, and across track
 changes. The timer belongs to the current session and starts Off after a

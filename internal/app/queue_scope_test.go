@@ -195,3 +195,85 @@ func BenchmarkQueueWholeLibrary(b *testing.B) {
 		})
 	}
 }
+
+func TestQueueResumesAtRemovedFavorite(t *testing.T) {
+	for _, shuffle := range []bool{false, true} {
+		for _, during := range []bool{false, true} {
+			for _, repeat := range []RepeatMode{RepeatOff, RepeatOne} {
+				t.Run(fmt.Sprintf("shuffle=%t/during=%t/repeat=%s", shuffle, during, repeat), func(t *testing.T) {
+					checkQueueAfterRemoval(t, shuffle, during, repeat)
+				})
+			}
+		}
+	}
+}
+
+func checkQueueAfterRemoval(t *testing.T, shuffle, during bool, repeat RepeatMode) {
+	s := playbackState(5, shuffle, repeat)
+	s.Settings.LikedTrackIDs = []music.TrackID{"0", "1", "2", "3"}
+	s, commands := Reduce(s, PlayLikes{TrackID: "1"})
+	s = confirmPlayback(t, s, commands)
+	var prev, next music.TrackID = "0", "2"
+	if shuffle {
+		s.playbackOrder = []music.TrackID{"2", "1", "0", "3"}
+		prev, next = next, prev
+	}
+	if !during {
+		s, _ = Reduce(s, TrackLikeChanged{TrackID: "1"})
+	}
+	for range 2 {
+		s, _ = Reduce(s, TrackQueued{TrackID: "4"})
+	}
+	s, commands = Reduce(s, NextPressed{})
+	s = confirmPlayback(t, s, commands)
+	if during {
+		s, _ = Reduce(s, TrackLikeChanged{TrackID: "1"})
+	}
+	if s.Player.Track.ID != "4" {
+		t.Fatalf("first request played %q, want 4", s.Player.Track.ID)
+	}
+	before := s.clone()
+	entries := s.QueueEntries()
+	if !reflect.DeepEqual(s, before) {
+		t.Fatal("preview mutated playback")
+	}
+	if len(entries) < 2 || !entries[0].Manual || entries[0].Track.ID != "4" ||
+		entries[1].Manual || entries[1].Track.ID != next {
+		t.Errorf("preview = %+v, want request 4 followed by %s", entries, next)
+	}
+	back, commands := Reduce(s, PreviousPressed{})
+	back = confirmPlayback(t, back, commands)
+	if back.Player.Track.ID != prev || !slices.Equal(back.Queue.TrackIDs, []music.TrackID{"4"}) {
+		t.Errorf("Previous played %q, pending %v, want %q with 4 pending", back.Player.Track.ID, back.Queue.TrackIDs, prev)
+	}
+	for _, want := range []music.TrackID{"4", next} {
+		s, commands = Reduce(s, TrackFinished{})
+		s = confirmPlayback(t, s, commands)
+		if s.Player.Track.ID != want {
+			t.Fatalf("played %q, want %q", s.Player.Track.ID, want)
+		}
+	}
+}
+
+func TestQueueStopsAfterRemovedFinalFavorite(t *testing.T) {
+	for _, shuffle := range []bool{false, true} {
+		s := playbackState(4, shuffle, RepeatOff)
+		s.Settings.LikedTrackIDs = []music.TrackID{"0", "1", "2"}
+		s, commands := Reduce(s, PlayLikes{TrackID: "2"})
+		s = confirmPlayback(t, s, commands)
+		if shuffle {
+			s.playbackOrder = []music.TrackID{"1", "0", "2"}
+		}
+		s, _ = Reduce(s, TrackQueued{TrackID: "3"})
+		s, _ = Reduce(s, TrackLikeChanged{TrackID: "2"})
+		if entries := s.QueueEntries(); len(entries) != 1 || entries[0].Track.ID != "3" {
+			t.Errorf("shuffle=%t: preview wrapped past last favorite: %+v", shuffle, entries)
+		}
+		s, commands = Reduce(s, TrackFinished{})
+		s = confirmPlayback(t, s, commands)
+		s, commands = Reduce(s, TrackFinished{})
+		if len(commands) != 0 || s.Player.Status != StatusStopped || s.Player.Track.ID != "3" {
+			t.Errorf("shuffle=%t: playback did not stop after the request", shuffle)
+		}
+	}
+}

@@ -283,6 +283,10 @@ func layoutFor(state app.AppState) screenLayout {
 }
 
 func layoutForSize(state app.AppState, height int) screenLayout {
+	return layoutForTheme(state, height, activeTheme(state))
+}
+
+func layoutForTheme(state app.AppState, height int, defaultTheme theme.Theme) screenLayout {
 	height = max(ScreenHeight, height)
 	contentBottom := height - 101
 	errorTop := height - 100
@@ -290,7 +294,6 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 	footerRule := height - 66
 	transportBottom := height - 36
 	rowHeight, rowStep, rowMargin := trackRowHeight, trackRowStep, margin
-	defaultTheme := activeTheme(state)
 	rowHeight, rowStep, rowMargin = defaultTheme.TrackRowHeight, defaultTheme.TrackRowHeight+defaultTheme.TrackGap, defaultTheme.Margin
 	trackListBottom := height - 58
 	if state.Screen == app.ScreenTracks && state.Library.Refreshing {

@@ -9,6 +9,36 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
+func TestEditorReportsShiftedDefaultControl(t *testing.T) {
+	const height = 480
+	visual := theme.Default()
+	s := themeUITestState(visual, app.ScreenNowPlaying)
+	original := layoutForSize(s, height)
+	visual.Version = theme.PositionedVersion
+	visual.NowPlaying.Positions = []theme.Position{{
+		ID: "title", X: theme.PositionScale / 2,
+		Y: original.playPause.Min.Y * theme.PositionScale / (height - original.titleText.Dy()),
+	}}
+	s = themeUITestState(visual, app.ScreenNowPlaying)
+	seen := map[string]bool{}
+	for _, p := range NowPlayingElements(s, height) {
+		seen[p.ID] = true
+		switch p.ID {
+		case "play_pause":
+			if !p.Adjusted || image.Pt(p.X, p.Y) == original.playPause.Min {
+				t.Fatalf("unreported displacement from %v: %+v", original.playPause, p)
+			}
+		case "title", "back":
+			if p.Adjusted {
+				t.Fatalf("unchanged requested or default position marked adjusted: %+v", p)
+			}
+		}
+	}
+	if !seen["play_pause"] || !seen["title"] || !seen["back"] {
+		t.Fatalf("missing controls: %v", seen)
+	}
+}
+
 func TestPositionedControlsFollowPlayerAndPreview(t *testing.T) {
 	visual := theme.Default()
 	visual.Version = theme.PositionedVersion

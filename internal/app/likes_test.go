@@ -198,6 +198,159 @@ func TestLikesPlaybackHandlesRemovedTracksAndCanReturnToLibrary(t *testing.T) {
 	}
 }
 
+func TestRemovingCurrentFavoriteContinuesFromItsFormerPosition(t *testing.T) {
+	for _, shuffle := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shuffle=%t", shuffle), func(t *testing.T) {
+			state := playbackState(3, shuffle, RepeatOff)
+			for _, id := range []music.TrackID{"0", "1", "2"} {
+				state, _ = Reduce(state, TrackLikeChanged{TrackID: id, Liked: true})
+			}
+			started, commands := Reduce(state, PlayLikes{TrackID: "1"})
+			state = confirmPlayback(t, started, commands)
+			if shuffle {
+				state.playbackOrder = []music.TrackID{"0", "1", "2"}
+			}
+			state, _ = Reduce(state, TrackLikeChanged{TrackID: "1"})
+
+			for _, tc := range []struct {
+				event Event
+				want  music.TrackID
+			}{{NextPressed{}, "2"}, {PreviousPressed{}, "0"}} {
+				next, commands := Reduce(state, tc.event)
+				next = confirmPlayback(t, next, commands)
+				if next.Player.Track.ID != tc.want {
+					t.Fatalf("%T after removing current favorite played %q, want %q", tc.event, next.Player.Track.ID, tc.want)
+				}
+			}
+
+			next, commands := Reduce(state, TrackFinished{})
+			next = confirmPlayback(t, next, commands)
+			if next.Player.Track.ID != "2" {
+				t.Fatalf("completion after removing current favorite played %q, want 2", next.Player.Track.ID)
+			}
+		})
+	}
+}
+
+func TestRemovingCurrentFavoriteWithRepeatOneDoesNotReplayIt(t *testing.T) {
+	for _, shuffle := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shuffle=%t", shuffle), func(t *testing.T) {
+			state := playbackState(3, shuffle, RepeatOne)
+			for _, id := range []music.TrackID{"0", "1", "2"} {
+				state, _ = Reduce(state, TrackLikeChanged{TrackID: id, Liked: true})
+			}
+			started, commands := Reduce(state, PlayLikes{TrackID: "1"})
+			state = confirmPlayback(t, started, commands)
+			if shuffle {
+				state.playbackOrder = []music.TrackID{"0", "1", "2"}
+			}
+			state, _ = Reduce(state, TrackLikeChanged{TrackID: "1"})
+			next, commands := Reduce(state, TrackFinished{})
+			next = confirmPlayback(t, next, commands)
+			if next.Player.Track.ID != "2" {
+				t.Fatalf("RepeatOne replayed a removed favorite or skipped ahead: got %q, want 2", next.Player.Track.ID)
+			}
+		})
+	}
+}
+
+func TestShuffleGapMovesWhenEarlierFavoriteIsRemoved(t *testing.T) {
+	state := playbackState(4, true, RepeatOff)
+	for _, id := range []music.TrackID{"0", "1", "2", "3"} {
+		state, _ = Reduce(state, TrackLikeChanged{TrackID: id, Liked: true})
+	}
+	started, commands := Reduce(state, PlayLikes{TrackID: "2"})
+	state = confirmPlayback(t, started, commands)
+	state.playbackOrder = []music.TrackID{"0", "1", "2", "3"}
+	state, _ = Reduce(state, TrackLikeChanged{TrackID: "2"})
+	state, _ = Reduce(state, TrackLikeChanged{TrackID: "0"})
+	next, commands := Reduce(state, TrackFinished{})
+	next = confirmPlayback(t, next, commands)
+	if next.Player.Track.ID != "3" {
+		t.Fatalf("completion used stale shuffle gap: got %q, want 3", next.Player.Track.ID)
+	}
+}
+
+func TestRemovingFinalFavoriteRespectsPassEndAndRepeatAllWraps(t *testing.T) {
+	for _, shuffle := range []bool{false, true} {
+		for _, repeat := range []RepeatMode{RepeatOff, RepeatAll} {
+			t.Run(fmt.Sprintf("shuffle=%t/repeat=%s", shuffle, repeat), func(t *testing.T) {
+				state := playbackState(3, shuffle, repeat)
+				for _, id := range []music.TrackID{"0", "1", "2"} {
+					state, _ = Reduce(state, TrackLikeChanged{TrackID: id, Liked: true})
+				}
+				started, commands := Reduce(state, PlayLikes{TrackID: "2"})
+				state = confirmPlayback(t, started, commands)
+				if shuffle {
+					state.playbackOrder = []music.TrackID{"0", "1", "2"}
+				}
+				state, _ = Reduce(state, TrackLikeChanged{TrackID: "2"})
+				next, commands := Reduce(state, TrackFinished{})
+				if repeat == RepeatOff {
+					if next.Player.Status != StatusStopped || len(commands) != 0 {
+						t.Fatalf("final removed favorite did not stop at pass end: %+v, %v", next.Player, commands)
+					}
+					return
+				}
+				next = confirmPlayback(t, next, commands)
+				if (!shuffle && next.Player.Track.ID != "0") ||
+					(shuffle && !slices.Contains([]music.TrackID{"0", "1"}, next.Player.Track.ID)) {
+					t.Fatalf("RepeatAll did not wrap after final removed favorite: got %q", next.Player.Track.ID)
+				}
+			})
+		}
+	}
+}
+
+func TestManualNavigationWrapsFromRemovedFinalFavorite(t *testing.T) {
+	for _, shuffle := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shuffle=%t", shuffle), func(t *testing.T) {
+			state := playbackState(3, shuffle, RepeatOff)
+			for _, id := range []music.TrackID{"0", "1", "2"} {
+				state, _ = Reduce(state, TrackLikeChanged{TrackID: id, Liked: true})
+			}
+			started, commands := Reduce(state, PlayLikes{TrackID: "2"})
+			state = confirmPlayback(t, started, commands)
+			if shuffle {
+				state.playbackOrder = []music.TrackID{"0", "1", "2"}
+			}
+			state, _ = Reduce(state, TrackLikeChanged{TrackID: "2"})
+
+			for _, tc := range []struct {
+				event Event
+				want  music.TrackID
+			}{{NextPressed{}, "0"}, {PreviousPressed{}, "1"}} {
+				next, commands := Reduce(state, tc.event)
+				next = confirmPlayback(t, next, commands)
+				if next.Player.Track.ID != tc.want {
+					t.Fatalf("%T after removing final favorite played %q, want %q", tc.event, next.Player.Track.ID, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestRestoringCurrentFavoritePreservesShuffleOrder(t *testing.T) {
+	s := playbackState(4, true, RepeatOff)
+	for _, id := range []music.TrackID{"0", "1", "2"} {
+		s, _ = Reduce(s, TrackLikeChanged{TrackID: id, Liked: true})
+	}
+	s, commands := Reduce(s, PlayLikes{TrackID: "1"})
+	s = confirmPlayback(t, s, commands)
+	s.playbackOrder = []music.TrackID{"0", "1", "2"}
+	s, _ = Reduce(s, TrackLikeChanged{TrackID: "1"})
+	s, _ = Reduce(s, TrackLikeChanged{TrackID: "3", Liked: true})
+	s, _ = Reduce(s, TrackLikeChanged{TrackID: "1", Liked: true})
+	if !slices.Equal(s.playbackOrder, []music.TrackID{"0", "1", "2", "3"}) {
+		t.Fatalf("re-adding the current track moved it to the end of the pass: %v", s.playbackOrder)
+	}
+	s, commands = Reduce(s, TrackFinished{})
+	s = confirmPlayback(t, s, commands)
+	if s.Player.Track.ID != "2" {
+		t.Fatalf("expected to continue after restored favorite, got %q", s.Player.Track.ID)
+	}
+}
+
 func TestAddingLikeKeepsTheCurrentShufflePass(t *testing.T) {
 	state := playbackState(5, true, RepeatOff)
 	for _, id := range []music.TrackID{"1", "3"} {

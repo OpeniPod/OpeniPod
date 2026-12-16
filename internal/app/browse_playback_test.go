@@ -154,6 +154,30 @@ func startAlbumPlayback(t *testing.T, tracks []music.Track, settings SettingsSta
 	return confirmPlayback(t, state, commands)
 }
 
+func TestNowPlayingBackUsesTheScreenThatOpenedIt(t *testing.T) {
+	s := startAlbumPlayback(t, browseLibrary(), DefaultSettings(), 0)
+	for _, want := range []Screen{ScreenAlbumTracks, ScreenAlbums, ScreenHome} {
+		s, _ = Reduce(s, BackPressed{})
+		if s.Screen != want {
+			t.Fatalf("Back opened %v, want %v", s.Screen, want)
+		}
+	}
+	s, _ = Reduce(s, HomeHeroActivated{TrackID: s.Player.Track.ID})
+	if s.Screen != ScreenNowPlaying {
+		t.Fatal("Home did not open the playing track")
+	}
+	s, _ = Reduce(s, BackPressed{})
+	if s.Screen != ScreenHome || len(playbackTracks(s)) != 3 {
+		t.Fatalf("Back changed the active collection or opened a stale album: screen=%v", s.Screen)
+	}
+	s = startAlbumPlayback(t, browseLibrary(), DefaultSettings(), 0)
+	s, _ = Reduce(s, LibraryLoaded{Tracks: browseLibrary()[3:]})
+	s, _ = Reduce(s, BackPressed{})
+	if s.Screen != ScreenAlbums {
+		t.Fatalf("Back opened the deleted album: screen=%v", s.Screen)
+	}
+}
+
 func TestAlbumManualNavigationAndAutomaticRepeatAreScoped(t *testing.T) {
 	for _, mode := range []RepeatMode{RepeatOff, RepeatAll, RepeatOne} {
 		t.Run("repeat="+mode.String(), func(t *testing.T) {
@@ -292,7 +316,7 @@ func TestAlbumPlaybackScopeIsSessionOnlyAcrossRestore(t *testing.T) {
 	settings := state.Settings
 	state, _ = Reduce(state, SettingsLoaded{Settings: settings})
 	state, _ = Reduce(state, PlaybackRestored{Track: state.Player.Track, Position: 10})
-	if state.PlaybackSource != PlaybackLibrary || state.albumReturn || state.playbackAlbum != (AlbumKey{}) ||
+	if state.PlaybackSource != PlaybackLibrary || state.playbackAlbum != (AlbumKey{}) ||
 		len(playbackTracks(state)) != len(state.Library.Tracks) {
 		t.Fatalf("restore retained the session-only album scope: %+v", state)
 	}

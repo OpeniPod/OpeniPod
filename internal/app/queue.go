@@ -57,14 +57,19 @@ func (s AppState) QueueEntries() []QueueEntry {
 	}
 	// Resolve the collection once for the lookahead. Repeatedly sorting
 	// the same album or filtering Favorites for every row stalls scrolling.
-	s.Library.Tracks = playbackTracks(s)
-	s.PlaybackSource = PlaybackLibrary
-	limit := min(previewLimit, len(s.Library.Tracks))
+	// Keep the full library to locate a removed favorite in library order.
+	tracks := playbackTracks(s)
+	limit := min(previewLimit, len(tracks))
 	if s.Settings.Repeat == RepeatOne {
 		limit = min(limit, 1)
 	}
-	for _, track := range s.UpcomingTracks(limit) {
-		entries = append(entries, QueueEntry{Track: track})
+	for range limit {
+		next, commands := nextInPass(s, tracks, false)
+		if len(commands) == 0 {
+			break
+		}
+		entries = append(entries, QueueEntry{Track: next.Player.Track})
+		s = next
 	}
 	return entries
 }
@@ -140,7 +145,7 @@ func playQueuedTrack(state AppState, manual bool) (AppState, []command) {
 			continue
 		}
 		anchor := state.automaticTrackID()
-		state, commands := startNextTrack(state, state.Library.Tracks[index], manual)
+		state, commands := beginPlayback(state, state.Library.Tracks[index], manual)
 		state.Queue.playing, state.Queue.anchor = true, anchor
 		if !state.Queue.played[id] {
 			state.Queue.clonePlayed(1)

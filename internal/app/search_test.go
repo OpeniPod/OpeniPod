@@ -141,7 +141,7 @@ func TestSearchSelectionSwitchesLikesAndAlbumToLibraryPlayback(t *testing.T) {
 			state := AppState{
 				Screen: ScreenSearch, Library: LibraryState{Tracks: tracks},
 				Search:         SearchState{Results: []music.Track{tracks[2]}},
-				PlaybackSource: source, albumReturn: true,
+				PlaybackSource: source,
 			}
 			if source == PlaybackLikes {
 				state.Settings.LikedTrackIDs = []music.TrackID{"one"}
@@ -149,7 +149,7 @@ func TestSearchSelectionSwitchesLikesAndAlbumToLibraryPlayback(t *testing.T) {
 				state.playbackAlbum = albumKey(tracks[0])
 			}
 			started, commands := Reduce(state, SelectPressed{})
-			if started.PlaybackSource != PlaybackLibrary || started.albumReturn ||
+			if started.PlaybackSource != PlaybackLibrary ||
 				len(playbackTracks(started)) != len(tracks) || started.Player.Track.ID != "three" {
 				t.Fatalf("search selection retained %q scope: %+v", source, started)
 			}
