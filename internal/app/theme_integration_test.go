@@ -50,7 +50,7 @@ func themeIntegrationRun(t *testing.T, path, dir string, events []app.Event) (ap
 
 func themeIntegrationChoose(n int) []app.Event {
 	steps := []app.Event{
-		app.Scroll{Delta: 2}, app.SelectPressed{},
+		app.Scroll{Delta: app.HomeSettings}, app.SelectPressed{},
 		app.Scroll{Delta: app.SettingsThemes},
 	}
 	for i := 0; i < n; i++ {
@@ -199,7 +199,7 @@ func TestThemeMalformedSettingsUsesDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, _ := themeIntegrationRun(t, path, dir, nil)
-	if state.Settings != app.DefaultSettings() || state.SelectedTheme() != nil {
+	if !state.Settings.Equal(app.DefaultSettings()) || state.SelectedTheme() != nil {
 		t.Fatalf("malformed settings did not recover: %+v", state.Settings)
 	}
 	original, err := os.ReadFile(path)

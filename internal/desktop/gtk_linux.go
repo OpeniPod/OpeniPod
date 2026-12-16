@@ -17,12 +17,15 @@ const (
 	gdkButtonPressMask   = 1 << 8
 	gdkButtonReleaseMask = 1 << 9
 	gdkKeyPressMask      = 1 << 10
+	gdkEnterNotifyMask   = 1 << 12
+	gdkLeaveNotifyMask   = 1 << 13
 	gdkFocusChangeMask   = 1 << 14
 	gdkScrollMask        = 1 << 21
 	gdkSmoothScrollMask  = 1 << 23
 
 	gtkEventMask = gdkPointerMotionMask | gdkButtonPressMask | gdkButtonReleaseMask |
-		gdkKeyPressMask | gdkFocusChangeMask | gdkScrollMask | gdkSmoothScrollMask
+		gdkKeyPressMask | gdkEnterNotifyMask | gdkLeaveNotifyMask | gdkFocusChangeMask |
+		gdkScrollMask | gdkSmoothScrollMask
 )
 
 type gtkCallbacks struct {
@@ -30,6 +33,7 @@ type gtkCallbacks struct {
 	// Key receives the GDK/XKB key symbol and unmodified GDK modifier masks.
 	Key     func(keyval, state uint32) bool
 	Pointer func(x, y float64, kind int) bool
+	Leave   func()
 	Scroll  func(delta int) bool
 	Blur    func()
 	Close   func()
@@ -70,6 +74,7 @@ type gtkAPI struct {
 	gIdleAdd                 func(uintptr, uintptr) uint32
 	signalConnectData        func(uintptr, string, uintptr, uintptr, uintptr, int32) uintptr
 	eventGetKeyval           func(uintptr, *uint32) int32
+	keyvalToUnicode          func(uint32) uint32
 	eventGetState            func(uintptr, *uint32) int32
 	eventGetCoords           func(uintptr, *float64, *float64) int32
 	eventGetButton           func(uintptr, *uint32) int32
@@ -180,6 +185,7 @@ func loadGTK() {
 		{"g_idle_add", &a.gIdleAdd},
 		{"g_signal_connect_data", &a.signalConnectData},
 		{"gdk_event_get_keyval", &a.eventGetKeyval},
+		{"gdk_keyval_to_unicode", &a.keyvalToUnicode},
 		{"gdk_event_get_state", &a.eventGetState},
 		{"gdk_event_get_coords", &a.eventGetCoords},
 		{"gdk_event_get_button", &a.eventGetButton},
@@ -238,6 +244,15 @@ func (w *gtkWindow) connectSignals() error {
 		}},
 		{w.drawingArea, "motion-notify-event", func(_ uintptr, event, _ uintptr) int32 {
 			return w.pointerEvent(event, 3)
+		}},
+		{w.drawingArea, "enter-notify-event", func(_ uintptr, event, _ uintptr) int32 {
+			return w.pointerEvent(event, 3)
+		}},
+		{w.drawingArea, "leave-notify-event", func(_ uintptr, _ uintptr, _ uintptr) int32 {
+			if w.callbacks.Leave != nil {
+				w.callbacks.Leave()
+			}
+			return 0
 		}},
 		{w.drawingArea, "scroll-event", func(_ uintptr, event, _ uintptr) int32 {
 			return w.scrollEvent(event)

@@ -16,23 +16,20 @@ import (
 
 func TestEqualizerPersistsAndAppliesAcrossAppRestarts(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		presses int
-		want    app.EqualizerPreset
+		name string
+		want app.EqualizerPreset
 	}{
-		{"bass boost", 1, app.EqualizerBassBoost},
-		{"vocal", 2, app.EqualizerVocal},
-		{"back to off", 3, app.EqualizerOff},
+		{"bass boost", app.EqualizerBassBoost},
+		{"vocal", app.EqualizerVocal},
+		{"off", app.EqualizerOff},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			events := []app.Event{
 				app.SelectPressed{}, app.SelectPressed{}, // Start the first track.
-				app.BackPressed{}, app.Scroll{Delta: 2}, app.SelectPressed{},
-				app.Scroll{Delta: 1},
-			}
-			for i := 0; i < test.presses; i++ {
-				events = append(events, app.SelectPressed{})
+				app.TrackOptionsChanged{Page: app.TrackOptionsMenu},
+				app.TrackOptionsChanged{Page: app.TrackOptionsEqualizer},
+				app.EqualizerSelected{Preset: test.want},
 			}
 			events = append(events, app.VolumeChanged{Delta: 20}, app.QuitRequested{})
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -97,7 +94,10 @@ func TestEqualizerPlayerErrorsHaveContextAndClosePlayer(t *testing.T) {
 			sentinel := errors.New("equalizer unavailable")
 			p := &failingEqualizerPlayer{Fake: player.NewFake(), failOn: test.failOn, err: sentinel}
 			application := app.New(p, library.NewFake(), storage.NewMemory(50), eventInput{events: []app.Event{
-				app.Scroll{Delta: 2}, app.SelectPressed{}, app.Scroll{Delta: 1}, app.SelectPressed{},
+				app.SelectPressed{}, app.SelectPressed{},
+				app.TrackOptionsChanged{Page: app.TrackOptionsMenu},
+				app.TrackOptionsChanged{Page: app.TrackOptionsEqualizer},
+				app.EqualizerSelected{Preset: app.EqualizerBassBoost},
 			}}, silentUI{})
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()

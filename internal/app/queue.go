@@ -16,6 +16,57 @@ type QueueState struct {
 	played  []music.TrackID
 }
 
+// QueueEntry distinguishes explicit requests from the automatic lookahead.
+type QueueEntry struct {
+	Track  music.Track
+	Manual bool
+}
+
+// QueueEntries shows the entire manual FIFO and at most one page of
+// automatic choices. Resolve long queues in one pass over the library.
+func (s AppState) QueueEntries() []QueueEntry {
+	const previewLimit = 10
+	entries := make([]QueueEntry, 0, len(s.Queue.TrackIDs)+previewLimit)
+	if len(s.Queue.TrackIDs) > 0 {
+		pending := make(map[music.TrackID]music.Track, len(s.Queue.TrackIDs))
+		for _, id := range s.Queue.TrackIDs {
+			pending[id] = music.Track{}
+		}
+		for _, track := range s.Library.Tracks {
+			if _, ok := pending[track.ID]; ok {
+				pending[track.ID] = track
+			}
+		}
+		// Simulate the end of the FIFO on this value copy. Neither opening
+		// Queue nor paging through it should advance the live playback pass.
+		anchor := s.automaticTrackID()
+		s.Queue.played = slices.Clone(s.Queue.played)
+		for _, id := range s.Queue.TrackIDs {
+			track := pending[id]
+			if track.ID == "" {
+				continue
+			}
+			entries = append(entries, QueueEntry{Track: track, Manual: true})
+			s.Queue.played = append(s.Queue.played, id)
+			s.Queue.playing, s.Queue.anchor = true, anchor
+			s.Player.Track, s.Player.HasTrack = track, true
+		}
+		s.Queue.TrackIDs = nil
+	}
+	// Resolve the collection once for the lookahead. Repeatedly sorting
+	// the same album or filtering Favorites for every row stalls scrolling.
+	s.Library.Tracks = playbackTracks(s)
+	s.PlaybackSource = PlaybackLibrary
+	limit := min(previewLimit, len(s.Library.Tracks))
+	if s.Settings.Repeat == RepeatOne {
+		limit = min(limit, 1)
+	}
+	for _, track := range s.UpcomingTracks(limit) {
+		entries = append(entries, QueueEntry{Track: track})
+	}
+	return entries
+}
+
 // UpcomingTracks previews up to limit tracks in playback order, including
 // queued requests and any repeats. It does not consume the manual queue.
 func (s AppState) UpcomingTracks(limit int) []music.Track {
@@ -47,6 +98,9 @@ func (s AppState) automaticTrackID() music.TrackID {
 func enqueueTrack(state AppState, id music.TrackID) AppState {
 	if id != "" && trackIndex(state.Library.Tracks, id) >= 0 {
 		state.Queue.TrackIDs = append(slices.Clone(state.Queue.TrackIDs), id)
+		if state.Screen == ScreenNowPlaying && state.TrackOptions == TrackOptionsMenu {
+			state.TrackOptions = TrackOptionsClosed
+		}
 	}
 	return state
 }

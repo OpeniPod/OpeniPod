@@ -4,9 +4,11 @@ package desktop
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
+	"math/bits"
 	"runtime"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
@@ -42,22 +44,18 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 		if event == nil {
 			return false
 		}
-		select {
-		case input <- event:
-		default:
-		}
-		return true
+		return input.enqueue(runCtx, event)
 	}
 
 	var gtk *gtkWindow
-	var previousFrame *image.RGBA
+	var lastPaintedSerial uint64
 	var pixels []byte
 	gtk, err = openGTK(size.X, size.Y, nativePanel, gtkCallbacks{
 		Size: func(width, height, scale int) {
 			_ = window.resizeWithScale(image.Pt(width, height), scale)
 		},
 		Key: func(keyval, state uint32) bool {
-			event, _ := keyEvent(waylandKeyEvent(keyval, state))
+			event := window.keyAction(waylandKeyEventFromGDK(keyval, state, gtk.api.keyvalToUnicode))
 			return send(event)
 		},
 		Pointer: func(x, y float64, kind int) bool {
@@ -71,21 +69,24 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 			send(window.pointerEvent(event))
 			return true
 		},
-		Scroll: func(delta int) bool { return send(app.Scroll{Delta: delta}) },
-		Blur:   window.cancelPointer,
+		Scroll: func(delta int) bool { return send(window.scrollEvent(delta)) },
+		Leave:  func() { send(window.pointerLeft()) },
+		Blur:   func() { send(window.cancelPointer()) },
 		Close:  cancel,
 		Draw: func(cr uintptr) {
 			window.mu.Lock()
 			frame, scale := window.frame, window.pixelScale
-			window.mu.Unlock()
 			if frame == nil || gtk == nil {
+				window.mu.Unlock()
 				return
 			}
-			if frame != previousFrame {
+			width, height, stride := frame.Bounds().Dx(), frame.Bounds().Dy(), frame.Stride
+			if window.frameSerial != lastPaintedSerial {
 				pixels = cairoPixels(pixels, frame)
-				previousFrame = frame
+				lastPaintedSerial = window.frameSerial
 			}
-			gtk.paint(cr, pixels, frame.Bounds().Dx(), frame.Bounds().Dy(), frame.Stride, scale)
+			window.mu.Unlock()
+			gtk.paint(cr, pixels, width, height, stride, scale)
 		},
 	})
 	if err != nil {
@@ -126,6 +127,17 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 
 type waylandInput chan app.Event
 
+// enqueue preserves input order and waits for room without blocking after the
+// Wayland run has been cancelled.
+func (input waylandInput) enqueue(ctx context.Context, event app.Event) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case input <- event:
+		return true
+	}
+}
+
 func (input waylandInput) Run(ctx context.Context, events chan<- app.Event) error {
 	for {
 		select {
@@ -147,10 +159,9 @@ func cairoPixels(dst []byte, frame *image.RGBA) []byte {
 	}
 	dst = dst[:len(frame.Pix)]
 	for i := 0; i < len(dst); i += 4 {
-		dst[i+0] = frame.Pix[i+2]
-		dst[i+1] = frame.Pix[i+1]
-		dst[i+2] = frame.Pix[i+0]
-		dst[i+3] = frame.Pix[i+3]
+		rgba := binary.LittleEndian.Uint32(frame.Pix[i:])
+		bgra := rgba&0xff00ff00 | bits.RotateLeft32(rgba&0x00ff00ff, 16)
+		binary.LittleEndian.PutUint32(dst[i:], bgra)
 	}
 	return dst
 }
@@ -182,12 +193,28 @@ func waylandKeyEvent(keyval, state uint32) key.Event {
 	return key.Event{Code: code, Modifiers: modifiers, Direction: key.DirPress}
 }
 
+// waylandKeyEventFromGDK uses GDK's keysym conversion so printable characters
+// follow the active keyboard layout, including Cyrillic and Unicode keysyms.
+func waylandKeyEventFromGDK(keyval, state uint32, keyvalToUnicode func(uint32) uint32) key.Event {
+	event := waylandKeyEvent(keyval, state)
+	if keyvalToUnicode == nil {
+		return event
+	}
+	r := rune(keyvalToUnicode(keyval))
+	if r > 0 && r <= 0x10ffff && !(r >= 0xd800 && r <= 0xdfff) {
+		event.Rune = r
+	}
+	return event
+}
+
 var waylandKeyCodes = map[uint32]key.Code{
 	' ':        key.CodeSpacebar,
+	'/':        key.CodeSlash,
 	'=':        key.CodeEqualSign,
 	'+':        key.CodeEqualSign,
 	'-':        key.CodeHyphenMinus,
 	0xff0d:     key.CodeReturnEnter,
+	0xff08:     key.CodeDeleteBackspace,
 	0xff1b:     key.CodeEscape,
 	0xff51:     key.CodeLeftArrow,
 	0xff52:     key.CodeUpArrow,

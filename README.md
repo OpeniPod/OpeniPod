@@ -11,6 +11,14 @@ The current Go app provides a graphical window, a local music library,
 MP3 and FLAC playback, and persistent volume, equalizer, repeat and shuffle
 settings. Use the keyboard to develop and test on a laptop or in QEMU.
 
+Tap the heart beside a track in Library or open the **…** menu in Now
+Playing to add or remove a favorite. Open **Favorites** on Home and choose
+a song to play just that collection. Favorites are saved between sessions.
+
+Use **+** beside a Library song or **… → Add to Queue** in Now Playing
+to request the next song. **Queue** on Home shows your requests followed
+by the upcoming songs from the current collection.
+
 ## Customize the design
 
 Run `make theme-editor` and open <http://127.0.0.1:8765/>.
@@ -118,6 +126,45 @@ Refresh failures retain the current in-memory track list and saved index.
 
 Without `--music-dir` (or with an empty value), the library uses `~/Music`.
 If that directory is missing or unreadable, the UI shows a library error.
+
+## Browse by artist or album
+
+Home includes **Artists** and **Albums**. Select an artist to see their albums,
+then select an album to browse its tracks; Albums opens the full album catalog.
+Scroll Home vertically for more sections. Use **UP/DOWN** to page through an
+artist or album list.
+Tracks within an album follow their positive track numbers, with unnumbered
+tracks last and paths breaking ties. Missing tags appear as **Unknown artist**
+or **Unknown album**. Identically titled albums from different artists remain
+separate; grouping uses the track artist tag, not album-artist or disc tags.
+
+Selecting a song in an album starts playback within that album: Next/Previous,
+Repeat and Shuffle all stay inside it. Browsing other groups leaves the active
+album unchanged. Select a song in Tracks or Search for full-library playback.
+Back follows the artist/album hierarchy. Catalogs use loaded metadata without
+rescanning or changing the saved index. The selected album is session-only;
+after restart, Continue listening restores the track in full-library mode.
+
+## Search the library
+
+Open **Tracks → Search**, or press `/` in Tracks. Type a title, artist, or
+album with a physical keyboard, or use the built-in **EN/RU** touch keyboard.
+The **123** page provides digits and punctuation. Matching ignores case and
+supports Cyrillic; all words in the query must appear somewhere in the track's
+title, artist, or album. The order follows the library, with no ranking or
+automatic filesystem scan.
+
+Matches update as you type. **Done** or Enter finishes editing and shows the
+results; select a result to play it. Tap the query field to edit it again,
+use **Del**/Backspace to remove the last character, or **Clear** to reset it.
+Back returns to the complete track list. The query stays available during the
+session but is not saved between launches. Search does not change the playback
+order, Repeat, or Shuffle; Next/Previous still use the full library.
+
+While editing, letters such as `j`, `k`, `q`, and Space enter text instead of
+triggering playback shortcuts. Escape returns to Tracks; Ctrl+C still quits.
+
+## Saved settings
 
 Settings are restored on startup and saved 500 ms after the last change.
 The last played track and position are checkpointed during playback (every

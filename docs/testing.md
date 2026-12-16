@@ -1,5 +1,81 @@
 # Testing guide
 
+## Manual queue
+
+Play the first track in an album with at least three songs. In Library
+tap **+** beside a song from another album twice. Open **Home → Queue**
+and check that both requests precede the album's second song. Let one
+song finish, then use Next. The two requests should play in order. Next
+again should return to the second song in the original album. Repeat
+with Favorites and Shuffle on, checking the automatic choice against
+the preview before you add a request. Queue the current song from the
+**…** menu. Check the page arrows on a long queue, and verify that
+restarting the player clears manual requests while preserving favorites.
+
+## Favorites
+
+Save two non-adjacent Library songs using the row hearts. Check that the
+current track stays unchanged. From Home open Favorites, play the first
+song and try Next, Previous, Repeat and Shuffle. Check that unmarked songs
+are skipped. Restart and check the hearts and restored playback source.
+Open the **…** menu to remove a favorite, then remove the last favorite
+from its row and check the empty screen. Test a long list with the page arrows.
+
+## Artists and albums
+
+Automated tests cover Unicode grouping, missing tags, identically titled
+albums from different artists, album track ordering, paging and stable row
+identities. Reducer tests check nested Back, selection after refresh, stale
+click rejection, snapshot isolation and browsing without changing playback.
+Playback checks exercise all Repeat/Shuffle combinations within an album,
+manual navigation, empty/deleted albums and return to full-library playback.
+
+Generate review PNGs without a native window or audio device:
+
+```sh
+OPENIPOD_BROWSE_PREVIEW_DIR=/tmp/openipod-browse-previews \
+  go test ./internal/ui -run '^TestBrowsePreviewPNGs$' -count=1
+```
+
+For human acceptance, open Artists, select an artist and album, and play a
+track. Confirm songs follow track numbers; Next/Previous and Repeat/Shuffle
+stay within that album. Browse another album during playback and confirm the
+active album does not change until a song is selected. Try the direct Albums
+entry, page buttons, Back, missing tags, long Cyrillic tags, an empty library
+and Update Library after removing an album. Repeat using keyboard and touch.
+Restart and confirm Continue listening restores the song and position, with
+full-library playback. Physical touch delivery and listening still require
+the target graphical session or phone.
+
+## Library search
+
+Search tests cover title/artist/album matching, words across metadata fields,
+case folding and canonical Unicode normalization, Cyrillic, empty queries,
+missing tags, and no matches. Reducer and application tests check query editing,
+character limits, snapshot isolation, refresh while searching, stale result
+clicks, correct track activation, unchanged playback order, and session-only
+query state. Input tests check printable shortcut keys during editing, Unicode
+backspace, queued input before the next render, and native Wayland text routing.
+UI tests check touch keyboard keys, query/results paging, and geometry at the
+reference display size and larger default/custom-theme windows.
+
+Generate search and keyboard PNG examples without a window or audio device:
+
+```sh
+OPENIPOD_SEARCH_PREVIEW_DIR=/tmp/openipod-search-previews \
+  go test ./internal/ui -run '^TestSearchPreviews$' -count=1
+```
+
+For human acceptance, open Tracks → Search, find a Latin and a Cyrillic track
+by title, artist, and album, and try a query with words from different fields.
+Repeat with physical input and the EN/RU/123 touch keyboards, including digits,
+punctuation, Space, Del, Clear, Done, and Back. Select a match and verify
+Next/Previous still follow the full library and playback continues while
+searching. Check an empty library, no matches, and a long query. Restarting must
+clear the query.
+Phone touch delivery and native keyboard layouts require checks in the target
+graphical session; CI tests replace only the native window/device boundaries.
+
 ## Sleep timer
 
 Sleep-timer tests advance a controlled clock instead of waiting real minutes.

@@ -1,0 +1,153 @@
+package app
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/OpeniPod/OpeniPod/internal/music"
+)
+
+func queuedCollection(t *testing.T, source PlaybackSource, shuffle bool, repeat RepeatMode) AppState {
+	t.Helper()
+	settings := SettingsState{Volume: 50, Shuffle: shuffle, Repeat: repeat}
+	if source == PlaybackAlbum {
+		return startAlbumPlayback(t, browseLibrary(), settings, 0)
+	}
+	s := loadedBrowseState(browseLibrary())
+	s.Settings = settings
+	for _, id := range []music.TrackID{"a-3", "a-1", "a-2"} {
+		s, _ = Reduce(s, TrackLikeChanged{TrackID: id, Liked: true})
+	}
+	s, commands := Reduce(s, PlayLikes{TrackID: "a-1"})
+	return confirmPlayback(t, s, commands)
+}
+
+func TestExplicitQueueReturnsToSavedCollectionCursor(t *testing.T) {
+	for _, source := range []PlaybackSource{PlaybackAlbum, PlaybackLikes} {
+		for _, shuffle := range []bool{false, true} {
+			for _, manual := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/shuffle=%t/manual=%t", source, shuffle, manual), func(t *testing.T) {
+					s := queuedCollection(t, source, shuffle, RepeatAll)
+					var advance Event = TrackFinished{}
+					if manual {
+						advance = NextPressed{}
+					}
+					normal, commands := Reduce(s, advance)
+					normal = confirmPlayback(t, normal, commands)
+					s.Screen = ScreenQueue
+					for _, id := range []music.TrackID{"b-1", "a-other", "b-1"} {
+						s, _ = Reduce(s, TrackQueued{TrackID: id})
+					}
+					original := s.clone()
+					entries := s.QueueEntries()
+					if !reflect.DeepEqual(s.clone(), original) || len(entries) < 4 {
+						t.Fatalf("preview consumed requests or lost next entry: %+v", entries)
+					}
+					for i, id := range []music.TrackID{"b-1", "a-other", "b-1", normal.Player.Track.ID} {
+						if entries[i].Track.ID != id || entries[i].Manual != (i < 3) {
+							t.Fatalf("entry %d = %+v, want %s", i, entries[i], id)
+						}
+						s, commands = Reduce(s, advance)
+						s = confirmPlayback(t, s, commands)
+						if s.Player.Track.ID != id || s.PlaybackSource != source || s.Screen != ScreenQueue {
+							t.Fatalf("step %d played %q from %q on screen %d", i, s.Player.Track.ID, s.PlaybackSource, s.Screen)
+						}
+						if i < 3 && s.Settings.LastPlaybackSource == PlaybackLikes {
+							t.Fatal("an outside request must not be persisted as a favorite")
+						}
+					}
+					if s.Queue.playing || !slices.Equal(s.playbackOrder, normal.playbackOrder) {
+						t.Fatal("manual requests changed the automatic pass")
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestQueuedOutsideTrackResumesAndRepeatOneReturnsToSource(t *testing.T) {
+	for _, source := range []PlaybackSource{PlaybackAlbum, PlaybackLikes} {
+		s := queuedCollection(t, source, false, RepeatOne)
+		anchor := s.Player.Track.ID
+		s, _ = Reduce(s, TrackQueued{TrackID: "b-1"})
+		s, commands := Reduce(s, TrackFinished{})
+		s = confirmPlayback(t, s, commands)
+		s.Player.Status = StatusPaused
+		if !s.CanContinueListening() {
+			t.Fatal("cannot resume paused explicit request")
+		}
+		resuming, commands := Reduce(s, PlayPausePressed{})
+		if !resuming.resumePending || len(commands) != 1 || resuming.Player.Track.ID != "b-1" {
+			t.Fatalf("Play skipped queued song in %s", source)
+		}
+		s.Player.Status = StatusPlaying
+		for _, event := range []Event{PreviousPressed{}, TrackFinished{}} {
+			next, commands := Reduce(s, event)
+			next = confirmPlayback(t, next, commands)
+			if next.Player.Track.ID != anchor || next.Queue.playing {
+				t.Fatalf("%T returned to %s, expected %s", event, next.Player.Track.ID, anchor)
+			}
+		}
+	}
+}
+
+func TestQueueBrowseAndRefreshPreserveUpcomingSource(t *testing.T) {
+	s := queuedCollection(t, PlaybackAlbum, false, RepeatOff)
+	s.TrackOptions = TrackOptionsMenu
+	s, _ = Reduce(s, TrackQueued{TrackID: "b-1"})
+	if s.TrackOptions != TrackOptionsClosed {
+		t.Fatal("queue action left popup open")
+	}
+	s, _ = Reduce(s, TrackQueued{TrackID: "a-other"})
+	s = selectHomeBrowse(s, HomeQueue)
+	if s.Screen != ScreenQueue || s.PlaybackSource != PlaybackAlbum {
+		t.Fatal("opening Queue changed the source or opened the wrong screen")
+	}
+	s, _ = Reduce(s, Scroll{Delta: 100})
+	if s.Navigation.QueueIndex != len(s.QueueEntries())-1 {
+		t.Fatal("Queue did not clamp scrolling")
+	}
+	s, commands := Reduce(s, NextPressed{})
+	s = confirmPlayback(t, s, commands)
+	s, _ = Reduce(s, LibraryLoaded{Tracks: browseLibrary()[:3]})
+	if len(s.Queue.TrackIDs) != 0 {
+		t.Fatal("kept removed song")
+	}
+	s, commands = Reduce(s, TrackFinished{})
+	s = confirmPlayback(t, s, commands)
+	if s.Player.Track.ID != "a-2" || s.PlaybackSource != PlaybackAlbum {
+		t.Fatal("refresh lost the saved album position")
+	}
+}
+
+func TestQueueManualRequestDoesNotDuplicateAutomaticChoice(t *testing.T) {
+	s := queuedCollection(t, PlaybackAlbum, false, RepeatOff)
+	s, _ = Reduce(s, TrackQueued{TrackID: "a-2"})
+	entries := s.QueueEntries()
+	if len(entries) != 2 || entries[0].Track.ID != "a-2" || !entries[0].Manual ||
+		entries[1].Track.ID != "a-3" || entries[1].Manual {
+		t.Fatalf("unexpected preview: %+v", entries)
+	}
+	s, commands := Reduce(s, NextPressed{})
+	s = confirmPlayback(t, s, commands)
+	s, commands = Reduce(s, TrackFinished{})
+	s = confirmPlayback(t, s, commands)
+	if s.Player.Track.ID != "a-3" {
+		t.Fatal("automatic order replayed the manual choice")
+	}
+}
+
+func TestQueueScrollUsesVisibleIndexAfterPlaybackShortensList(t *testing.T) {
+	s := queuedCollection(t, PlaybackAlbum, false, RepeatOff)
+	s.Screen = ScreenQueue
+	s.Navigation.QueueIndex = 99
+	if got := len(s.QueueEntries()); got != 2 {
+		t.Fatalf("expected two automatic choices, got %d", got)
+	}
+	s, _ = Reduce(s, Scroll{Delta: -1})
+	if s.Navigation.QueueIndex != 0 {
+		t.Fatalf("first scroll from the last visible row stopped at %d", s.Navigation.QueueIndex)
+	}
+}

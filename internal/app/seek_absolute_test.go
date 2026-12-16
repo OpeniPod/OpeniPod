@@ -38,7 +38,7 @@ func TestAbsoluteSeekRejectsStaleAndInvalid(t *testing.T) {
 		}
 	}
 	for _, mutate := range []func(*AppState){
-		func(s *AppState) { s.Screen = ScreenHome },
+		func(s *AppState) { s.Screen = ScreenSettings },
 		func(s *AppState) { s.Player.HasTrack = false },
 		func(s *AppState) { s.Player.Status = StatusStarting },
 		func(s *AppState) { s.Player.Status = StatusStopped },
@@ -51,36 +51,30 @@ func TestAbsoluteSeekRejectsStaleAndInvalid(t *testing.T) {
 		}
 	}
 }
-func TestDefaultCoverArtworkLoading(t *testing.T) {
+func TestCurrentArtworkLoadsForMiniPlayerAcrossThemes(t *testing.T) {
 	cover := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	calls := 0
-	a := &App{state: AppState{ThemesEnabled: true, Player: PlayerState{HasTrack: true, Track: music.Track{ID: "one"}}}, loadArtwork: func(context.Context, music.Track) image.Image { calls++; return cover }}
+	a := &App{state: AppState{
+		Player: PlayerState{HasTrack: true, Track: music.Track{ID: "one"}},
+	}, loadArtwork: func(context.Context, music.Track) image.Image { calls++; return cover }}
+	a.updateArtwork(context.Background())
+	a.updateArtwork(context.Background())
+	if calls != 0 || a.state.Artwork != nil {
+		t.Fatal("vinyl theme loaded a Now Playing cover synchronously")
+	}
+	coverTheme := theme.Default()
+	coverTheme.NowPlaying.Artwork = "cover"
+	a.state.ThemesEnabled = true
+	a.state.Themes = []theme.Entry{{ID: "cover", Theme: coverTheme}}
+	a.state.Settings.ThemeID = "cover"
 	a.updateArtwork(context.Background())
 	a.updateArtwork(context.Background())
 	if calls != 1 || a.state.Artwork != cover {
-		t.Fatalf("default artwork calls=%d image=%v", calls, a.state.Artwork)
+		t.Fatalf("cover-theme artwork calls=%d image=%v", calls, a.state.Artwork)
 	}
 	a.state.Player.Track.ID = "two"
 	a.updateArtwork(context.Background())
 	if calls != 2 {
 		t.Fatalf("new track calls=%d", calls)
-	}
-	vinyl := theme.Default()
-	vinyl.NowPlaying.Artwork = "vinyl"
-	a.state.Themes = []theme.Entry{{ID: "vinyl", Theme: vinyl}}
-	a.state.Settings.ThemeID = "vinyl"
-	a.updateArtwork(context.Background())
-	if a.state.Artwork != nil || calls != 2 {
-		t.Fatal("vinyl loaded cover")
-	}
-	a.state.Settings.ThemeID = ""
-	a.updateArtwork(context.Background())
-	if a.state.Artwork != cover || calls != 3 {
-		t.Fatal("return to default did not reload cover")
-	}
-	a.state.ThemesEnabled = false
-	a.updateArtwork(context.Background())
-	if a.state.Artwork != cover || calls != 3 {
-		t.Fatal("default cover lost when catalog disabled")
 	}
 }

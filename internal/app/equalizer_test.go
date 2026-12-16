@@ -8,7 +8,7 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/music"
 )
 
-func TestSelectingEqualizerCyclesAndRequestsEffects(t *testing.T) {
+func TestSelectingEqualizerFromTrackMenuRequestsEffects(t *testing.T) {
 	for _, test := range []struct {
 		from, want EqualizerPreset
 	}{
@@ -18,17 +18,18 @@ func TestSelectingEqualizerCyclesAndRequestsEffects(t *testing.T) {
 	} {
 		t.Run(test.from.String(), func(t *testing.T) {
 			state := AppState{
-				Screen:     ScreenSettings,
-				Navigation: NavigationState{SettingsIndex: 1},
-				Settings:   SettingsState{Volume: 70, Equalizer: test.from},
+				Screen:       ScreenNowPlaying,
+				TrackOptions: TrackOptionsEqualizer,
+				Settings:     SettingsState{Volume: 70, Equalizer: test.from},
 				Player: PlayerState{
 					Track: music.Track{ID: "current"}, HasTrack: true,
 					Status: StatusPaused, Position: 30 * time.Second,
 				},
 			}
-			got, commands := Reduce(state, SelectPressed{})
+			got, commands := Reduce(state, EqualizerSelected{Preset: test.want})
 			want := state
 			want.Settings.Equalizer = test.want
+			want.TrackOptions = TrackOptionsMenu
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("selected equalizer state = %+v, want %+v", got, want)
 			}
@@ -48,7 +49,7 @@ func TestSettingsLoadedNormalizesEqualizer(t *testing.T) {
 			if preset == "unknown" {
 				want = EqualizerOff
 			}
-			if got.Settings != (SettingsState{Volume: 70, Equalizer: want}) || len(commands) != 0 {
+			if !got.Settings.Equal(SettingsState{Volume: 70, Equalizer: want}) || len(commands) != 0 {
 				t.Fatalf("settings = %+v, commands = %#v", got.Settings, commands)
 			}
 		})
@@ -59,7 +60,7 @@ func TestVolumeChangePreservesEqualizer(t *testing.T) {
 	state := AppState{Settings: SettingsState{Volume: 70, Equalizer: EqualizerVocal}}
 	got, commands := Reduce(state, VolumeChanged{Delta: 10})
 	want := SettingsState{Volume: 80, Equalizer: EqualizerVocal}
-	if got.Settings != want || !reflect.DeepEqual(commands, []command{setVolume{80}, saveSettings{}}) {
+	if !got.Settings.Equal(want) || !reflect.DeepEqual(commands, []command{setVolume{80}, saveSettings{}}) {
 		t.Fatalf("settings = %+v, commands = %#v, want %+v", got.Settings, commands, want)
 	}
 }
