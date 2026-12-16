@@ -54,6 +54,12 @@ type FrameAnimator interface {
 	Animating() bool
 }
 
+// AnimationRenderer can redraw the last immutable snapshot between events.
+// Regular renders still publish every change to application state.
+type AnimationRenderer interface {
+	RenderAnimation() error
+}
+
 // FrameScheduler requests a redraw for an interface-only transition.
 // A zero deadline means the renderer is idle.
 type FrameScheduler interface {
@@ -297,7 +303,7 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 				return err
 			}
 		case <-a.frameTicks:
-			if err := a.render(); err != nil {
+			if err := a.renderAnimation(); err != nil {
 				return err
 			}
 		case <-a.scheduledFrame:
@@ -667,6 +673,23 @@ func (a *App) render() error {
 	if err := a.ui.Render(a.state.clone()); err != nil {
 		return failed("ui", "render", err)
 	}
+	a.scheduleFrames()
+	return nil
+}
+
+func (a *App) renderAnimation() error {
+	animator, ok := a.ui.(AnimationRenderer)
+	if !ok {
+		return a.render()
+	}
+	if err := animator.RenderAnimation(); err != nil {
+		return failed("ui", "render", err)
+	}
+	a.scheduleFrames()
+	return nil
+}
+
+func (a *App) scheduleFrames() {
 	a.frameTicks = nil
 	if animator, ok := a.ui.(FrameAnimator); ok && animator.Animating() && a.frameTicker != nil {
 		a.frameTicks = a.frameTicker.C
@@ -681,7 +704,6 @@ func (a *App) render() error {
 			}
 		}
 	}
-	return nil
 }
 
 func (a *App) logEvent(event Event) {

@@ -276,3 +276,5 @@ expect_data_intact
 printf 'PASS: directories cannot become hard-link destinations\n'
 
 printf 'All Phosh launcher shell tests passed.\n'
+python3 "$script_dir/test-phosh-shade.py"
+python3 "$script_dir/test-phosh-player.py"

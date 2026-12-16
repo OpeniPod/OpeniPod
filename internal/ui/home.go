@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"golang.org/x/image/vector"
@@ -64,11 +65,13 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 	if !art.Player.HasTrack {
 		t.NowPlaying.Animate = false
 	}
-	artworkClip := l.homeArtwork
-	if t.NowPlaying.Artwork == "vinyl" && t.NowPlaying.ShowNeedle {
-		artworkClip.Max.X = l.homeDetails.Min.X
-	}
+	d.titleMarquee.stop()
+	d.artistMarquee.stop()
+	artworkClip := artworkBounds(app.ScreenHome, l, t)
 	clip := scaleRect(artworkClip, d.scaleX, d.scaleY).Intersect(img.Bounds())
+	if t.NowPlaying.Artwork != "vinyl" || clip.Empty() {
+		d.vinylMotion.update(false, s.Player.Track, false, time.Now())
+	}
 	if !clip.Empty() {
 		d.renderThemeArtwork(img.SubImage(clip).(*image.RGBA), art, l.homeArtwork, t)
 	}

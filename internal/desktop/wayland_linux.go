@@ -82,7 +82,8 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 			}
 			width, height, stride := frame.Bounds().Dx(), frame.Bounds().Dy(), frame.Stride
 			if window.frameSerial != lastPaintedSerial {
-				pixels = cairoPixels(pixels, frame)
+				pixels = updateCairoPixels(pixels, frame, window.dirty)
+				window.dirty = image.Rectangle{}
 				lastPaintedSerial = window.frameSerial
 			}
 			window.mu.Unlock()
@@ -154,14 +155,26 @@ func (input waylandInput) Run(ctx context.Context, events chan<- app.Event) erro
 }
 
 func cairoPixels(dst []byte, frame *image.RGBA) []byte {
+	return updateCairoPixels(dst, frame, frame.Bounds())
+}
+
+func updateCairoPixels(dst []byte, frame *image.RGBA, dirty image.Rectangle) []byte {
+	if len(dst) != len(frame.Pix) {
+		dirty = frame.Bounds()
+	}
 	if cap(dst) < len(frame.Pix) {
 		dst = make([]byte, len(frame.Pix))
 	}
 	dst = dst[:len(frame.Pix)]
-	for i := 0; i < len(dst); i += 4 {
-		rgba := binary.LittleEndian.Uint32(frame.Pix[i:])
-		bgra := rgba&0xff00ff00 | bits.RotateLeft32(rgba&0x00ff00ff, 16)
-		binary.LittleEndian.PutUint32(dst[i:], bgra)
+	dirty = dirty.Intersect(frame.Bounds())
+	for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
+		start := frame.PixOffset(dirty.Min.X, y)
+		end := start + 4*dirty.Dx()
+		for i := start; i < end; i += 4 {
+			rgba := binary.LittleEndian.Uint32(frame.Pix[i:])
+			bgra := rgba&0xff00ff00 | bits.RotateLeft32(rgba&0x00ff00ff, 16)
+			binary.LittleEndian.PutUint32(dst[i:], bgra)
+		}
 	}
 	return dst
 }
