@@ -39,6 +39,24 @@ func TestRedrawAnimationRestoresArtworkAndPreservesControls(t *testing.T) {
 	}
 }
 
+func TestHomeStopsOldRotationAfterChangingTheme(t *testing.T) {
+	d := newTestDisplay(t)
+	canvas := image.Pt(240, 400)
+	for _, artwork := range []string{"cover", "none", "cassette"} {
+		state := themeUITestState(theme.Default(), app.ScreenHome)
+		d.RenderSize(state, canvas)
+		if !d.vinylMotion.animating() {
+			t.Fatal("expected a spinning record")
+		}
+		state.Themes[0].Theme.NowPlaying.Artwork = artwork
+		state.Themes[0].Theme.NowPlaying.Animate = false
+		d.RenderSize(state, canvas)
+		if d.vinylMotion.animating() {
+			t.Fatalf("switching to %s left record animation running", artwork)
+		}
+	}
+}
+
 func TestAnimationFallsBackWhenOtherContentChanges(t *testing.T) {
 	d := newTestDisplay(t)
 	s := themeUITestState(theme.Default(), app.ScreenNowPlaying)
