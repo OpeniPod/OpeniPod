@@ -3,10 +3,10 @@
 ## Sleep timer
 
 Sleep-timer tests advance a controlled clock instead of waiting real minutes.
-They cover interval cycling, rearming, cancellation, countdown on pause,
+They cover setting a duration, rearming, cancellation, countdown on pause,
 deadline priority over track completion, repeat/shuffle, delayed start/resume
 confirmations, manual continuation, shutdown cleanup, and session-only state.
-UI tests check timer rows, countdowns, Settings paging and touch regions at
+UI tests check sliders, countdowns, Settings rows and touch regions at
 240×320 and larger sizes, including modern themed Now Playing.
 
 Generate PNG previews without starting a window or an audio device:
@@ -16,9 +16,9 @@ OPENIPOD_SLEEP_PREVIEW_DIR=/tmp/openipod-sleep-previews \
   go test ./internal/ui -run '^TestSleepTimerPreviewPNGs$' -count=1
 ```
 
-For human acceptance, start music, open Settings and select Sleep timer.
-Check Off → 15 min → 30 min → 60 min → Off, then select 15 min and open
-Now Playing. The countdown must remain visible and continue while paused and
+Start music and open **Now Playing → ⋯ → Sleep Timer**. Try each slider,
+set a timer and cancel it. Set a fresh 30-second timer. The countdown
+should remain visible and continue while paused and
 after changing tracks. At expiry, music must pause without closing the app,
 and Play must resume it. Restarting must leave the timer Off. Check the same
 controls in the default theme and a custom theme. Physical suspend and phone
@@ -97,7 +97,7 @@ navigation, preset cycling, preservation of volume, error propagation, old
 settings files, and restoration of the selected preset across restarts.
 
 For a listening check, run with a real MP3 library, start a track, then open
-Settings and cycle Equalizer. Check both running and paused playback, change
+**Now Playing → ⋯ → Equalizer**. Check playing and paused audio, change
 tracks, and restart with the same settings file. Use a track with bass and
 vocals to compare the profiles; enabled presets deliberately reserve headroom.
 
@@ -134,10 +134,10 @@ switch tracks, and `h` and `n` work as
 previous/next aliases. Scroll remains menu navigation. Resize and cover/uncover
 the window, checking that the layout reflows and redraws without distortion.
 Seek into a track, close using the window manager, and restart: Home should
-show the selected Continue listening row with the saved track and position,
-with no automatic playback. Press Enter or tap the row once: Now Playing
+show the paused track at the top with the saved position. Press Enter or
+tap the track once. Now Playing
 should open and playback should continue. Remove the saved file and restart
-to check that the row is absent and another track can be selected. Also check
+to check that another track can be selected. Also check
 `q`, Ctrl+C, and SIGTERM shutdown. GUI smoke tests require a display and audio
 device and are not part of `make check`.
 
