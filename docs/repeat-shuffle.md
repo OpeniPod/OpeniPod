@@ -2,6 +2,13 @@
 
 ## Research and decision
 
+The active collection supplies the tracks for each pass. Selecting a track
+from Favorites limits the order to available favorites in library order.
+Selecting an album track uses that album's order. Simply browsing another
+collection preserves the playing source. A new favorite joins the remaining
+shuffle pass when Favorites is playing. Removing a favorite removes it from
+future choices, even if it is still playing.
+
 A pseudo-random generator produces a reproducible sequence from its initial
 state. It does not, by itself, prevent the same track from being selected twice.
 For this player, randomness determines a **permutation of the library**, not an
@@ -63,13 +70,24 @@ future standard-library versions.
   Empty libraries do not start playback; inactive/duplicate finish events do
   not start another track while stopped, paused, or awaiting confirmation.
 
+### Album playback
+
+Selecting a song through Artists or Albums restricts the active source to that
+album's numbered track order. The same repeat and shuffle rules above apply
+within that source, including manual wrap and one visit per shuffled pass.
+Browsing another group does not change the source; selecting a song from
+Tracks restores the complete library. A refreshed album with no remaining
+tracks stops advancement rather than falling back to other albums. Album
+scope is session-only: restoring a saved song after restart uses the library.
+
 ## Settings and controls
 
-Settings keeps the existing Update Library and Equalizer items, followed by
-Volume, Repeat and Shuffle. Keyboard movement plus Enter and on-screen row
-activation use the same reducer. Enter increases Volume by 10 percentage
-points; the existing global minus/plus controls still allow both directions.
-Repeat cycles Off → All → One → Off; Shuffle toggles Off/On.
+Now Playing exposes Repeat and Shuffle as touch buttons. Repeat cycles
+Off → All → One → Off; Shuffle toggles Off/On without interrupting playback.
+Their press events are interpreted against the current App state; taps from
+a previous screen are ignored after navigation. Settings retains Update
+Library, Equalizer, Volume and Themes. Enter increases Volume by 10 percentage
+points; the Volume row's minus/plus controls allow both directions.
 
 `SettingsState` adds `repeat` (`all`/`one`) and `shuffle` (boolean). Off values
 are zero values and omitted from saved JSON, keeping old files compatible.

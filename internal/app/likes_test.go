@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -28,6 +29,97 @@ func TestTrackLikesUseStableIDsAndKeepSnapshotsIndependent(t *testing.T) {
 	removed, commands := Reduce(changed, TrackLikeChanged{TrackID: "2"})
 	if removed.IsLiked("2") || !changed.IsLiked("2") || len(commands) != 1 {
 		t.Fatalf("removing an unavailable like produced %v, %v", removed.Settings.LikedTrackIDs, commands)
+	}
+}
+
+func TestFavoritesNavigationActivationAndStaleIdentity(t *testing.T) {
+	state := playbackState(4, false, RepeatOff)
+	for _, id := range []music.TrackID{"1", "3"} {
+		state, _ = Reduce(state, TrackLikeChanged{TrackID: id, Liked: true})
+	}
+	state.Screen = ScreenFavorites
+	state, _ = Reduce(state, Scroll{Delta: 1})
+	if state.Navigation.FavoriteIndex != 1 {
+		t.Fatalf("Favorites selection = %d, want second liked track", state.Navigation.FavoriteIndex)
+	}
+	before := state
+	stale, commands := Reduce(state, ItemActivated{Screen: ScreenFavorites, Index: 1, TrackID: "1"})
+	if len(commands) != 0 || !reflect.DeepEqual(stale, before) {
+		t.Fatalf("stale favorite activation changed state: %+v, %v", stale, commands)
+	}
+	started, commands := Reduce(state, ItemActivated{Screen: ScreenFavorites, Index: 1, TrackID: "3"})
+	if started.Screen != ScreenNowPlaying || started.nowPlayingReturn != ScreenFavorites ||
+		started.PlaybackSource != PlaybackLikes || started.Player.Track.ID != "3" || len(commands) != 1 {
+		t.Fatalf("favorite activation did not start the selected like: %+v, %v", started, commands)
+	}
+	started = confirmPlayback(t, started, commands)
+	started, commands = Reduce(started, NextPressed{})
+	started = confirmPlayback(t, started, commands)
+	if started.Player.Track.ID != "1" || started.PlaybackSource != PlaybackLikes {
+		t.Fatalf("Next escaped the Likes collection: track=%q source=%q", started.Player.Track.ID, started.PlaybackSource)
+	}
+	started, _ = Reduce(started, BackPressed{})
+	if started.Screen != ScreenFavorites {
+		t.Fatalf("Back from Now Playing returned to %v, want Favorites", started.Screen)
+	}
+}
+
+func TestFavoriteSelectionSurvivesRefreshAndClampsWhenRemoved(t *testing.T) {
+	state := playbackState(4, false, RepeatOff)
+	for _, id := range []music.TrackID{"1", "3"} {
+		state, _ = Reduce(state, TrackLikeChanged{TrackID: id, Liked: true})
+	}
+	state.Screen = ScreenFavorites
+	state.Navigation.FavoriteIndex = 1
+	state, _ = Reduce(state, LibraryLoaded{Tracks: []music.Track{{ID: "3"}, {ID: "1"}, {ID: "0"}}})
+	if state.Navigation.FavoriteIndex != 0 || state.LikedTracks()[0].ID != "3" {
+		t.Fatalf("refresh lost the selected favorite: index=%d tracks=%v", state.Navigation.FavoriteIndex, state.LikedTracks())
+	}
+	state, _ = Reduce(state, LibraryLoaded{Tracks: []music.Track{{ID: "1"}, {ID: "0"}}})
+	if !state.IsLiked("3") || len(state.LikedTracks()) != 1 ||
+		state.Navigation.FavoriteIndex != 0 || state.LikedTracks()[0].ID != "1" {
+		t.Fatalf("missing favorite was discarded or selection not clamped: index=%d likes=%v", state.Navigation.FavoriteIndex, state.LikedTracks())
+	}
+}
+
+func TestLikeChangesFromNowPlayingCloseTrackOptions(t *testing.T) {
+	state := playbackState(2, false, RepeatOff)
+	state.Screen = ScreenNowPlaying
+	state.Player = PlayerState{Track: music.Track{ID: "playing"}, HasTrack: true, Status: StatusPlaying}
+	state.Library.Tracks = nil
+	state.TrackOptions = TrackOptionsEqualizer
+	state.SleepEditor = SleepEditorState{Open: true}
+	changed, commands := Reduce(state, TrackLikeChanged{TrackID: "playing", Liked: true})
+	if !changed.IsLiked("playing") || changed.TrackOptions != TrackOptionsClosed || changed.SleepEditor.Open || len(commands) != 1 {
+		t.Fatalf("Now Playing like did not persist and close options: %+v, %v", changed, commands)
+	}
+	if state.IsLiked("playing") {
+		t.Fatal("like mutation changed the incoming state")
+	}
+}
+
+func TestLikedIDsNormalizeCloneAndSurviveMissingLibraryTracks(t *testing.T) {
+	state, _ := Reduce(AppState{}, SettingsLoaded{Settings: SettingsState{
+		Volume: 50, LastTrackID: "1", LastPlaybackSource: PlaybackLikes,
+		LikedTrackIDs: []music.TrackID{"3", "", "1", "3"},
+	}})
+	if !slices.Equal(state.Settings.LikedTrackIDs, []music.TrackID{"1", "3"}) ||
+		state.Settings.LastTrackID != "1" || state.Settings.LastPlaybackSource != PlaybackLikes {
+		t.Fatalf("loaded Likes settings were not normalized safely: %+v", state.Settings)
+	}
+	cloned := state.clone()
+	cloned.Settings.LikedTrackIDs[0] = "changed"
+	if state.Settings.LikedTrackIDs[0] != "1" {
+		t.Fatal("snapshot clone shares the persisted liked ID slice")
+	}
+	state, _ = Reduce(state, LibraryLoaded{Tracks: []music.Track{{ID: "1"}}})
+	if !state.IsLiked("3") || len(state.LikedTracks()) != 1 || state.LikedTracks()[0].ID != "1" {
+		t.Fatalf("temporary missing track changed saved likes: %+v, available=%v", state.Settings, state.LikedTracks())
+	}
+	state, _ = Reduce(state, PlaybackRestoreFailed{Err: fmt.Errorf("track is temporarily unavailable")})
+	if !state.IsLiked("3") || !slices.Equal(state.Settings.LikedTrackIDs, []music.TrackID{"1", "3"}) ||
+		state.Settings.LastTrackID != "" || state.PlaybackSource != PlaybackLibrary {
+		t.Fatalf("failed restore damaged liked membership or retained an invalid source: %+v", state)
 	}
 }
 

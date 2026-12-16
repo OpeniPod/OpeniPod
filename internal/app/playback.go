@@ -49,11 +49,11 @@ func trackIndex(tracks []music.Track, id music.TrackID) int {
 // An explicit selection/current track starts the pass, followed by every other
 // track exactly once. The queue is session state, not a persisted setting.
 func rebuildOrder(state AppState, first, avoidFirst music.TrackID) AppState {
+	tracks := playbackTracks(state)
 	state.playbackOrder = nil
 	if !state.Settings.Shuffle {
 		return state
 	}
-	tracks := state.playbackTracks()
 	state.shuffleGeneration++
 	rng := rand.New(rand.NewPCG(state.shuffleSeed, state.shuffleGeneration))
 	order := make([]music.TrackID, 0, len(tracks))
@@ -89,7 +89,7 @@ func rebuildOrder(state AppState, first, avoidFirst music.TrackID) AppState {
 // Manual navigation wraps in the current order, regardless of repeat mode.
 // In particular RepeatOne must not trap the user on the current track.
 func stepShuffledTrack(state AppState, delta int) (AppState, []command) {
-	tracks := state.playbackTracks()
+	tracks := playbackTracks(state)
 	if len(tracks) == 0 {
 		return state, nil
 	}
@@ -110,7 +110,7 @@ func finishTrack(state AppState) (AppState, []command) {
 		return state, nil
 	}
 	state.Player.Status = StatusStopped
-	tracks := state.playbackTracks()
+	tracks := playbackTracks(state)
 	if len(tracks) == 0 {
 		return state, nil
 	}

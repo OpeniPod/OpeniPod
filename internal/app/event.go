@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image"
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
@@ -10,7 +11,18 @@ import (
 // Event is closed to this package so adapters can send only known application events.
 type Event interface{ isEvent() }
 
-type Scroll struct{ Delta int }
+type Scroll struct {
+	Delta       int
+	VisibleRows int
+}
+
+type TrackListScrolled struct{ Delta, VisibleRows int }
+type TrackListScrolledTo struct{ Offset, VisibleRows, TrackCount int }
+type HomeListScrolledTo struct{ Offset, VisibleRows, ItemCount int }
+
+func (TrackListScrolled) isEvent()   {}
+func (TrackListScrolledTo) isEvent() {}
+func (HomeListScrolledTo) isEvent()  {}
 
 // ItemActivated selects and activates an absolute row index. Screen lets the
 // reducer ignore clicks queued from a screen that is no longer open. TrackID
@@ -22,6 +34,8 @@ type ItemActivated struct {
 }
 type SelectPressed struct{}
 type BackPressed struct{}
+type OpenNowPlaying struct{}
+type HomeHeroActivated struct{ TrackID music.TrackID }
 type PlayPausePressed struct{}
 type NextPressed struct{}
 type PreviousPressed struct{}
@@ -54,7 +68,18 @@ type TrackLikeChanged struct {
 // track in the current playback order.
 type PlayLikes struct{ TrackID music.TrackID }
 
+type RepeatPressed struct{}
+type ShufflePressed struct{}
+
+func (RepeatPressed) isEvent()  {}
+func (ShufflePressed) isEvent() {}
+
 type QuitRequested struct{}
+
+// FrameRequested redraws an interface-only change without updating AppState.
+type FrameRequested struct{}
+
+func (FrameRequested) isEvent() {}
 
 const SeekStep = 5 * time.Second
 
@@ -77,6 +102,10 @@ type AudioOutputRestored struct{}
 
 type LibraryLoaded struct{ Tracks []music.Track }
 type LibraryLoadFailed struct{ Err error }
+type TrackArtworkLoaded struct {
+	TrackID music.TrackID
+	Artwork image.Image
+}
 type ThemesLoaded struct {
 	Entries []theme.Entry
 	Cycle   bool
@@ -88,6 +117,8 @@ func (Scroll) isEvent()                  {}
 func (ItemActivated) isEvent()           {}
 func (SelectPressed) isEvent()           {}
 func (BackPressed) isEvent()             {}
+func (OpenNowPlaying) isEvent()          {}
+func (HomeHeroActivated) isEvent()       {}
 func (PlayPausePressed) isEvent()        {}
 func (NextPressed) isEvent()             {}
 func (PreviousPressed) isEvent()         {}
@@ -111,5 +142,6 @@ func (AudioOutputLost) isEvent()         {}
 func (AudioOutputRestored) isEvent()     {}
 func (LibraryLoaded) isEvent()           {}
 func (LibraryLoadFailed) isEvent()       {}
+func (TrackArtworkLoaded) isEvent()      {}
 func (ThemesLoaded) isEvent()            {}
 func (SettingsLoaded) isEvent()          {}

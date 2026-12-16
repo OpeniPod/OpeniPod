@@ -12,6 +12,7 @@ type PlaybackSource string
 const (
 	PlaybackLibrary PlaybackSource = ""
 	PlaybackLikes   PlaybackSource = "likes"
+	PlaybackAlbum   PlaybackSource = "album"
 )
 
 // IsLiked reports membership, including tracks temporarily absent from the library.
@@ -37,17 +38,17 @@ func (s AppState) LikedTracks() []music.Track {
 	return tracks
 }
 
-func (s AppState) playbackTracks() []music.Track {
-	if s.PlaybackSource == PlaybackLikes {
-		return s.LikedTracks()
-	}
-	return s.Library.Tracks
-}
-
 func (s AppState) canPlayCurrentTrack() bool {
 	id := s.Player.Track.ID
-	return trackIndex(s.Library.Tracks, id) >= 0 &&
-		(s.PlaybackSource != PlaybackLikes || s.IsLiked(id))
+	if id == "" {
+		return false
+	}
+	switch s.PlaybackSource {
+	case PlaybackLikes, PlaybackAlbum:
+		return trackIndex(playbackTracks(s), id) >= 0
+	default:
+		return true
+	}
 }
 
 func normalizeLikedTracks(ids []music.TrackID) []music.TrackID {
@@ -58,10 +59,25 @@ func normalizeLikedTracks(ids []music.TrackID) []music.TrackID {
 
 func changeTrackLike(state AppState, event TrackLikeChanged) (AppState, []command) {
 	id := event.TrackID
-	if id == "" || state.IsLiked(id) == event.Liked {
+	if id == "" {
 		return state, nil
 	}
-	if event.Liked && trackIndex(state.Library.Tracks, id) < 0 {
+	if event.Liked && trackIndex(state.Library.Tracks, id) < 0 &&
+		(!state.Player.HasTrack || state.Player.Track.ID != id) {
+		return state, nil
+	}
+	selectedFavorite := music.TrackID("")
+	if state.Screen == ScreenFavorites {
+		favorites := state.LikedTracks()
+		if state.Navigation.FavoriteIndex >= 0 && state.Navigation.FavoriteIndex < len(favorites) {
+			selectedFavorite = favorites[state.Navigation.FavoriteIndex].ID
+		}
+	}
+	if state.TrackOptions != TrackOptionsClosed || state.SleepEditor.Open {
+		state.TrackOptions = TrackOptionsClosed
+		state.SleepEditor = SleepEditorState{}
+	}
+	if state.IsLiked(id) == event.Liked {
 		return state, nil
 	}
 	ids := slices.Clone(state.Settings.LikedTrackIDs)
@@ -72,6 +88,15 @@ func changeTrackLike(state AppState, event TrackLikeChanged) (AppState, []comman
 		ids = slices.DeleteFunc(ids, func(liked music.TrackID) bool { return liked == id })
 	}
 	state.Settings.LikedTrackIDs = ids
+	if state.Screen == ScreenFavorites {
+		favorites := state.LikedTracks()
+		state.Navigation.FavoriteIndex = clamp(state.Navigation.FavoriteIndex, 0, max(0, len(favorites)-1))
+		if selectedFavorite != "" {
+			if index := trackIndex(favorites, selectedFavorite); index >= 0 {
+				state.Navigation.FavoriteIndex = index
+			}
+		}
+	}
 	if state.PlaybackSource == PlaybackLikes && state.Settings.Shuffle {
 		order := slices.Clone(state.playbackOrder)
 		if event.Liked {
@@ -95,6 +120,7 @@ func playLikes(state AppState, id music.TrackID) (AppState, []command) {
 		return state, nil
 	}
 	state.PlaybackSource = PlaybackLikes
+	state.albumReturn = false
 	state.sleepExpired = false
 	state = rebuildOrder(state, id, "")
 	if state.Settings.Shuffle {

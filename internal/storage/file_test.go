@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
+	"github.com/OpeniPod/OpeniPod/internal/music"
 	"github.com/OpeniPod/OpeniPod/internal/storage"
 )
 
@@ -115,6 +116,21 @@ func TestFileRoundTripsPlaybackModesWithoutLosingEqualizer(t *testing.T) {
 				t.Fatalf("playback settings round trip = %+v, %v; want %+v", got, err, want)
 			}
 		}
+	}
+}
+
+func TestFileRoundTripsLikedTrackIDsAndPlaybackSource(t *testing.T) {
+	file := storage.NewFile(filepath.Join(t.TempDir(), "settings.json"))
+	want := app.SettingsState{
+		Volume: 42, LikedTrackIDs: []music.TrackID{"first", "second"},
+		LastTrackID: "second", LastPlaybackSource: app.PlaybackLikes,
+	}
+	if err := file.SaveSettings(context.Background(), want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := file.LoadSettings(context.Background())
+	if err != nil || !got.Equal(want) {
+		t.Fatalf("liked settings round trip = %+v, %v; want %+v", got, err, want)
 	}
 }
 

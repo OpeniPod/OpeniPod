@@ -16,6 +16,11 @@ const (
 	ScreenTracks
 	ScreenNowPlaying
 	ScreenSettings
+	ScreenArtists
+	ScreenAlbums
+	ScreenAlbumTracks
+	ScreenFavorites
+	ScreenSearch
 )
 
 type PlaybackStatus uint8
@@ -27,14 +32,25 @@ const (
 	StatusPaused
 )
 
-const HomeContinueListening = 3
+const (
+	HomeLibrary = iota
+	HomeArtists
+	HomeAlbums
+	HomeFavorites
+	HomeSettings
+	HomeContinueListening
+)
+
+const HomeSectionCount = HomeContinueListening
 
 // CanContinueListening requires a successfully prepared, paused decoder whose
 // track is still present in the library.
 func (s AppState) CanContinueListening() bool {
 	return s.Player.HasTrack && s.Player.Status == StatusPaused &&
 		s.Settings.LastTrackID != "" && s.Player.Track.ID == s.Settings.LastTrackID &&
-		s.canPlayCurrentTrack()
+		trackIndex(s.Library.Tracks, s.Player.Track.ID) >= 0 &&
+		(s.PlaybackSource != PlaybackLikes || s.IsLiked(s.Player.Track.ID)) &&
+		(s.PlaybackSource != PlaybackAlbum || s.canPlayCurrentTrack())
 }
 
 func (s AppState) HomeItemCount() int {
@@ -45,9 +61,12 @@ func (s AppState) HomeItemCount() int {
 }
 
 type NavigationState struct {
-	HomeIndex     int
-	TrackIndex    int
-	SettingsIndex int
+	HomeIndex         int
+	HomeScrollOffset  int
+	TrackIndex        int
+	TrackScrollOffset int
+	FavoriteIndex     int
+	SettingsIndex     int
 }
 
 type PlayerState struct {
@@ -58,19 +77,34 @@ type PlayerState struct {
 	OutputError string
 }
 
+// TonearmTarget lets the app animate stylus contact independently of player state.
+type TonearmTarget uint8
+
+const (
+	TonearmFollowPlayback TonearmTarget = iota
+	TonearmOnRecord
+	TonearmOffRecord
+)
+
+// TonearmTransitionDuration is shared by the UI animation and deferred playback.
+const TonearmTransitionDuration = 500 * time.Millisecond
+
+// TonearmSeekState identifies a seek so renderers can animate to its target.
+type TonearmSeekState struct {
+	TrackID  music.TrackID
+	Position time.Duration
+	Sequence uint64
+}
+
 type LibraryState struct {
 	Tracks     []music.Track
+	Artwork    map[music.TrackID]image.Image
 	Refreshing bool
 }
 
-// Keep the existing Update Library and Equalizer row indices stable.
 const (
 	SettingsUpdateLibrary = iota
-	SettingsEqualizer
 	SettingsVolume
-	SettingsRepeat
-	SettingsShuffle
-	SettingsSleepTimer
 	SettingsThemes
 )
 
@@ -135,26 +169,36 @@ func (s AppState) SettingsItemCount() int {
 	if s.ThemesEnabled {
 		return SettingsThemes + 1
 	}
-	return SettingsSleepTimer + 1
+	return SettingsVolume + 1
 }
 
 type AppState struct {
 	// Artwork is an immutable decoded image owned by the application snapshot.
-	Artwork        image.Image
-	ThemesEnabled  bool
-	Themes         []theme.Entry
-	Screen         Screen
-	Navigation     NavigationState
-	Player         PlayerState
-	PlaybackSource PlaybackSource
-	Library        LibraryState
-	Settings       SettingsState
-	SleepTimer     SleepTimerState
-	Error          string
-	sleepExpired   bool
-	resumePending  bool
+	Artwork          image.Image
+	ThemesEnabled    bool
+	Themes           []theme.Entry
+	Screen           Screen
+	Navigation       NavigationState
+	Player           PlayerState
+	PlaybackSource   PlaybackSource
+	TonearmTarget    TonearmTarget
+	TonearmSeek      TonearmSeekState
+	Library          LibraryState
+	Settings         SettingsState
+	SleepTimer       SleepTimerState
+	Search           SearchState
+	SleepEditor      SleepEditorState
+	TrackOptions     TrackOptionsPage
+	Error            string
+	sleepExpired     bool
+	nowPlayingReturn Screen
+	resumePending    bool
+	Browse           BrowseState
 
-	// Session state, not persisted settings. PRNG inputs keep Reduce deterministic.
+	// Session playback scope and order are not persisted. PRNG inputs keep
+	// Reduce deterministic.
+	playbackAlbum     AlbumKey
+	albumReturn       bool
 	playbackOrder     []music.TrackID
 	shuffleSeed       uint64
 	shuffleGeneration uint64
@@ -162,8 +206,19 @@ type AppState struct {
 
 func (s AppState) clone() AppState {
 	s.Library.Tracks = append([]music.Track(nil), s.Library.Tracks...)
+	s.Browse.Artists = append([]ArtistGroup(nil), s.Browse.Artists...)
+	s.Browse.Albums = append([]AlbumGroup(nil), s.Browse.Albums...)
+	s.Browse.Tracks = append([]music.Track(nil), s.Browse.Tracks...)
+	if s.Library.Artwork != nil {
+		artwork := make(map[music.TrackID]image.Image, len(s.Library.Artwork))
+		for id, image := range s.Library.Artwork {
+			artwork[id] = image
+		}
+		s.Library.Artwork = artwork
+	}
 	s.Themes = append([]theme.Entry(nil), s.Themes...)
 	s.playbackOrder = append([]music.TrackID(nil), s.playbackOrder...)
 	s.Settings.LikedTrackIDs = slices.Clone(s.Settings.LikedTrackIDs)
+	s.Search.Results = append([]music.Track(nil), s.Search.Results...)
 	return s
 }

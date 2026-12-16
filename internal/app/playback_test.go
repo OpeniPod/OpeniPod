@@ -43,9 +43,9 @@ func TestSettingsSelectionAndDefaults(t *testing.T) {
 	if state.Settings.Volume != 60 || len(commands) != 2 {
 		t.Fatalf("volume selection = %+v, %v", state.Settings, commands)
 	}
-	state, _ = Reduce(state, Scroll{Delta: 1})
+	state.Screen = ScreenNowPlaying
 	for _, want := range []RepeatMode{RepeatAll, RepeatOne, RepeatOff} {
-		state, commands = Reduce(state, SelectPressed{})
+		state, commands = Reduce(state, RepeatPressed{})
 		if state.Settings.Repeat != want || len(commands) != 1 {
 			t.Fatalf("repeat selection = %+v, %v", state.Settings, commands)
 		}
@@ -53,15 +53,15 @@ func TestSettingsSelectionAndDefaults(t *testing.T) {
 			t.Fatalf("new settings were not passed to Storage: %v", commands)
 		}
 	}
-	state, _ = Reduce(state, Scroll{Delta: 1})
 	for _, want := range []bool{true, false} {
-		state, commands = Reduce(state, SelectPressed{})
+		state, commands = Reduce(state, ShufflePressed{})
 		if state.Settings.Shuffle != want || len(commands) != 1 {
 			t.Fatalf("shuffle selection = %+v, %v", state.Settings, commands)
 		}
 	}
+	state.Screen = ScreenSettings
 	state, _ = Reduce(state, Scroll{Delta: 100})
-	if state.Navigation.SettingsIndex != SettingsSleepTimer {
+	if state.Navigation.SettingsIndex != SettingsVolume {
 		t.Fatalf("settings upper bound = %d", state.Navigation.SettingsIndex)
 	}
 	state, _ = Reduce(state, Scroll{Delta: -100})
@@ -334,7 +334,7 @@ func TestAutomaticCompletionPreservesBrowsingSelection(t *testing.T) {
 		state := playbackState(3, false, RepeatOff)
 		state.Player = PlayerState{Track: state.Library.Tracks[0], HasTrack: true, Status: StatusPlaying}
 		state.Screen = screen
-		state.Navigation = NavigationState{TrackIndex: 2, SettingsIndex: SettingsShuffle}
+		state.Navigation = NavigationState{TrackIndex: 2, SettingsIndex: SettingsVolume}
 		next, commands := Reduce(state, TrackFinished{})
 		next = confirmPlayback(t, next, commands)
 		if next.Screen != state.Screen || next.Navigation != state.Navigation || next.Player.Track.ID != "1" {
