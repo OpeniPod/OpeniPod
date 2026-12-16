@@ -149,9 +149,14 @@ func nextTrack(state AppState, manual bool) (AppState, []command) {
 		cursor = trackIndex(tracks, anchor)
 	}
 	for i := cursor + 1; i < len(tracks); i++ {
-		track := trackAtPlaybackIndex(state, tracks, i)
-		if !slices.Contains(state.Queue.played, track.ID) {
-			return startNextTrack(state, track, manual)
+		// In shuffle mode, resolve only the chosen ID to a track. A
+		// library lookup per skipped request makes a long pass quadratic.
+		id := tracks[i].ID
+		if state.Settings.Shuffle {
+			id = state.playbackOrder[i]
+		}
+		if !state.Queue.played[id] {
+			return startNextTrack(state, trackAtPlaybackIndex(state, tracks, i), manual)
 		}
 	}
 	if !manual && state.Settings.Repeat != RepeatAll {

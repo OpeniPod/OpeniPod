@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
@@ -13,7 +14,7 @@ type QueueState struct {
 	// Keep the automatic pass's position while the manual queue plays.
 	playing bool
 	anchor  music.TrackID
-	played  []music.TrackID
+	played  map[music.TrackID]bool
 }
 
 // QueueEntry distinguishes explicit requests from the automatic lookahead.
@@ -28,26 +29,27 @@ func (s AppState) QueueEntries() []QueueEntry {
 	const previewLimit = 10
 	entries := make([]QueueEntry, 0, len(s.Queue.TrackIDs)+previewLimit)
 	if len(s.Queue.TrackIDs) > 0 {
-		pending := make(map[music.TrackID]music.Track, len(s.Queue.TrackIDs))
+		pending := make(map[music.TrackID]int, len(s.Queue.TrackIDs))
 		for _, id := range s.Queue.TrackIDs {
-			pending[id] = music.Track{}
+			pending[id] = -1
 		}
-		for _, track := range s.Library.Tracks {
+		for i, track := range s.Library.Tracks {
 			if _, ok := pending[track.ID]; ok {
-				pending[track.ID] = track
+				pending[track.ID] = i
 			}
 		}
 		// Simulate the end of the FIFO on this value copy. Neither opening
 		// Queue nor paging through it should advance the live playback pass.
 		anchor := s.automaticTrackID()
-		s.Queue.played = slices.Clone(s.Queue.played)
+		s.Queue.clonePlayed(len(pending))
 		for _, id := range s.Queue.TrackIDs {
-			track := pending[id]
-			if track.ID == "" {
+			index := pending[id]
+			if index < 0 {
 				continue
 			}
+			track := s.Library.Tracks[index]
 			entries = append(entries, QueueEntry{Track: track, Manual: true})
-			s.Queue.played = append(s.Queue.played, id)
+			s.Queue.played[id] = true
 			s.Queue.playing, s.Queue.anchor = true, anchor
 			s.Player.Track, s.Player.HasTrack = track, true
 		}
@@ -88,6 +90,13 @@ func (q *QueueState) resetPass() {
 	q.played = nil
 }
 
+// Never add requests to the map of a previous reducer snapshot.
+func (q *QueueState) clonePlayed(additional int) {
+	played := make(map[music.TrackID]bool, len(q.played)+additional)
+	maps.Copy(played, q.played)
+	q.played = played
+}
+
 func (s AppState) automaticTrackID() music.TrackID {
 	if s.Queue.playing {
 		return s.Queue.anchor
@@ -115,7 +124,8 @@ func (q *QueueState) prune(tracks []music.Track) {
 	}
 	missing := func(id music.TrackID) bool { return !available[id] }
 	q.TrackIDs = slices.DeleteFunc(slices.Clone(q.TrackIDs), missing)
-	q.played = slices.DeleteFunc(slices.Clone(q.played), missing)
+	q.played = maps.Clone(q.played)
+	maps.DeleteFunc(q.played, func(id music.TrackID, _ bool) bool { return missing(id) })
 }
 
 func playQueuedTrack(state AppState, manual bool) (AppState, []command) {
@@ -132,8 +142,9 @@ func playQueuedTrack(state AppState, manual bool) (AppState, []command) {
 		anchor := state.automaticTrackID()
 		state, commands := startNextTrack(state, state.Library.Tracks[index], manual)
 		state.Queue.playing, state.Queue.anchor = true, anchor
-		if !slices.Contains(state.Queue.played, id) {
-			state.Queue.played = append(slices.Clone(state.Queue.played), id)
+		if !state.Queue.played[id] {
+			state.Queue.clonePlayed(1)
+			state.Queue.played[id] = true
 		}
 		return state, commands
 	}

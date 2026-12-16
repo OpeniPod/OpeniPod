@@ -151,3 +151,47 @@ func TestQueueScrollUsesVisibleIndexAfterPlaybackShortensList(t *testing.T) {
 		t.Fatalf("first scroll from the last visible row stopped at %d", s.Navigation.QueueIndex)
 	}
 }
+
+func TestQueuePlayedIDsStayPrivateToTheSnapshot(t *testing.T) {
+	s := queuedCollection(t, PlaybackAlbum, true, RepeatOff)
+	for _, id := range []music.TrackID{"a-2", "b-1"} {
+		s, _ = Reduce(s, TrackQueued{TrackID: id})
+	}
+	s, commands := Reduce(s, NextPressed{})
+	s = confirmPlayback(t, s, commands)
+	if !s.Queue.played["a-2"] {
+		t.Fatal("first request was not recorded")
+	}
+	_ = s.QueueEntries()
+	next, _ := Reduce(s, NextPressed{})
+	if s.Queue.played["b-1"] || !next.Queue.played["b-1"] {
+		t.Fatal("preview or advancing modified a previous snapshot")
+	}
+	rendered := next.clone()
+	delete(rendered.Queue.played, "a-2")
+	after, _ := Reduce(next, LibraryLoaded{Tracks: browseLibrary()[:3]})
+	if !next.Queue.played["a-2"] || !next.Queue.played["b-1"] || after.Queue.played["b-1"] {
+		t.Fatal("refresh or rendering mutated an earlier snapshot")
+	}
+}
+
+func BenchmarkQueueWholeLibrary(b *testing.B) {
+	for _, shuffle := range []bool{false, true} {
+		b.Run(fmt.Sprintf("shuffle=%v", shuffle), func(b *testing.B) {
+			s := playbackState(12000, shuffle, RepeatOff)
+			s.Player.HasTrack = true
+			s.Player.Track = s.Library.Tracks[0]
+			s = rebuildOrder(s, s.Player.Track.ID, "")
+			for _, track := range s.Library.Tracks[1:] {
+				s.Queue.TrackIDs = append(s.Queue.TrackIDs, track.ID)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if got := len(s.QueueEntries()); got != len(s.Queue.TrackIDs) {
+					b.Fatalf("preview contains repeated automatic choices: %d", got)
+				}
+			}
+		})
+	}
+}
