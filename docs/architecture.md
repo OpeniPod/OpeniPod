@@ -237,7 +237,14 @@ can exit. The window and display font resources are released only after
 sends `QuitRequested`, allowing App to flush pending settings before exit.
 Renderers may implement `FrameAnimator` to request 30 Hz redraws while visual
 transitions or playback-following animations are active; ordinary rendering
-remains event-driven.
+remains event-driven. On an animation tick, an optional `AnimationRenderer`
+can advance its last immutable snapshot without copying the library or
+rebuilding touch targets. The desktop window repaints only the animated
+artwork when it owns a clear region. Overlays, text scrolling, free layouts
+and track transitions use a full repaint. GTK can coalesce animation frames
+while the previous one is awaiting presentation. Input and state changes
+always replace the whole frame. Decoded source images are shared read-only.
+Each display owns its tinted images, scaled layers and animation state.
 Playback start and resume wait for the visible tonearm transition to finish,
 so audio starts after stylus contact. Pause stops audio immediately while the
 tonearm lifts off.
@@ -347,7 +354,7 @@ the same logical layout and rasterizes text at the backend's pixel scale.
 The player's catalog includes an embedded Cassette theme before imported
 JSON themes. It keeps the classic vinyl layout and controls with a purple
 grain background and an embedded portable-player frame around the animated
-cassette. The frame and tape PNGs decode lazily once per Display. Its reserved
+cassette. The frame and tape PNGs decode once and are shared read-only. Its reserved
 ID `builtin/cassette` cannot collide with a theme filename; no extra settings
 fields or color presets are introduced. Back is visible on every inner
 screen; Repeat and Shuffle remain interactive even in a legacy theme with
@@ -356,3 +363,9 @@ Embedded JPEG/PNG cover art is decoded and bounded by the library adapter
 when App selects a new track in a cover theme. UI reads no audio files.
 The loopback-only browser editor calls the same renderer with sample state
 and never receives filesystem paths from the browser.
+Version 1 uses the built-in layout rules. Version 2 stores individual
+Now Playing elements as fractions of their available movement along each
+axis. The editor reads actual element bounds from `/layout`. The renderer
+and hit testing apply the same placement rules to each phone's canvas.
+Controls can cover artwork. If two controls collide, the last moved takes
+priority and the editor shows the adjustment.

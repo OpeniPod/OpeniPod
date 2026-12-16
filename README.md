@@ -19,12 +19,20 @@ Use **+** beside a Library song or **… → Add to Queue** in Now Playing
 to request the next song. **Queue** on Home shows your requests followed
 by the upcoming songs from the current collection.
 
+## Use a phone as a dedicated player
+
+Follow the [Phosh player installation and recovery guide](docs/phosh-player.md)
+to boot Nura into a lock screen, OpeniPod and a limited system shade. It
+includes the required package, user services, exact panel setup and rollback.
+For a normal desktop with optional autostart, see [Phosh autostart](docs/phosh.md).
+
 ## Customize the design
 
 Run `make theme-editor` and open <http://127.0.0.1:8765/>.
 If the port is occupied, use `make theme-editor PORT=8766` instead.
-The editor offers light and dark appearance modes. Create or import a JSON
-theme, copy it to `~/Themes`, and select it in
+Start with Vinyl or Cassette, or import a JSON theme. Drag individual
+controls directly in Now Playing. Check the result at different screen
+heights, download the JSON file, copy it to `~/Themes`, and select it in
 Settings → Themes. See the [theme guide](docs/themes.md) for USB transfer,
 preview and validation.
 

@@ -35,6 +35,7 @@ type Window struct {
 	buffer      screen.Buffer
 	frame       *image.RGBA
 	frameSerial uint64
+	dirty       image.Rectangle
 	size        image.Point
 	logicalSize image.Point
 	pixelScale  int
@@ -117,6 +118,21 @@ func (w *Window) Render(state app.AppState) error {
 	return w.present()
 }
 
+// RenderAnimation reuses the last snapshot and its hit regions. GTK may
+// coalesce draw requests, for example when the screen is locked. Avoid
+// rendering another animation frame before the last one has been painted.
+func (w *Window) RenderAnimation() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.frame == nil || !w.haveState || w.frameReady != nil && !w.dirty.Empty() {
+		return nil
+	}
+	dirty := w.display.RedrawAnimation(w.frame, w.lastState, w.logicalSize)
+	w.dirty = dirty
+	w.frameSerial++
+	return w.present()
+}
+
 // Animating reports whether the current frame has a short-lived transition.
 func (w *Window) Animating() bool {
 	w.mu.Lock()
@@ -157,6 +173,7 @@ func (w *Window) renderLastState() {
 	}
 	w.display.SetTrackScrollbarHeld(scrollbarHeld)
 	w.frame = w.display.RenderPixelsInto(w.frame, w.lastState, w.logicalSize, w.size.Mul(max(1, w.pixelScale)))
+	w.dirty = w.frame.Bounds()
 	w.frameSerial++
 	w.controls = w.display.ControlsForSize(w.lastState, w.logicalSize)
 }

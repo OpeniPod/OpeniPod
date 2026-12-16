@@ -25,8 +25,12 @@ when a decision changes the project's direction, principles, or constraints.
 - Make playback status and the current track easy to understand.
 - Keep battery level and charging status visible through the system panel in
   native Phosh. Do not duplicate its pull-down shade.
-- Use a vinyl-first Now Playing design with configurable cover, vinyl or no
-  artwork, touch seeking on the progress bar and icon playback controls.
+- Keep the lock screen, player and native shade in the dedicated Phosh
+  profile. Keep the clock, battery percentage, brightness, system volume,
+  flashlight, orientation lock, screen lock and power off accessible.
+- Use Vinyl by default. Let people start with Vinyl or Cassette, choose
+  cover art or hide the artwork, and position individual Now Playing
+  controls in the local theme editor. Keep touch seeking and icon controls.
 - Support keyboard input for laptop and QEMU development, and touch controls
   for phone use.
 - Prefer predictable playback and safe recovery from missing files, audio

@@ -3,7 +3,6 @@ package ui
 import (
 	"encoding/binary"
 	"image"
-	"image/draw"
 	"math"
 
 	"golang.org/x/image/math/f64"
@@ -19,12 +18,15 @@ func transformVinylWithGrooves(dst *image.RGBA, transform f64.Aff3, src *image.R
 	if sourceBounds.Empty() {
 		return
 	}
+	bounds := vinylTransformBounds(transform, sourceBounds).Intersect(dst.Bounds())
+	drawBands(bounds, func(band image.Rectangle) {
+		drawVinylBand(dst, transform, src, sourceBounds, discRadius, grooves, band)
+	})
+}
+
+func drawVinylBand(dst *image.RGBA, transform f64.Aff3, src *image.RGBA, sourceBounds image.Rectangle, discRadius float64, grooves *image.RGBA, bounds image.Rectangle) {
 	a, b, tx := transform[0], transform[3], transform[2]
 	ty := transform[5]
-	bounds := vinylTransformBounds(transform, sourceBounds).Intersect(dst.Bounds())
-	if bounds.Empty() {
-		return
-	}
 
 	// Invert the transform once. Fixed-point steps avoid recomputing floating
 	// point coordinates, filters and straight alpha for every destination pixel.
@@ -217,5 +219,5 @@ func (layer *vinylNeedleLayer) draw(img, needle, shadow *image.RGBA, bounds imag
 		transformVinyl(pixels, transform, needle, bounds, 0)
 		*layer = vinylNeedleLayer{transform: transform, shadowTransform: shadowTransform, shadow: shadow, pixels: pixels}
 	}
-	draw.Draw(img, layer.pixels.Bounds(), layer.pixels, layer.pixels.Bounds().Min, draw.Over)
+	overArtwork(img, layer.pixels, layer.pixels.Bounds().Min)
 }
