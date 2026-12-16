@@ -371,8 +371,8 @@
     const x = el('position-x'), y = el('position-y');
     const active = Boolean(item);
     x.disabled = y.disabled = !active;
-    el('reset-position').disabled = !active ||
-      !(theme.now_playing.positions || []).some(position => position.id === item.id);
+    const saved = active && (theme.now_playing.positions || []).some(position => position.id === item.id);
+    el('reset-position').disabled = !saved;
     if (!active) {
       setPlacementFeedback('This element is not visible with the current artwork and visibility settings.');
       return;
@@ -380,10 +380,14 @@
     x.max = String(Math.max(0, 240-item.width));
     y.max = String(Math.max(0, Number(el('height').value)-item.height));
     x.value = String(item.x); y.value = String(item.y);
-    if (item.adjusted) {
+    if (item.adjusted && !saved) {
+      setPlacementFeedback('The player moved this element from its default position to prevent overlap. Move the other control or set a position here.');
+    } else if (item.adjusted) {
       setPlacementFeedback('The player moved this element to prevent control overlap. Move it or edit its coordinates to try another position.');
-    } else if (theme.version === 2) {
+    } else if (saved) {
       setPlacementFeedback('Saved as a version 2 position. Version 2 themes require an updated player.');
+    } else if (theme.version === 2) {
+      setPlacementFeedback('Using this element’s default position. Drag it or edit its coordinates to move it.');
     } else {
       setPlacementFeedback('Using the player’s default layout. A custom position upgrades this theme to version 2.');
     }
