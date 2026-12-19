@@ -235,10 +235,14 @@ func (w *Window) Run(ctx context.Context, events chan<- app.Event) error {
 }
 
 func (w *Window) keyAction(event key.Event) app.Event {
-	input, _ := keyEvent(event)
+	input, _ := textKeyEvent(event)
+	shortcut := input
+	if text, ok := input.(app.TextEntered); ok {
+		shortcut = text.Shortcut
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.display.PulseTransport(input)
+	w.display.PulseTransport(shortcut)
 	return input
 }
 
