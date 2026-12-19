@@ -43,6 +43,9 @@ func (s AppState) canPlayCurrentTrack() bool {
 	if id == "" {
 		return false
 	}
+	if s.Queue.playing {
+		return trackIndex(s.Library.Tracks, id) >= 0
+	}
 	switch s.PlaybackSource {
 	case PlaybackLikes, PlaybackAlbum:
 		return trackIndex(playbackTracks(s), id) >= 0
@@ -108,7 +111,7 @@ func changeTrackLike(state AppState, event TrackLikeChanged) (AppState, []comman
 				order = append(order, id)
 			}
 		} else if index := slices.Index(order, id); index >= 0 {
-			if id == currentTrackID(state) {
+			if id == state.automaticTrackID() {
 				state.removedFavoriteID, state.removedFavoriteIndex = id, index
 			} else if state.removedFavoriteID != "" && index < state.removedFavoriteIndex {
 				state.removedFavoriteIndex--
@@ -129,6 +132,7 @@ func playLikes(state AppState, id music.TrackID) (AppState, []command) {
 	if len(tracks) == 0 || index < 0 {
 		return state, nil
 	}
+	state.Queue.resetPass()
 	state.PlaybackSource = PlaybackLikes
 	state.sleepExpired = false
 	state = rebuildOrder(state, id, "")

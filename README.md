@@ -15,6 +15,10 @@ Tap the heart beside a track in Library or open the **…** menu in Now
 Playing to add or remove a favorite. Open **Favorites** on Home and choose
 a song to play just that collection. Favorites are saved between sessions.
 
+Use **+** beside a Library song or **… → Add to Queue** in Now Playing
+to request the next song. **Queue** on Home shows your requests followed
+by the upcoming songs from the current collection.
+
 ## Use a phone as a dedicated player
 
 Follow the [Phosh player installation and recovery guide](docs/phosh-player.md)

@@ -5,11 +5,10 @@
 Home shows the current track beside the theme's vinyl or cassette artwork,
 with progress and previous/play-pause/next controls. Tap its artwork or
 metadata to open Now Playing; if the saved track was restored in pause,
-this resumes it. A restored paused track is available as the optional Continue
-listening hero action; the menu rows stay focused on the five library sections.
+this resumes it.
 With no selected track, Play starts the library's first track (or a shuffled
 track when Shuffle is enabled). Home offers **Library** (the Tracks list),
-**Artists**, **Albums**, **Favorites**, and
+**Artists**, **Albums**, **Favorites**, **Queue**, and
 **Settings**. On a short display, drag the scrollbar on the right, use the
 mouse wheel/trackpad, or swipe vertically over the visible Home rows. These
 actions scroll the viewport; tapping a row opens it. Tall displays show more
@@ -22,6 +21,15 @@ Favorites**. Home shows the number of available favorites. Select a song in
 inside that collection. Use the page arrows for a long list. Selecting a
 track in Library or Search returns to library playback. Selecting an album
 track starts that album's order.
+
+Tap **+** beside any song in Library or **… → Add to Queue** in Now
+Playing. Adding a song leaves the current song playing. On **Home → Queue**,
+the manual requests appear first, followed by up to ten automatic choices.
+Use the page arrows for a long list. Next and the end of a track both play
+requests in the order you added them, including repeated requests. After
+the last request the player continues the original album, Favorites or
+library order. You can queue songs outside that collection. Closing the
+player clears the manual queue.
 
 In **Tracks**, drag the scrollbar on the right, use the mouse wheel/trackpad,
 or swipe vertically over the list. Scrolling moves the viewport without

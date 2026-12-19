@@ -78,7 +78,11 @@ func TestTouchArtistAndAlbumBrowsingPlaysOnlyAlbum(t *testing.T) {
 				}
 				thumb := ui.TrackScrollbarThumb(bounds, rail.Offset, rail.VisibleRows, rail.ItemCount)
 				start := image.Pt(bounds.Min.X+1, thumb.Min.Y+thumb.Dy()/2)
-				end := image.Pt(start.X, bounds.Max.Y-thumb.Dy()/2)
+				travel := bounds.Dy() - thumb.Dy()
+				maxOffset := rail.ItemCount - rail.VisibleRows
+				wantOffset := min(app.HomeAlbums, maxOffset)
+				targetY := thumb.Dy()/2 + (travel*wantOffset+maxOffset/2)/maxOffset
+				end := image.Pt(start.X, bounds.Min.Y+targetY)
 				native.Send(logicalMouseEvent(start, mouse.DirPress))
 				native.Send(logicalMouseEvent(end, mouse.DirNone))
 				native.Send(logicalMouseEvent(end, mouse.DirRelease))

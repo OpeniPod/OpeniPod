@@ -331,12 +331,13 @@ func TestHomeThumbAndWheelScrollWithoutLeavingHome(t *testing.T) {
 	}
 	got := w.pointerEvent(logicalMouseEvent(end, mouse.DirNone))
 	scrolled, ok := got.(app.HomeListScrolledTo)
-	if !ok || scrolled.Offset != 2 {
-		t.Fatalf("Home thumb drag = %#v, want offset 2", got)
+	wantOffset := marker.ItemCount - marker.VisibleRows
+	if !ok || scrolled.Offset != wantOffset {
+		t.Fatalf("Home thumb drag = %#v, want offset %d", got, wantOffset)
 	}
 	s, _ = app.Reduce(s, scrolled)
-	if s.Navigation.HomeScrollOffset != 2 || s.Navigation.HomeIndex != app.HomeAlbums {
-		t.Fatalf("Home thumb did not reveal Albums: %+v", s.Navigation)
+	if s.Navigation.HomeScrollOffset != wantOffset || s.Navigation.HomeIndex != app.HomeFavorites {
+		t.Fatalf("Home thumb did not reveal the last menu rows: %+v", s.Navigation)
 	}
 	if err := w.Render(s); err != nil {
 		t.Fatal(err)

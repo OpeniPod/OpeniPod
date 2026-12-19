@@ -211,6 +211,13 @@ type screenLayout struct {
 	favoritePageRows    int
 	favoriteCanPageUp   bool
 	favoriteCanPageDown bool
+	queueEntries        []app.QueueEntry
+	queueRows           []itemRegion
+	queuePrevious       image.Rectangle
+	queueNext           image.Rectangle
+	queuePageRows       int
+	queueCanPageUp      bool
+	queueCanPageDown    bool
 	browseRows          []itemRegion
 	browsePrevious      image.Rectangle
 	browseNext          image.Rectangle
@@ -348,6 +355,9 @@ func layoutForTheme(state app.AppState, height int, defaultTheme theme.Theme) sc
 	}
 	if state.Screen == app.ScreenFavorites {
 		layoutFavoriteRows(&layout, state)
+	}
+	if state.Screen == app.ScreenQueue {
+		layoutQueueRows(&layout, state)
 	}
 	if state.Screen != app.ScreenHome {
 		layout.back = image.Rect(margin-8, 0, margin-8+backButtonSize, backButtonSize)
@@ -493,6 +503,10 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 				Bounds: trackFavoriteBounds(row.Bounds).Add(image.Pt(contentOffset, 0)),
 				Event:  app.TrackLikeChanged{TrackID: track.ID, Liked: !state.IsLiked(track.ID)},
 			})
+			controls = append(controls, Control{
+				Bounds: trackQueueBounds(row.Bounds).Add(image.Pt(contentOffset, 0)),
+				Event:  app.TrackQueued{TrackID: track.ID},
+			})
 		}
 		controls = append(controls, Control{Bounds: layout.trackSearch.Add(image.Pt(contentOffset, 0)), Event: app.SearchOpened{}})
 		if !layout.trackScrollbar.Empty() {
@@ -574,6 +588,15 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		if layout.favoriteCanPageDown {
 			controls = append(controls, Control{Bounds: layout.favoriteNext.Add(image.Pt(contentOffset, 0)),
 				Event: app.Scroll{Delta: layout.favoritePageRows}})
+		}
+	case app.ScreenQueue:
+		if layout.queueCanPageUp {
+			controls = append(controls, Control{Bounds: layout.queuePrevious.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: -layout.queuePageRows}})
+		}
+		if layout.queueCanPageDown {
+			controls = append(controls, Control{Bounds: layout.queueNext.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: layout.queuePageRows}})
 		}
 	}
 
@@ -1196,6 +1219,9 @@ func (d *Display) renderPixels(img *image.RGBA, state app.AppState, logicalSize,
 	case app.ScreenFavorites:
 		d.renderScreenHeading(content, layout.back, "Favorites")
 		d.renderFavorites(content, state, layout)
+	case app.ScreenQueue:
+		d.renderScreenHeading(content, layout.back, "Queue")
+		d.renderQueue(content, state, layout)
 	}
 
 	errorMessage := state.Error
@@ -1263,6 +1289,7 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 				textX, row.Min.Y+28, colorMuted)
 			d.drawText(img, d.smallFace, duration, durationX, row.Min.Y+21, colorMuted)
 			d.renderFavoriteHeart(img, favorite, state.IsLiked(track.ID))
+			d.renderQueueButton(img, trackQueueBounds(row), queuedTrackCount(state.Queue.TrackIDs, track.ID))
 		}
 	}
 
@@ -1749,6 +1776,8 @@ func screenTitle(screen app.Screen) string {
 		return "Album tracks"
 	case app.ScreenFavorites:
 		return "Favorites"
+	case app.ScreenQueue:
+		return "Queue"
 	default:
 		return "Music"
 	}

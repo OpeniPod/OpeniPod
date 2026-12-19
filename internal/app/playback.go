@@ -132,13 +132,16 @@ func stepTrack(state AppState, delta int) (AppState, []command) {
 	if len(tracks) == 0 {
 		return state, nil
 	}
-	id := currentTrackID(state)
+	id := state.automaticTrackID()
 	if state.Settings.Shuffle && len(state.playbackOrder) != len(tracks) {
 		state = rebuildOrder(state, id, "")
 	}
 	index, present := positionInPass(state, tracks, id)
 	if index < 0 {
 		index = 0
+	} else if state.Queue.playing && present && delta < 0 {
+		// Previous during a request returns to the saved song itself.
+		return startTrack(state, trackAtPlaybackIndex(state, tracks, index))
 	} else if present || delta < 0 {
 		index += delta
 	}
@@ -151,34 +154,63 @@ func finishTrack(state AppState) (AppState, []command) {
 		return state, nil
 	}
 	state.Player.Status = StatusStopped
-	tracks := playbackTracks(state)
+	return nextTrack(state, false)
+}
+
+// nextTrack plays queued requests first. A queued track does not move the
+// automatic cursor, and its occurrence later in the current pass is skipped.
+func nextTrack(state AppState, manual bool) (AppState, []command) {
+	state, commands := playQueuedTrack(state, manual)
+	if len(commands) != 0 {
+		return state, commands
+	}
+	return nextInPass(state, playbackTracks(state), manual)
+}
+
+func nextInPass(state AppState, tracks []music.Track, manual bool) (AppState, []command) {
 	if len(tracks) == 0 {
 		return state, nil
 	}
-	id := currentTrackID(state)
-	if state.Settings.Shuffle && len(state.playbackOrder) != len(tracks) {
-		state = rebuildOrder(state, id, "")
-	}
-	index, present := positionInPass(state, tracks, id)
-	if index < 0 {
-		index = 0
-	} else if present && state.Settings.Repeat != RepeatOne {
-		index++
-	}
-	if index == len(tracks) {
-		if state.Settings.Repeat != RepeatAll {
-			return state, nil
+	current := currentTrackID(state)
+	anchor := state.automaticTrackID()
+	if !manual && state.Settings.Repeat == RepeatOne {
+		if state.Queue.playing {
+			if index := trackIndex(tracks, current); index >= 0 {
+				return beginPlayback(state, tracks[index], false)
+			}
 		}
-		state = rebuildOrder(state, "", id)
-		index = 0
+		if index := trackIndex(tracks, anchor); index >= 0 {
+			return startCollectionTrack(state, tracks[index], false)
+		}
 	}
-	return startAutomaticTrack(state, trackAtPlaybackIndex(state, tracks, index))
-}
 
-// Automatic transitions must not pull the user out of Settings or Tracks.
-func startAutomaticTrack(state AppState, track music.Track) (AppState, []command) {
-	screen, navigation := state.Screen, state.Navigation
-	state, commands := startTrack(state, track)
-	state.Screen, state.Navigation = screen, navigation
-	return state, commands
+	if state.Settings.Shuffle && len(state.playbackOrder) != len(tracks) {
+		state = rebuildOrder(state, anchor, "")
+	}
+	cursor, present := positionInPass(state, tracks, anchor)
+	if cursor < 0 {
+		cursor = 0
+	} else if present {
+		cursor++
+	}
+	for i := cursor; i < len(tracks); i++ {
+		// In shuffle mode, resolve only the chosen ID to a track. A
+		// library lookup per skipped request makes a long pass quadratic.
+		id := tracks[i].ID
+		if state.Settings.Shuffle {
+			id = state.playbackOrder[i]
+		}
+		if !state.Queue.played[id] {
+			return startCollectionTrack(state, trackAtPlaybackIndex(state, tracks, i), manual)
+		}
+	}
+	if !manual && state.Settings.Repeat != RepeatAll {
+		return state, nil
+	}
+
+	state.Queue.resetPass()
+	if state.Settings.Shuffle && !manual {
+		state = rebuildOrder(state, "", current)
+	}
+	return startCollectionTrack(state, trackAtPlaybackIndex(state, tracks, 0), manual)
 }

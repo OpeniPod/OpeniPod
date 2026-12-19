@@ -2,6 +2,7 @@ package app
 
 import (
 	"image"
+	"maps"
 	"slices"
 	"time"
 
@@ -20,6 +21,7 @@ const (
 	ScreenAlbums
 	ScreenAlbumTracks
 	ScreenFavorites
+	ScreenQueue
 	ScreenSearch
 )
 
@@ -37,6 +39,7 @@ const (
 	HomeArtists
 	HomeAlbums
 	HomeFavorites
+	HomeQueue
 	HomeSettings
 	HomeContinueListening
 )
@@ -49,8 +52,7 @@ func (s AppState) CanContinueListening() bool {
 	return s.Player.HasTrack && s.Player.Status == StatusPaused &&
 		s.Settings.LastTrackID != "" && s.Player.Track.ID == s.Settings.LastTrackID &&
 		trackIndex(s.Library.Tracks, s.Player.Track.ID) >= 0 &&
-		(s.PlaybackSource != PlaybackLikes || s.IsLiked(s.Player.Track.ID)) &&
-		(s.PlaybackSource != PlaybackAlbum || s.canPlayCurrentTrack())
+		s.canPlayCurrentTrack()
 }
 
 func (s AppState) HomeItemCount() int {
@@ -66,6 +68,7 @@ type NavigationState struct {
 	TrackIndex        int
 	TrackScrollOffset int
 	FavoriteIndex     int
+	QueueIndex        int
 	SettingsIndex     int
 }
 
@@ -181,6 +184,7 @@ type AppState struct {
 	Navigation       NavigationState
 	Player           PlayerState
 	PlaybackSource   PlaybackSource
+	Queue            QueueState
 	TonearmTarget    TonearmTarget
 	TonearmSeek      TonearmSeekState
 	Library          LibraryState
@@ -220,6 +224,8 @@ func (s AppState) clone() AppState {
 	}
 	s.Themes = append([]theme.Entry(nil), s.Themes...)
 	s.playbackOrder = append([]music.TrackID(nil), s.playbackOrder...)
+	s.Queue.TrackIDs = slices.Clone(s.Queue.TrackIDs)
+	s.Queue.played = maps.Clone(s.Queue.played)
 	s.Settings.LikedTrackIDs = slices.Clone(s.Settings.LikedTrackIDs)
 	s.Search.Results = append([]music.Track(nil), s.Search.Results...)
 	return s
