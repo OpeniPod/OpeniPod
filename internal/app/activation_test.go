@@ -11,8 +11,8 @@ func TestItemActivatedSelectsHomeAndSettingsRows(t *testing.T) {
 	home, commands := Reduce(AppState{
 		Screen:     ScreenHome,
 		Navigation: NavigationState{HomeIndex: 0},
-	}, ItemActivated{Screen: ScreenHome, Index: 2})
-	if home.Screen != ScreenSettings || home.Navigation.HomeIndex != 2 || len(commands) != 0 {
+	}, ItemActivated{Screen: ScreenHome, Index: HomeSettings})
+	if home.Screen != ScreenSettings || home.Navigation.HomeIndex != HomeSettings || len(commands) != 0 {
 		t.Fatalf("home activation state = %+v, commands = %#v", home, commands)
 	}
 
@@ -73,7 +73,7 @@ func TestKeyboardSelectStillWorksAfterScroll(t *testing.T) {
 	}
 
 	state, commands = Reduce(state, SelectPressed{})
-	if state.Screen != ScreenFavorites || len(commands) != 0 {
+	if state.Screen != ScreenArtists || len(commands) != 0 {
 		t.Fatalf("keyboard select after scroll state = %+v, commands = %#v", state, commands)
 	}
 }

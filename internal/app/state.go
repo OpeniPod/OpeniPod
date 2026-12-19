@@ -15,6 +15,9 @@ const (
 	ScreenTracks
 	ScreenNowPlaying
 	ScreenSettings
+	ScreenArtists
+	ScreenAlbums
+	ScreenAlbumTracks
 	ScreenFavorites
 	ScreenSearch
 )
@@ -30,10 +33,14 @@ const (
 
 const (
 	HomeLibrary = iota
+	HomeArtists
+	HomeAlbums
 	HomeFavorites
 	HomeSettings
 	HomeContinueListening
 )
+
+const HomeSectionCount = HomeContinueListening
 
 // CanContinueListening requires a successfully prepared, paused decoder whose
 // track is still present in the library.
@@ -52,6 +59,7 @@ func (s AppState) HomeItemCount() int {
 
 type NavigationState struct {
 	HomeIndex         int
+	HomeScrollOffset  int
 	TrackIndex        int
 	TrackScrollOffset int
 	SettingsIndex     int
@@ -169,8 +177,12 @@ type AppState struct {
 	sleepExpired     bool
 	nowPlayingReturn Screen
 	resumePending    bool
+	Browse           BrowseState
 
-	// Session state, not persisted settings. PRNG inputs keep Reduce deterministic.
+	// Session playback scope and order are not persisted. PRNG inputs keep
+	// Reduce deterministic.
+	albumPlayback     bool
+	playbackAlbum     AlbumKey
 	playbackOrder     []music.TrackID
 	shuffleSeed       uint64
 	shuffleGeneration uint64
@@ -178,6 +190,9 @@ type AppState struct {
 
 func (s AppState) clone() AppState {
 	s.Library.Tracks = append([]music.Track(nil), s.Library.Tracks...)
+	s.Browse.Artists = append([]ArtistGroup(nil), s.Browse.Artists...)
+	s.Browse.Albums = append([]AlbumGroup(nil), s.Browse.Albums...)
+	s.Browse.Tracks = append([]music.Track(nil), s.Browse.Tracks...)
 	if s.Library.Artwork != nil {
 		artwork := make(map[music.TrackID]image.Image, len(s.Library.Artwork))
 		for id, image := range s.Library.Artwork {

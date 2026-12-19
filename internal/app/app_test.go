@@ -245,7 +245,7 @@ func TestUpdateLibraryMenuRunsRefresh(t *testing.T) {
 				},
 			}
 			application := app.New(player.NewFake(), lib, storage.NewMemory(50), eventInput{events: []app.Event{
-				app.Scroll{Delta: 2}, app.SelectPressed{}, app.SelectPressed{},
+				app.Scroll{Delta: app.HomeSettings}, app.SelectPressed{}, app.SelectPressed{},
 			}}, ui)
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
@@ -294,7 +294,7 @@ func TestUpdateLibraryCancellationStopsApp(t *testing.T) {
 	}
 	ui := &recordingUI{}
 	application := app.New(player.NewFake(), lib, storage.NewMemory(50), eventInput{events: []app.Event{
-		app.Scroll{Delta: 2}, app.SelectPressed{}, app.SelectPressed{},
+		app.Scroll{Delta: app.HomeSettings}, app.SelectPressed{}, app.SelectPressed{},
 	}}, ui)
 	if err := application.Run(ctx); err != nil {
 		t.Fatal(err)
@@ -357,7 +357,7 @@ func TestLibraryRefreshKeepsControlsResponsive(t *testing.T) {
 		if _, err := wait(func(s app.AppState) bool { return s.Player.Status == app.StatusPlaying }); err != nil {
 			return err
 		}
-		if err := send(app.BackPressed{}, app.BackPressed{}, app.Scroll{Delta: 2}, app.SelectPressed{}, app.SelectPressed{}); err != nil {
+		if err := send(app.BackPressed{}, app.BackPressed{}, app.Scroll{Delta: app.HomeSettings}, app.SelectPressed{}, app.SelectPressed{}); err != nil {
 			return err
 		}
 		if _, err := wait(func(s app.AppState) bool { return s.Library.Refreshing }); err != nil {
@@ -414,7 +414,7 @@ func TestQuitCancelsAndJoinsLibraryRefresh(t *testing.T) {
 		},
 	}
 	input := inputFunc(func(ctx context.Context, events chan<- app.Event) error {
-		if err := (eventInput{events: []app.Event{app.Scroll{Delta: 2}, app.SelectPressed{}, app.SelectPressed{}}}).Run(ctx, events); err != nil {
+		if err := (eventInput{events: []app.Event{app.Scroll{Delta: app.HomeSettings}, app.SelectPressed{}, app.SelectPressed{}}}).Run(ctx, events); err != nil {
 			return err
 		}
 		select {

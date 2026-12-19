@@ -56,6 +56,11 @@ type pointerPress struct {
 	hasSeeked        bool
 	lastScrollOffset int
 	hasScrolled      bool
+	homeDrag         bool
+	homeMarker       app.HomeListScrolledTo
+	homeRail         image.Rectangle
+	homeStride       int
+	homeLastOffset   int
 }
 
 const (
@@ -286,16 +291,17 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 
 func (w *Window) addTrackViewportRows(input app.Event) app.Event {
 	scroll, ok := input.(app.Scroll)
-	if !ok {
+	if !ok || scroll.VisibleRows > 0 {
 		return input
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if !w.haveState || w.lastState.Screen != app.ScreenTracks {
+	if !w.haveState || (w.lastState.Screen != app.ScreenTracks && w.lastState.Screen != app.ScreenHome) {
 		return input
 	}
+	screen := w.lastState.Screen
 	for _, control := range w.controls {
-		if row, ok := control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks {
+		if row, ok := control.Event.(app.ItemActivated); ok && row.Screen == screen {
 			scroll.VisibleRows++
 		}
 	}
@@ -316,6 +322,9 @@ func (w *Window) pointerAction(event mouse.Event) app.Event {
 		if event.Button == mouse.ButtonWheelUp {
 			delta = -1
 		}
+		if w.lastState.Screen == app.ScreenHome {
+			return app.Scroll{Delta: delta, VisibleRows: w.visibleHomeRows()}
+		}
 		return app.TrackListScrolled{Delta: delta, VisibleRows: w.visibleTrackRows()}
 	case event.Button == mouse.ButtonLeft && event.Direction == mouse.DirPress:
 		w.press = nil
@@ -332,8 +341,13 @@ func (w *Window) pointerAction(event mouse.Event) app.Event {
 			if _, ok := control.Event.(app.TrackListScrolledTo); ok {
 				return w.scrollbarEvent(point, w.press)
 			}
+			if _, ok := control.Event.(app.HomeListScrolledTo); ok {
+				return w.homeScrollbarEvent(point, w.press)
+			}
 			if row, ok := control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks {
 				w.beginTrackDrag(w.press, row)
+			} else if row, ok := control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenHome {
+				w.beginHomeDrag(w.press, row)
 			}
 		}
 	case event.Direction == mouse.DirNone && w.press != nil:
@@ -348,9 +362,15 @@ func (w *Window) pointerAction(event mouse.Event) app.Event {
 		if _, ok := w.press.control.Event.(app.TrackListScrolledTo); ok {
 			return w.scrollbarEvent(point, w.press)
 		}
+		if _, ok := w.press.control.Event.(app.HomeListScrolledTo); ok {
+			return w.homeScrollbarEvent(point, w.press)
+		}
 		if dragged(w.press.point, point) || w.press.trackDrag {
 			switch w.press.control.Event.(type) {
 			case app.ItemActivated:
+				if row, ok := w.press.control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenHome {
+					return w.homeContentDrag(point, w.press)
+				}
 				return w.trackContentDrag(point, w.press)
 			case app.SeekTo:
 				delta := point.Sub(w.press.point)
@@ -390,12 +410,19 @@ func (w *Window) pointerAction(event mouse.Event) app.Event {
 		if _, ok := press.control.Event.(app.TrackListScrolledTo); ok {
 			return w.scrollbarEvent(point, press)
 		}
+		if _, ok := press.control.Event.(app.HomeListScrolledTo); ok {
+			return w.homeScrollbarEvent(point, press)
+		}
 		if row, ok := press.control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenTracks {
 			if press.trackDrag || dragged(press.point, point) {
 				return w.trackContentDrag(point, press)
 			}
 			if !w.validTrackPress(press) {
 				return nil
+			}
+		} else if row, ok := press.control.Event.(app.ItemActivated); ok && row.Screen == app.ScreenHome {
+			if press.homeDrag || dragged(press.point, point) {
+				return w.homeContentDrag(point, press)
 			}
 		}
 		if marker, seek := press.control.Event.(app.SeekTo); seek {

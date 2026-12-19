@@ -20,8 +20,8 @@ func TestScrollClampsSelection(t *testing.T) {
 	}{
 		{"home moves down", ScreenHome, 0, 1, 1},
 		{"home lower bound", ScreenHome, 0, -1, 0},
-		{"home reaches settings", ScreenHome, 1, 1, 2},
-		{"home upper bound", ScreenHome, 2, 1, 2},
+		{"home reaches albums", ScreenHome, HomeArtists, 1, HomeAlbums},
+		{"home upper bound", ScreenHome, HomeSettings, 1, HomeSettings},
 		{"tracks move down", ScreenTracks, 0, 1, 1},
 		{"tracks lower bound", ScreenTracks, 0, -3, 0},
 		{"tracks upper bound", ScreenTracks, 1, 5, 1},
@@ -320,7 +320,7 @@ func TestHomeTracksBack(t *testing.T) {
 func TestHomeSettingsDoesNotRefresh(t *testing.T) {
 	state := AppState{
 		Screen:     ScreenHome,
-		Navigation: NavigationState{HomeIndex: 2},
+		Navigation: NavigationState{HomeIndex: HomeSettings},
 	}
 	got, commands := Reduce(state, SelectPressed{})
 	if got.Screen != ScreenSettings {
@@ -471,7 +471,7 @@ func TestContinueListeningHomeAction(t *testing.T) {
 		}
 	}
 	removed, _ := Reduce(state, LibraryLoaded{})
-	if removed.CanContinueListening() || removed.HomeItemCount() != 3 || removed.Navigation.HomeIndex > 2 {
+	if removed.CanContinueListening() || removed.HomeItemCount() != HomeContinueListening || removed.Navigation.HomeIndex >= HomeContinueListening {
 		t.Fatalf("removed track still offered: %+v", removed)
 	}
 	got, commands := Reduce(removed, ItemActivated{Screen: ScreenHome, Index: HomeContinueListening, TrackID: track.ID})

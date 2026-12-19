@@ -38,7 +38,7 @@ func TestRenderAllScreens(t *testing.T) {
 		Duration: 4 * time.Minute,
 	}
 	states := []app.AppState{
-		{Screen: app.ScreenHome, Navigation: app.NavigationState{HomeIndex: 2}},
+		{Screen: app.ScreenHome, Navigation: app.NavigationState{HomeIndex: app.HomeAlbums}},
 		{Screen: app.ScreenTracks, Library: app.LibraryState{Tracks: []music.Track{track}}},
 		{
 			Screen: app.ScreenNowPlaying,
@@ -220,7 +220,7 @@ func TestHomeRowsHighlightSelection(t *testing.T) {
 	layout := layoutFor(state)
 	row := layout.homeRows[0].Bounds
 
-	state.Navigation.HomeIndex = 1
+	state.Navigation.HomeIndex = app.HomeArtists
 	otherSelection := display.Render(state)
 	point := image.Pt(row.Min.X+4, row.Min.Y+6)
 	if got, want := img.RGBAAt(point.X, point.Y), otherSelection.RGBAAt(point.X, point.Y); got == want {
@@ -827,33 +827,48 @@ func TestLibraryRefreshStatusVisibleAcrossScreens(t *testing.T) {
 	}
 }
 
-func TestContinueListeningHeroAndHitArea(t *testing.T) {
+func TestContinueListeningHeroAndScrollableSections(t *testing.T) {
 	display := newTestDisplay(t)
 	track := music.Track{ID: "saved", Title: "A very long saved track title to check clipping", Duration: time.Minute}
 	state, _ := app.Reduce(app.AppState{Library: app.LibraryState{Tracks: []music.Track{track}}}, app.PlaybackRestored{Track: track, Position: 15 * time.Second})
+	state.Navigation.HomeIndex = app.HomeContinueListening
 	for _, size := range []image.Point{image.Pt(ScreenWidth, ScreenHeight), image.Pt(ScreenWidth, 427), image.Pt(569, ScreenHeight)} {
 		layout := layoutForSize(state, size.Y)
-		if len(layout.homeRows) != 3 {
-			t.Fatalf("home rows = %d, want three", len(layout.homeRows))
+		if len(layout.homeRows) == 0 || len(layout.homeRows) > app.HomeSectionCount {
+			t.Fatalf("visible Home sections = %d at %v", len(layout.homeRows), size)
 		}
-		row := layout.homeArtwork
-		want := row.Add(image.Pt((size.X-ScreenWidth)/2, 0))
-		event := app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeContinueListening, TrackID: track.ID}
+		for i, row := range layout.homeRows {
+			if row.Index < app.HomeLibrary || row.Index >= app.HomeSectionCount || !row.Bounds.In(image.Rect(0, 0, ScreenWidth, size.Y)) {
+				t.Fatalf("invalid Home row at %v: %+v", size, row)
+			}
+			if i > 0 && !layout.homeRows[i-1].Bounds.Intersect(row.Bounds).Empty() {
+				t.Fatalf("Home rows overlap at %v: %v and %v", size, layout.homeRows[i-1].Bounds, row.Bounds)
+			}
+		}
+		artworkHit := layout.homeArtwork.Add(image.Pt((size.X-ScreenWidth)/2, 0))
+		event := app.HomeHeroActivated{TrackID: track.ID}
 		found := false
 		for _, control := range ControlsForSize(state, size) {
-			if control.Event == event {
-				found = found || control.Bounds == want
+			if control.Event == event && control.Bounds == artworkHit {
+				found = true
 			}
 		}
 		if !found {
-			t.Fatalf("no matching continue hit area for %v", size)
+			t.Fatalf("continue hit area missing at %v", size)
+		}
+		state.Navigation.HomeIndex = app.HomeSettings
+		last := layoutForSize(state, size.Y)
+		if last.homeRows[len(last.homeRows)-1].Index != app.HomeSettings {
+			t.Fatalf("Home did not scroll Settings into view at %v: %+v", size, last.homeRows)
 		}
 		if img := display.RenderSize(state, size); img.Bounds().Size() != size {
 			t.Fatalf("wrong rendered size %v", img.Bounds())
 		}
 		stateWithoutTrack, _ := app.Reduce(state, app.LibraryLoaded{})
-		if hasControlEvent(ControlsForSize(stateWithoutTrack, size), event) || len(layoutForSize(stateWithoutTrack, size.Y).homeRows) != 3 {
-			t.Fatal("continue visible for missing track")
+		for _, control := range ControlsForSize(stateWithoutTrack, size) {
+			if item, ok := control.Event.(app.ItemActivated); ok && item.Screen == app.ScreenHome && item.Index == app.HomeContinueListening {
+				t.Fatalf("continue row exists for missing track at %v", size)
+			}
 		}
 	}
 }

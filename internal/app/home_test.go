@@ -15,7 +15,8 @@ func TestHomeNavigationPreservesPlayback(t *testing.T) {
 	for _, tc := range []struct {
 		index int
 		want  Screen
-	}{{HomeLibrary, ScreenTracks}, {HomeFavorites, ScreenFavorites}, {HomeSettings, ScreenSettings}} {
+	}{{HomeLibrary, ScreenTracks}, {HomeArtists, ScreenArtists}, {HomeAlbums, ScreenAlbums},
+		{HomeFavorites, ScreenFavorites}, {HomeSettings, ScreenSettings}} {
 		s, cmd := Reduce(base, ItemActivated{Screen: ScreenHome, Index: tc.index})
 		if s.Screen != tc.want || s.Player != base.Player || s.Settings != base.Settings || len(cmd) != 0 {
 			t.Fatalf("Home row %d: state=%+v commands=%v", tc.index, s, cmd)
@@ -24,6 +25,22 @@ func TestHomeNavigationPreservesPlayback(t *testing.T) {
 		if s.Screen != ScreenHome || s.Player != base.Player || len(cmd) != 0 {
 			t.Fatal("Back from Home destination interrupted playback")
 		}
+	}
+}
+
+func TestHomeHeroOpensLibraryCurrentTrackOrContinues(t *testing.T) {
+	if got, _ := Reduce(AppState{Screen: ScreenHome}, HomeHeroActivated{}); got.Screen != ScreenTracks {
+		t.Fatalf("empty Home hero led to %v, want Tracks", got.Screen)
+	}
+	track := music.Track{ID: "current"}
+	playing := AppState{Screen: ScreenHome, Player: PlayerState{Track: track, HasTrack: true, Status: StatusPlaying}}
+	if got, _ := Reduce(playing, HomeHeroActivated{TrackID: track.ID}); got.Screen != ScreenNowPlaying || got.nowPlayingReturn != ScreenHome {
+		t.Fatalf("active Home hero did not open Now Playing: %+v", got)
+	}
+	continued, _ := Reduce(AppState{Screen: ScreenHome, Library: LibraryState{Tracks: []music.Track{track}}}, PlaybackRestored{Track: track})
+	got, commands := Reduce(continued, HomeHeroActivated{TrackID: track.ID})
+	if got.Screen != ScreenNowPlaying || got.Player.Status != StatusPaused || !got.resumePending || !reflect.DeepEqual(commands, []command{resumePlayback{}}) {
+		t.Fatalf("restored Home hero did not resume: state=%+v commands=%v", got, commands)
 	}
 }
 

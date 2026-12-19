@@ -9,7 +9,7 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
 
-func TestHomeControlsMatchHeroAndThreeMenuRows(t *testing.T) {
+func TestHomeControlsMatchHeroAndScrollableSections(t *testing.T) {
 	for _, th := range []theme.Theme{theme.Default(), theme.Cassette()} {
 		for _, size := range []image.Point{image.Pt(240, 320), image.Pt(240, 480), image.Pt(569, 320)} {
 			for _, message := range []string{"", "Unable to load library"} {
@@ -20,10 +20,8 @@ func TestHomeControlsMatchHeroAndThreeMenuRows(t *testing.T) {
 				if message != "" {
 					bottom = l.errorTop - 4
 				}
-				topPadding := l.homeTitleY - th.TitleSize
-				bottomPadding := bottom - l.homeRows[2].Bounds.Max.Y
-				if topPadding-bottomPadding > 1 || bottomPadding-topPadding > 1 {
-					t.Fatalf("Home vertical padding differs at %v: top %d, bottom %d", size, topPadding, bottomPadding)
+				if len(l.homeRows) == 0 || l.homeRows[len(l.homeRows)-1].Bounds.Max.Y > bottom {
+					t.Fatalf("Home rows exceed visible area at %v: %+v", size, l.homeRows)
 				}
 				controls := ControlsForSize(s, size)
 				rows, transport, seek := 0, 0, 0
@@ -54,10 +52,10 @@ func TestHomeControlsMatchHeroAndThreeMenuRows(t *testing.T) {
 						}
 					}
 				}
-				if rows != 3 || transport != 3 || seek != 1 {
+				if rows != len(l.homeRows) || transport != 3 || seek != 1 {
 					t.Fatalf("Home actions: rows=%d transport=%d seek=%d", rows, transport, seek)
 				}
-				if message != "" && l.homeRows[2].Bounds.Max.Y >= l.errorTop {
+				if message != "" && l.homeRows[len(l.homeRows)-1].Bounds.Max.Y >= l.errorTop {
 					t.Fatal("Home menu overlaps error message")
 				}
 			}

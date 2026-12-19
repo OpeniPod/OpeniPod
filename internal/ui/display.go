@@ -194,20 +194,29 @@ type screenLayout struct {
 	homeNext            image.Rectangle
 	homeProgress        image.Rectangle
 	homeProgressHit     image.Rectangle
+	homeScrollbar       image.Rectangle
+	homeScrollbarVisual image.Rectangle
+	homeThumb           image.Rectangle
 	settingsRows        []itemRegion
 	settingsVolumeDown  image.Rectangle
 	settingsVolumeUp    image.Rectangle
 	trackRows           []itemRegion
+	trackSearch         image.Rectangle
 	trackVisibleRows    int
 	trackScrollbar      image.Rectangle
 	trackThumb          image.Rectangle
+	browseRows          []itemRegion
+	browsePrevious      image.Rectangle
+	browseNext          image.Rectangle
+	browsePageRows      int
+	browseCanPageUp     bool
+	browseCanPageDown   bool
 	miniPlayer          image.Rectangle
 	miniArtwork         image.Rectangle
 	miniOpen            image.Rectangle
 	miniPrevious        image.Rectangle
 	miniPlayPause       image.Rectangle
 	miniNext            image.Rectangle
-	trackSearch         image.Rectangle
 	searchQuery         image.Rectangle
 	searchClear         image.Rectangle
 	searchDone          image.Rectangle
@@ -328,6 +337,9 @@ func layoutForTheme(state app.AppState, height int, defaultTheme theme.Theme) sc
 		break
 	}
 
+	if state.Screen == app.ScreenArtists || state.Screen == app.ScreenAlbums || state.Screen == app.ScreenAlbumTracks {
+		layoutBrowseRows(&layout, state, height)
+	}
 	if state.Screen != app.ScreenHome {
 		layout.back = image.Rect(margin-8, 0, margin-8+backButtonSize, backButtonSize)
 	}
@@ -448,12 +460,7 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 	switch state.Screen {
 	case app.ScreenHome:
 		appendItems(layout.homeRows, app.ScreenHome)
-		open := app.Event(app.OpenNowPlaying{})
-		if state.CanContinueListening() {
-			open = app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeContinueListening, TrackID: state.Player.Track.ID}
-		} else if !state.Player.HasTrack {
-			open = app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeLibrary}
-		}
+		open := app.HomeHeroActivated{TrackID: state.Player.Track.ID}
 		controls = append(controls,
 			Control{Bounds: layout.homeArtwork.Add(image.Pt(contentOffset, 0)), Event: open},
 			Control{Bounds: layout.homeDetails.Add(image.Pt(contentOffset, 0)), Event: open},
@@ -461,6 +468,13 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 			Control{Bounds: layout.homePlayPause.Add(image.Pt(contentOffset, 0)), Event: app.PlayPausePressed{}},
 			Control{Bounds: layout.homeNext.Add(image.Pt(contentOffset, 0)), Event: app.NextPressed{}},
 		)
+		if !layout.homeScrollbar.Empty() {
+			controls = append(controls, Control{
+				Bounds: layout.homeScrollbar.Add(image.Pt(contentOffset, 0)),
+				Event: app.HomeListScrolledTo{Offset: layout.homeRows[0].Index,
+					VisibleRows: len(layout.homeRows), ItemCount: app.HomeSectionCount},
+			})
+		}
 	case app.ScreenTracks:
 		appendItems(layout.trackRows, app.ScreenTracks)
 		controls = append(controls, Control{Bounds: layout.trackSearch.Add(image.Pt(contentOffset, 0)), Event: app.SearchOpened{}})
@@ -508,7 +522,19 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 				Control{Bounds: layout.settingsVolumeUp.Add(image.Pt(contentOffset, 0)), Event: app.VolumeChanged{Delta: 10}},
 			)
 		}
-
+	case app.ScreenArtists, app.ScreenAlbums, app.ScreenAlbumTracks:
+		for _, row := range layout.browseRows {
+			event := browseActivation(state, row.Index)
+			controls = append(controls, Control{Bounds: row.Bounds.Add(image.Pt(contentOffset, 0)), Event: event})
+		}
+		if layout.browseCanPageUp {
+			controls = append(controls, Control{Bounds: layout.browsePrevious.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: -layout.browsePageRows}})
+		}
+		if layout.browseCanPageDown {
+			controls = append(controls, Control{Bounds: layout.browseNext.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: layout.browsePageRows}})
+		}
 	}
 
 	progressHit := layout.progressHit
@@ -1124,6 +1150,9 @@ func (d *Display) renderPixels(img *image.RGBA, state app.AppState, logicalSize,
 	case app.ScreenSettings:
 		d.renderScreenHeading(content, layout.back, "Settings")
 		d.renderSettings(content, state, layout)
+	case app.ScreenArtists, app.ScreenAlbums, app.ScreenAlbumTracks:
+		d.renderScreenHeading(content, layout.back, screenTitle(state.Screen))
+		d.renderBrowse(content, state, layout)
 	case app.ScreenFavorites:
 		d.renderFavorites(content)
 	}
@@ -1661,6 +1690,26 @@ func measure(face font.Face, text string) int {
 	return font.MeasureString(face, text).Ceil()
 }
 
+func screenTitle(screen app.Screen) string {
+	switch screen {
+	case app.ScreenTracks:
+		return "Tracks"
+	case app.ScreenNowPlaying:
+		return "Now Playing"
+	case app.ScreenSettings:
+		return "Settings"
+	case app.ScreenArtists:
+		return "Artists"
+	case app.ScreenAlbums:
+		return "Albums"
+	case app.ScreenAlbumTracks:
+		return "Album tracks"
+	case app.ScreenFavorites:
+		return "Favorites"
+	default:
+		return "Music"
+	}
+}
 func playbackStatus(status app.PlaybackStatus) (string, color.Color) {
 	switch status {
 	case app.StatusStarting:
