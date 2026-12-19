@@ -98,7 +98,7 @@ func TestBrowseStateCloneCopiesCatalogAndTracks(t *testing.T) {
 
 func TestSearchSelectionLeavesAlbumPlayback(t *testing.T) {
 	tracks := []music.Track{{ID: "one", Title: "One", Album: "Green"}, {ID: "two", Title: "Two", Album: "Red"}}
-	s := AppState{Screen: ScreenTracks, Library: LibraryState{Tracks: tracks}, albumPlayback: true, playbackAlbum: albumKey(tracks[0])}
+	s := AppState{Screen: ScreenTracks, Library: LibraryState{Tracks: tracks}, PlaybackSource: PlaybackAlbum, playbackAlbum: albumKey(tracks[0])}
 	s, _ = Reduce(s, SearchOpened{})
 	s, _ = Reduce(s, TextEntered{Text: "two"})
 	if len(playbackTracks(s)) != 1 || playbackTracks(s)[0].ID != "one" {

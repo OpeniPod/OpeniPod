@@ -117,7 +117,12 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 	if len(s.Library.Tracks) == 1 {
 		countLabel = "1 track"
 	}
-	subtitles := []string{countLabel, "Browse by artist", "Browse by album", "Coming soon", "Playback, library, themes"}
+	favoriteCount := len(s.LikedTracks())
+	favoriteLabel := fmt.Sprintf("%d tracks", favoriteCount)
+	if favoriteCount == 1 {
+		favoriteLabel = "1 track"
+	}
+	subtitles := []string{countLabel, "Browse by artist", "Browse by album", favoriteLabel, "Playback, library, themes"}
 	if s.Library.Refreshing {
 		subtitles[app.HomeLibrary] = "Updating..."
 	}
@@ -249,12 +254,4 @@ func (d *Display) drawHomeMenuIcon(img *image.RGBA, b image.Rectangle, index int
 			r.ClosePath()
 		}
 	})
-}
-
-func (d *Display) renderFavorites(img *image.RGBA) {
-	b := image.Rect(90, 65, 150, 125)
-	d.drawHomeMenuIcon(img, b, app.HomeFavorites)
-	d.modernCenteredText(img, d.titleFace, "Favorites", image.Rect(margin, 0, contentRight, 0), 148, colorText)
-	d.modernCenteredText(img, d.bodyFace, "Coming soon", image.Rect(margin, 0, contentRight, 0), 175, colorMuted)
-	d.drawWrapped(img, "Favorite tracks are not available yet.", d.smallFace, margin, 198, contentRight-margin, 2, colorMuted, 14)
 }

@@ -129,6 +129,40 @@ func TestSearchResultActivationUsesTrackIDAndFullLibrary(t *testing.T) {
 	}
 }
 
+func TestSearchSelectionSwitchesLikesAndAlbumToLibraryPlayback(t *testing.T) {
+	tracks := []music.Track{
+		{ID: "one", Artist: "Artist", Album: "First"},
+		{ID: "two", Artist: "Artist", Album: "First"},
+		{ID: "three", Artist: "Artist", Album: "Second"},
+		{ID: "four", Artist: "Artist", Album: "Second"},
+	}
+	for _, source := range []PlaybackSource{PlaybackLikes, PlaybackAlbum} {
+		t.Run(string(source), func(t *testing.T) {
+			state := AppState{
+				Screen: ScreenSearch, Library: LibraryState{Tracks: tracks},
+				Search:         SearchState{Results: []music.Track{tracks[2]}},
+				PlaybackSource: source,
+			}
+			if source == PlaybackLikes {
+				state.Settings.LikedTrackIDs = []music.TrackID{"one"}
+			} else {
+				state.playbackAlbum = albumKey(tracks[0])
+			}
+			started, commands := Reduce(state, SelectPressed{})
+			if started.PlaybackSource != PlaybackLibrary ||
+				len(playbackTracks(started)) != len(tracks) || started.Player.Track.ID != "three" {
+				t.Fatalf("search selection retained %q scope: %+v", source, started)
+			}
+			started = confirmPlayback(t, started, commands)
+			started, commands = Reduce(started, NextPressed{})
+			started = confirmPlayback(t, started, commands)
+			if started.Player.Track.ID != "four" {
+				t.Fatalf("Next after %q selection played %q, want full-library next track", source, started.Player.Track.ID)
+			}
+		})
+	}
+}
+
 func TestSearchRefreshRetainsQueryAndSelectedIdentity(t *testing.T) {
 	state := AppState{Screen: ScreenTracks, Library: LibraryState{Tracks: []music.Track{{ID: "one", Title: "Hit one"}, {ID: "two", Title: "Hit two"}}}}
 	state, _ = Reduce(state, SearchOpened{})

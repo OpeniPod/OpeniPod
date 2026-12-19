@@ -127,15 +127,21 @@ duration.
 
 Home and track-list movement **clamps** at the first and last item. Next and
 previous track commands wrap around the active playback source (the loaded
-library or selected album). Volume clamps to 0..100. Back follows the
+library, Favorites or selected album). Volume clamps to 0..100. Back follows the
 artist/album hierarchy, returns from Now Playing to the screen that opened it,
 and otherwise returns to Home while preserving track selection and scroll
 position. Home shows Library, Artists, Albums, Favorites and Settings as rows
 under the existing Now Playing hero. The rows scroll on short screens and can
-be reached by keyboard, mouse wheel, scrollbar or vertical swipe. Home, Tracks,
+be reached by keyboard, mouse wheel, scrollbar or vertical swipe. Tracks,
 Settings and Favorites share the compact mini-player. Volume touch controls
 live in the Settings row, with no second transport or volume strip at the
 bottom.
+
+`PlaybackSource` identifies the collection independently of the visible
+screen. `TrackLikeChanged` updates saved track IDs without changing playback.
+`LikedTracks` filters the current library in library order. Missing files
+stay in the saved ID set so they can return after a library refresh. The
+reducer and storage adapters clone slices to keep earlier snapshots immutable.
 
 Repeat and shuffle decisions remain in the reducer. App chooses a session seed;
 the state holds it, a generation counter and an immutable-by-convention shuffled

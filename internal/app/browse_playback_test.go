@@ -116,7 +116,7 @@ func TestBrowseRefreshRetainsStableSelectionAndRemovedAlbumHasNoFallback(t *test
 	state = activateAlbum(t, state, key)
 	state, commands := Reduce(state, BrowseItemActivated{Screen: ScreenAlbumTracks, Index: 1, AlbumKey: key, TrackID: "a-2"})
 	state = confirmPlayback(t, state, commands)
-	if state.Player.Track.ID != "a-2" || !state.albumPlayback {
+	if state.Player.Track.ID != "a-2" || state.PlaybackSource != PlaybackAlbum {
 		t.Fatalf("track selection did not establish album playback: %+v", state)
 	}
 
@@ -134,7 +134,7 @@ func TestBrowseRefreshRetainsStableSelectionAndRemovedAlbumHasNoFallback(t *test
 	}
 
 	removed, _ := Reduce(retained, LibraryLoaded{Tracks: []music.Track{{ID: "outsider", Artist: "Artist B", Album: "Other"}}})
-	if removed.Screen != ScreenAlbums || len(removed.Browse.Tracks) != 0 || !removed.albumPlayback || len(playbackTracks(removed)) != 0 {
+	if removed.Screen != ScreenAlbums || len(removed.Browse.Tracks) != 0 || removed.PlaybackSource != PlaybackAlbum || len(playbackTracks(removed)) != 0 {
 		t.Fatalf("removed album did not return to a safe parent with empty playback scope: %+v", removed)
 	}
 	got, commands := Reduce(removed, NextPressed{})
@@ -243,11 +243,11 @@ func TestAlbumShuffleVisitsEachAlbumTrackOnce(t *testing.T) {
 func TestOpeningAlbumDoesNotChangeActivePlaybackScope(t *testing.T) {
 	state := loadedBrowseState(browseLibrary())
 	state.Player = PlayerState{Track: music.Track{ID: "b-1"}, HasTrack: true, Status: StatusPaused}
-	state.albumPlayback = true
+	state.PlaybackSource = PlaybackAlbum
 	state.playbackAlbum = AlbumKey{Artist: metadataKey("artist b"), Title: metadataKey("album a")}
 	state = selectHomeBrowse(state, HomeAlbums)
 	state, _ = Reduce(state, SelectPressed{})
-	if !state.albumPlayback || state.playbackAlbum != (AlbumKey{Artist: metadataKey("artist b"), Title: metadataKey("album a")}) {
+	if state.PlaybackSource != PlaybackAlbum || state.playbackAlbum != (AlbumKey{Artist: metadataKey("artist b"), Title: metadataKey("album a")}) {
 		t.Fatalf("browsing another album changed active playback scope: %+v", state)
 	}
 }
@@ -294,7 +294,7 @@ func TestAlbumSelectionCanReturnToFullLibraryPlayback(t *testing.T) {
 		state.Screen = ScreenTracks
 		state, commands := Reduce(state, ItemActivated{Screen: ScreenTracks, Index: 3, TrackID: "a-other"})
 		state = confirmPlayback(t, state, commands)
-		if state.albumPlayback || len(playbackTracks(state)) != len(state.Library.Tracks) {
+		if state.PlaybackSource == PlaybackAlbum || len(playbackTracks(state)) != len(state.Library.Tracks) {
 			t.Fatal("selecting a track in Tracks retained the album playback restriction")
 		}
 		if shuffle && len(state.playbackOrder) != len(state.Library.Tracks) {
@@ -305,6 +305,20 @@ func TestAlbumSelectionCanReturnToFullLibraryPlayback(t *testing.T) {
 		if !shuffle && state.Player.Track.ID != "b-1" {
 			t.Fatalf("full-library Next chose %q, want b-1", state.Player.Track.ID)
 		}
+	}
+}
+
+func TestAlbumPlaybackScopeIsSessionOnlyAcrossRestore(t *testing.T) {
+	state := startAlbumPlayback(t, browseLibrary(), SettingsState{}, 0)
+	if state.PlaybackSource != PlaybackAlbum || state.Settings.LastPlaybackSource != PlaybackLibrary {
+		t.Fatalf("album source leaked into persisted settings: source=%q saved=%q", state.PlaybackSource, state.Settings.LastPlaybackSource)
+	}
+	settings := state.Settings
+	state, _ = Reduce(state, SettingsLoaded{Settings: settings})
+	state, _ = Reduce(state, PlaybackRestored{Track: state.Player.Track, Position: 10})
+	if state.PlaybackSource != PlaybackLibrary || state.playbackAlbum != (AlbumKey{}) ||
+		len(playbackTracks(state)) != len(state.Library.Tracks) {
+		t.Fatalf("restore retained the session-only album scope: %+v", state)
 	}
 }
 

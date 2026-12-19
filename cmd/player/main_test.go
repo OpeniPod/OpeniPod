@@ -419,14 +419,14 @@ func TestRunPersistsPlaybackModesFromPlayer(t *testing.T) {
 	}
 	want := app.SettingsState{Volume: 60, Repeat: app.RepeatAll, Shuffle: true,
 		LastTrackID: lastState(t, first.states).Library.Tracks[0].ID}
-	if got := lastState(t, first.states).Settings; got != want {
+	if got := lastState(t, first.states).Settings; !got.Equal(want) {
 		t.Fatalf("selected settings = %+v, want %+v", got, want)
 	}
 	restored := runPlayer(t, args, eventInput{})
 	if restored.err != nil {
 		t.Fatal(restored.err)
 	}
-	if got := lastState(t, restored.states).Settings; got != want || restored.audio.Volume != 60 {
+	if got := lastState(t, restored.states).Settings; !got.Equal(want) || restored.audio.Volume != 60 {
 		t.Fatalf("restored settings = %+v, player volume = %d", got, restored.audio.Volume)
 	}
 }

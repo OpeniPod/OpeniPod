@@ -11,6 +11,10 @@ The current Go app provides a graphical window, a local music library,
 MP3 and FLAC playback, and persistent volume, equalizer, repeat and shuffle
 settings. Use the keyboard to develop and test on a laptop or in QEMU.
 
+Tap the heart beside a track in Library or open the **…** menu in Now
+Playing to add or remove a favorite. Open **Favorites** on Home and choose
+a song to play just that collection. Favorites are saved between sessions.
+
 ## Use a phone as a dedicated player
 
 Follow the [Phosh player installation and recovery guide](docs/phosh-player.md)

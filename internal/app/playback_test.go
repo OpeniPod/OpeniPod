@@ -367,7 +367,7 @@ func TestSeekingPreservesPlaybackModesAndOrder(t *testing.T) {
 						t.Fatalf("seek command = %#v", commands[0])
 					}
 					confirmed, _ := Reduce(got, PlaybackPositionChanged{Position: 20*time.Second + delta})
-					if confirmed.Settings != state.Settings || !slices.Equal(confirmed.playbackOrder, state.playbackOrder) || confirmed.Player.Status != status {
+					if !confirmed.Settings.Equal(state.Settings) || !slices.Equal(confirmed.playbackOrder, state.playbackOrder) || confirmed.Player.Status != status {
 						t.Fatalf("seek confirmation reset playback modes/order: %+v", confirmed)
 					}
 				}

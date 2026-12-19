@@ -185,9 +185,10 @@ func TestThemeColorAndTrackRowGeometry(t *testing.T) {
 		if row.Bounds != want || row.Index != i {
 			t.Errorf("track %d rect = %v, want %v", i, row.Bounds, want)
 		}
+		activationBounds := trackActivationBounds(want)
 		if !themeUIHasControl(Controls(state), app.ItemActivated{Screen: app.ScreenTracks, Index: i,
-			TrackID: state.Library.Tracks[i].ID}, want) {
-			t.Errorf("track %d does not have matching hit target %v", i, want)
+			TrackID: state.Library.Tracks[i].ID}, activationBounds) {
+			t.Errorf("track %d does not have matching hit target %v", i, activationBounds)
 		}
 	}
 	selectedPoint := image.Pt(custom.Margin+4, layout.trackRows[0].Bounds.Min.Y+6)

@@ -1,5 +1,14 @@
 # Testing guide
 
+## Favorites
+
+Save two non-adjacent Library songs using the row hearts. Check that the
+current track stays unchanged. From Home open Favorites, play the first
+song and try Next, Previous, Repeat and Shuffle. Check that unmarked songs
+are skipped. Restart and check the hearts and restored playback source.
+Open the **…** menu to remove a favorite, then remove the last favorite
+from its row and check the empty screen. Test a long list with the page arrows.
+
 ## Artists and albums
 
 Automated tests cover Unicode grouping, missing tags, identically titled

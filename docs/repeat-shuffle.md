@@ -2,6 +2,16 @@
 
 ## Research and decision
 
+The active collection supplies the tracks for each pass. Selecting a track
+from Favorites limits the order to available favorites in library order.
+Selecting an album track uses that album's order. Simply browsing another
+collection preserves the playing source. A new favorite joins the remaining
+shuffle pass when Favorites is playing. Removing a favorite removes it from
+future choices, even if it is still playing. When you remove the current
+favorite, it can finish. Playback then continues from its former place
+in the list or shuffled order. With Repeat Off the last favorite ends the
+pass even if you remove it before it finishes.
+
 A pseudo-random generator produces a reproducible sequence from its initial
 state. It does not, by itself, prevent the same track from being selected twice.
 For this player, randomness determines a **permutation of the library**, not an

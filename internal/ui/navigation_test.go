@@ -70,7 +70,7 @@ func TestRepeatAndShuffleTouchControlsUseCurrentAppState(t *testing.T) {
 	}
 	s, _ = app.Reduce(s, app.BackPressed{})
 	stale, _ := app.Reduce(s, app.ShufflePressed{})
-	if stale.Settings != s.Settings {
+	if !stale.Settings.Equal(s.Settings) {
 		t.Fatal("stale mode tap changed settings after navigation")
 	}
 }
