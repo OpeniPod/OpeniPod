@@ -1,9 +1,26 @@
 package desktop
 
 import (
+	"unicode"
+
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"golang.org/x/mobile/event/key"
 )
+
+// textKeyEvent preserves printable input alongside the normal shortcut. The
+// app resolves the shortcut only when search is not editing, using its current
+// event order rather than the window's potentially stale render snapshot.
+func textKeyEvent(event key.Event) (app.Event, bool) {
+	if event.Direction != key.DirPress && event.Direction != key.DirNone {
+		return nil, false
+	}
+	if event.Rune != 0 && unicode.IsPrint(event.Rune) &&
+		event.Modifiers&(key.ModControl|key.ModAlt|key.ModMeta) == 0 {
+		shortcut, _ := keyEvent(event)
+		return app.TextEntered{Text: string(event.Rune), Shortcut: shortcut}, true
+	}
+	return keyEvent(event)
+}
 
 func keyEvent(event key.Event) (app.Event, bool) {
 	if event.Direction != key.DirPress && event.Direction != key.DirNone {
@@ -26,6 +43,10 @@ func keyEvent(event key.Event) (app.Event, bool) {
 		return app.Scroll{Delta: -1}, true
 	case key.CodeReturnEnter, key.CodeKeypadEnter:
 		return app.SelectPressed{}, true
+	case key.CodeSlash:
+		return app.SearchOpened{}, true
+	case key.CodeDeleteBackspace:
+		return app.SearchBackspace{}, true
 	case key.CodeB, key.CodeEscape:
 		return app.BackPressed{}, true
 	case key.CodeP, key.CodeSpacebar:
