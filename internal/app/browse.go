@@ -222,6 +222,7 @@ func selectBrowseItem(state AppState) (AppState, []command) {
 			if trackIndex(state.Library.Tracks, track.ID) < 0 {
 				return state, nil
 			}
+			state.Queue.resetPass()
 			state.PlaybackSource = PlaybackAlbum
 			state.playbackAlbum = browse.AlbumKey
 			state.sleepExpired = false

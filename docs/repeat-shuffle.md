@@ -12,6 +12,16 @@ favorite, it can finish. Playback then continues from its former place
 in the list or shuffled order. With Repeat Off the last favorite ends the
 pass even if you remove it before it finishes.
 
+Manual queue requests have priority over automatic advancement and Repeat
+One. Once the queue is empty, the player continues after the original
+track in the active collection, skipping requested songs that would
+otherwise repeat later in the same pass. With Repeat One an outside
+request returns to the original song. An explicit request inside the
+collection can itself repeat. Previous during a request returns to the
+original song when it is still available. If you remove that favorite
+before or during a request, playback resumes at its former position.
+Previous goes to the song before that position.
+
 A pseudo-random generator produces a reproducible sequence from its initial
 state. It does not, by itself, prevent the same track from being selected twice.
 For this player, randomness determines a **permutation of the library**, not an

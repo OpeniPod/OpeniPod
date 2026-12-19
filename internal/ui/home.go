@@ -26,7 +26,7 @@ func applyHomeLayout(l *screenLayout, s app.AppState, height int) {
 	l.homePrevious = image.Rect(135, innerTop+97, 161, innerTop+127)
 	l.homePlayPause = image.Rect(164, innerTop+94, 198, innerTop+128)
 	l.homeNext = image.Rect(201, innerTop+97, 227, innerTop+127)
-	rowHeight := 34 + min(8, extra/40)
+	rowHeight := 34
 	gap := 4
 	menuTop := top + heroHeight + 12
 	bottom := height - 8
@@ -112,7 +112,7 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 		d.drawPlayIcon(img, d.transportBounds(l.homePlayPause, app.PlayPausePressed{}))
 	}
 	d.drawSkipIcon(img, d.transportBounds(l.homeNext, app.NextPressed{}), true)
-	labels := []string{"Library", "Artists", "Albums", "Favorites", "Settings"}
+	labels := []string{"Library", "Artists", "Albums", "Favorites", "Queue", "Settings"}
 	countLabel := fmt.Sprintf("%d tracks", len(s.Library.Tracks))
 	if len(s.Library.Tracks) == 1 {
 		countLabel = "1 track"
@@ -122,7 +122,12 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 	if favoriteCount == 1 {
 		favoriteLabel = "1 track"
 	}
-	subtitles := []string{countLabel, "Browse by artist", "Browse by album", favoriteLabel, "Playback, library, themes"}
+	queueCount := len(s.Queue.TrackIDs)
+	queueLabel := fmt.Sprintf("%d pending tracks", queueCount)
+	if queueCount == 1 {
+		queueLabel = "1 pending track"
+	}
+	subtitles := []string{countLabel, "Browse by artist", "Browse by album", favoriteLabel, queueLabel, "Playback, library, themes"}
 	if s.Library.Refreshing {
 		subtitles[app.HomeLibrary] = "Updating..."
 	}
@@ -227,6 +232,15 @@ func (d *Display) drawHomeMenuIcon(img *image.RGBA, b image.Rectangle, index int
 			r.CubeTo(9*u, 2*u, 4*u, 3*u, 4*u, 7*u)
 			r.CubeTo(4*u, 12*u, 10*u, 16.5*u, 12*u, 18.5*u)
 			r.ClosePath()
+		} else if index == app.HomeQueue {
+			for i := 0; i < 3; i++ {
+				y := float32(4 + i*7)
+				r.MoveTo(3*u, y*u)
+				r.LineTo(20*u, y*u)
+				r.LineTo(20*u, (y+2)*u)
+				r.LineTo(3*u, (y+2)*u)
+				r.ClosePath()
+			}
 		} else {
 			for i := 0; i < 32; i++ {
 				a := float64(i) * 2 * math.Pi / 32

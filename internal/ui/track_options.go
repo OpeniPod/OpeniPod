@@ -11,7 +11,7 @@ import (
 var equalizerPresets = [...]app.EqualizerPreset{app.EqualizerOff, app.EqualizerBassBoost, app.EqualizerVocal}
 
 func trackPopupBounds(state app.AppState, anchor image.Rectangle, height int) image.Rectangle {
-	w, h := 170, 114
+	w, h := 170, 148
 	if state.SleepEditor.Open {
 		w, h = 206, 216
 	} else if state.TrackOptions == app.TrackOptionsEqualizer {
@@ -58,7 +58,7 @@ func trackPopupControls(state app.AppState, layout screenLayout, size image.Poin
 			add(row, app.EqualizerSelected{Preset: equalizerPresets[i]})
 		}
 	default:
-		rows := trackPopupRows(panel, 6, 3)
+		rows := trackPopupRows(panel, 6, 4)
 		add(rows[0], app.SleepEditorOpened{})
 		add(rows[1], app.TrackOptionsChanged{Page: app.TrackOptionsEqualizer})
 		if state.Player.HasTrack {
@@ -66,6 +66,7 @@ func trackPopupControls(state app.AppState, layout screenLayout, size image.Poin
 				TrackID: state.Player.Track.ID,
 				Liked:   !state.IsLiked(state.Player.Track.ID),
 			})
+			add(rows[3], app.TrackQueued{TrackID: state.Player.Track.ID})
 		}
 	}
 	// Dismiss on the backdrop; the menu's own controls take precedence.
@@ -131,7 +132,7 @@ func (d *Display) renderTrackPopup(img *image.RGBA, state app.AppState, layout s
 			}
 		}
 	default:
-		rows := trackPopupRows(panel, 6, 3)
+		rows := trackPopupRows(panel, 6, 4)
 		countdown := "›"
 		if state.SleepTimer.Duration > 0 {
 			countdown = state.SleepTimer.Countdown() + "  ›"
@@ -149,5 +150,13 @@ func (d *Display) renderTrackPopup(img *image.RGBA, state app.AppState, layout s
 		}
 		d.drawText(img, d.bodyFace, d.truncate(likeLabel, rows[2].Dx()-12, d.bodyFace),
 			rows[2].Min.X+6, rows[2].Min.Y+21, likeColor)
+		separator(rows[2].Max.Y, 255)
+		queueLabel := "Add to Queue"
+		queueColor := colorText
+		if !state.Player.HasTrack {
+			queueLabel, queueColor = "No track selected", colorMuted
+		}
+		d.drawText(img, d.bodyFace, d.truncate(queueLabel, rows[3].Dx()-12, d.bodyFace),
+			rows[3].Min.X+6, rows[3].Min.Y+21, queueColor)
 	}
 }

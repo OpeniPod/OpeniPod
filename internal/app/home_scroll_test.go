@@ -9,7 +9,7 @@ func TestHomeViewportScrollClampsOffsetAndKeepsSelectionVisible(t *testing.T) {
 		t.Fatalf("scroll to lower Home rows = %+v, commands=%v", state.Navigation, commands)
 	}
 	state, _ = Reduce(state, HomeListScrolledTo{Offset: 99, VisibleRows: 3, ItemCount: HomeSectionCount})
-	if state.Navigation.HomeScrollOffset != 2 || state.Navigation.HomeIndex != HomeAlbums {
+	if state.Navigation.HomeScrollOffset != HomeSectionCount-3 || state.Navigation.HomeIndex != HomeSectionCount-3 {
 		t.Fatalf("out-of-range Home scroll = %+v", state.Navigation)
 	}
 	unchanged, commands := Reduce(state, HomeListScrolledTo{Offset: 0, VisibleRows: 3, ItemCount: HomeSectionCount - 1})
