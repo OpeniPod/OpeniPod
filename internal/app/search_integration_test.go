@@ -133,7 +133,7 @@ func TestSearchQueryIsSessionOnlyAcrossAppRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved != app.DefaultSettings() {
+	if !saved.Equal(app.DefaultSettings()) {
 		t.Fatalf("session search changed persisted settings: %+v", saved)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

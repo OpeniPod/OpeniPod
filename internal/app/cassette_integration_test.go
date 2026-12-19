@@ -39,11 +39,11 @@ func TestBuiltinCassettePersistsAndSwitchesBackToVinyl(t *testing.T) {
 	restored := run(nil)
 	want := initial
 	want.ThemeID = theme.CassetteID
-	if restored.Settings != want || restored.SelectedTheme().NowPlaying.Artwork != "cassette" {
+	if !restored.Settings.Equal(want) || restored.SelectedTheme().NowPlaying.Artwork != "cassette" {
 		t.Fatalf("cassette restart changed settings: %+v", restored.Settings)
 	}
 	vinyl := run(themeIntegrationChoose(1))
-	if vinyl.Settings != initial || vinyl.SelectedTheme() != nil {
+	if !vinyl.Settings.Equal(initial) || vinyl.SelectedTheme() != nil {
 		t.Fatalf("classic vinyl not restored: %+v", vinyl.Settings)
 	}
 }

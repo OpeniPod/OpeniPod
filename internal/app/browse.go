@@ -222,7 +222,8 @@ func selectBrowseItem(state AppState) (AppState, []command) {
 			if trackIndex(state.Library.Tracks, track.ID) < 0 {
 				return state, nil
 			}
-			state.albumPlayback, state.playbackAlbum = true, browse.AlbumKey
+			state.PlaybackSource = PlaybackAlbum
+			state.playbackAlbum = browse.AlbumKey
 			state.sleepExpired = false
 			state = rebuildOrder(state, track.ID, "")
 			state.openNowPlaying()
@@ -259,8 +260,12 @@ func activateBrowseItem(state AppState, event BrowseItemActivated) (AppState, []
 }
 
 func playbackTracks(state AppState) []music.Track {
-	if state.albumPlayback {
+	switch state.PlaybackSource {
+	case PlaybackLikes:
+		return state.LikedTracks()
+	case PlaybackAlbum:
 		return albumTracks(state.Library.Tracks, state.playbackAlbum)
+	default:
+		return state.Library.Tracks
 	}
-	return state.Library.Tracks
 }

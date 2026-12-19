@@ -199,7 +199,7 @@ func TestThemeMalformedSettingsUsesDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, _ := themeIntegrationRun(t, path, dir, nil)
-	if state.Settings != app.DefaultSettings() || state.SelectedTheme() != nil {
+	if !state.Settings.Equal(app.DefaultSettings()) || state.SelectedTheme() != nil {
 		t.Fatalf("malformed settings did not recover: %+v", state.Settings)
 	}
 	original, err := os.ReadFile(path)

@@ -434,7 +434,8 @@ func (a *App) process(ctx context.Context, event Event) error {
 	next, commands := Reduce(a.state, event)
 	a.state = next
 	a.updateTonearmTarget(event)
-	if previous.LastTrackID != next.Settings.LastTrackID || previous.LastPosition != next.Settings.LastPosition {
+	if previous.LastTrackID != next.Settings.LastTrackID || previous.LastPosition != next.Settings.LastPosition ||
+		previous.LastPlaybackSource != next.Settings.LastPlaybackSource {
 		a.schedulePlaybackCheckpoint()
 	}
 	for _, command := range commands {
@@ -569,7 +570,7 @@ func (a *App) execute(ctx context.Context, command command) error {
 	case saveSettings:
 		a.settingsTimer.Stop()
 		a.settingsSavePending = false
-		if a.state.Settings != a.savedSettings {
+		if !a.state.Settings.Equal(a.savedSettings) {
 			a.settingsTimer.Reset(500 * time.Millisecond)
 			a.settingsSavePending = true
 		}
@@ -656,7 +657,7 @@ func (a *App) restoreLastTrack(ctx context.Context) error {
 // without extending the deadline on each event. Settings changes still use
 // their existing debounce, and shutdown flushes the latest known position.
 func (a *App) schedulePlaybackCheckpoint() {
-	if a.settingsTimer != nil && !a.settingsSavePending && a.state.Settings != a.savedSettings {
+	if a.settingsTimer != nil && !a.settingsSavePending && !a.state.Settings.Equal(a.savedSettings) {
 		a.settingsTimer.Reset(5 * time.Second)
 		a.settingsSavePending = true
 	}
@@ -664,7 +665,7 @@ func (a *App) schedulePlaybackCheckpoint() {
 
 func (a *App) flushSettings(ctx context.Context) error {
 	settings := a.state.Settings
-	if settings == a.savedSettings {
+	if settings.Equal(a.savedSettings) {
 		return nil
 	}
 	if err := a.storage.SaveSettings(ctx, settings); err != nil {

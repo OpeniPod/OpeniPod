@@ -205,6 +205,12 @@ type screenLayout struct {
 	trackVisibleRows    int
 	trackScrollbar      image.Rectangle
 	trackThumb          image.Rectangle
+	favoriteRows        []itemRegion
+	favoritePrevious    image.Rectangle
+	favoriteNext        image.Rectangle
+	favoritePageRows    int
+	favoriteCanPageUp   bool
+	favoriteCanPageDown bool
 	browseRows          []itemRegion
 	browsePrevious      image.Rectangle
 	browseNext          image.Rectangle
@@ -340,6 +346,9 @@ func layoutForTheme(state app.AppState, height int, defaultTheme theme.Theme) sc
 	if state.Screen == app.ScreenArtists || state.Screen == app.ScreenAlbums || state.Screen == app.ScreenAlbumTracks {
 		layoutBrowseRows(&layout, state, height)
 	}
+	if state.Screen == app.ScreenFavorites {
+		layoutFavoriteRows(&layout, state)
+	}
 	if state.Screen != app.ScreenHome {
 		layout.back = image.Rect(margin-8, 0, margin-8+backButtonSize, backButtonSize)
 	}
@@ -444,10 +453,11 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 	appendItems := func(rows []itemRegion, screen app.Screen) {
 		for _, row := range rows {
 			event := app.ItemActivated{Screen: screen, Index: row.Index}
+			bounds := row.Bounds
 			if screen == app.ScreenTracks {
 				event.TrackID = state.Library.Tracks[row.Index].ID
+				bounds = trackActivationBounds(row.Bounds)
 			}
-			bounds := row.Bounds
 			if screen == app.ScreenSettings && row.Index == app.SettingsVolume {
 				bounds.Max.X = layout.settingsVolumeDown.Min.X - 3
 			}
@@ -477,6 +487,13 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		}
 	case app.ScreenTracks:
 		appendItems(layout.trackRows, app.ScreenTracks)
+		for _, row := range layout.trackRows {
+			track := state.Library.Tracks[row.Index]
+			controls = append(controls, Control{
+				Bounds: trackFavoriteBounds(row.Bounds).Add(image.Pt(contentOffset, 0)),
+				Event:  app.TrackLikeChanged{TrackID: track.ID, Liked: !state.IsLiked(track.ID)},
+			})
+		}
 		controls = append(controls, Control{Bounds: layout.trackSearch.Add(image.Pt(contentOffset, 0)), Event: app.SearchOpened{}})
 		if !layout.trackScrollbar.Empty() {
 			controls = append(controls, Control{
@@ -534,6 +551,29 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		if layout.browseCanPageDown {
 			controls = append(controls, Control{Bounds: layout.browseNext.Add(image.Pt(contentOffset, 0)),
 				Event: app.Scroll{Delta: layout.browsePageRows}})
+		}
+	case app.ScreenFavorites:
+		tracks := state.LikedTracks()
+		for _, row := range layout.favoriteRows {
+			track := tracks[row.Index]
+			bounds := row.Bounds
+			bounds.Max.X = favoriteHeartBounds(row.Bounds).Min.X
+			controls = append(controls, Control{
+				Bounds: bounds.Add(image.Pt(contentOffset, 0)),
+				Event:  app.ItemActivated{Screen: app.ScreenFavorites, Index: row.Index, TrackID: track.ID},
+			})
+			controls = append(controls, Control{
+				Bounds: favoriteHeartBounds(row.Bounds).Add(image.Pt(contentOffset, 0)),
+				Event:  app.TrackLikeChanged{TrackID: track.ID, Liked: false},
+			})
+		}
+		if layout.favoriteCanPageUp {
+			controls = append(controls, Control{Bounds: layout.favoritePrevious.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: -layout.favoritePageRows}})
+		}
+		if layout.favoriteCanPageDown {
+			controls = append(controls, Control{Bounds: layout.favoriteNext.Add(image.Pt(contentOffset, 0)),
+				Event: app.Scroll{Delta: layout.favoritePageRows}})
 		}
 	}
 
@@ -1154,7 +1194,8 @@ func (d *Display) renderPixels(img *image.RGBA, state app.AppState, logicalSize,
 		d.renderScreenHeading(content, layout.back, screenTitle(state.Screen))
 		d.renderBrowse(content, state, layout)
 	case app.ScreenFavorites:
-		d.renderFavorites(content)
+		d.renderScreenHeading(content, layout.back, "Favorites")
+		d.renderFavorites(content, state, layout)
 	}
 
 	errorMessage := state.Error
@@ -1212,7 +1253,8 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 			}
 			duration := trackDuration(track.Duration)
 			durationWidth := measure(d.smallFace, duration)
-			durationX := row.Max.X - 7 - durationWidth
+			favorite := trackFavoriteBounds(row)
+			durationX := favorite.Min.X - 5 - durationWidth
 			textX := artBounds.Max.X + 8
 			textWidth := max(0, durationX-textX-8)
 			d.drawText(img, d.bodyFace, d.fitText(title, textWidth, d.bodyFace),
@@ -1220,6 +1262,7 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 			d.drawText(img, d.smallFace, d.fitText(artist, textWidth, d.smallFace),
 				textX, row.Min.Y+28, colorMuted)
 			d.drawText(img, d.smallFace, duration, durationX, row.Min.Y+21, colorMuted)
+			d.renderFavoriteHeart(img, favorite, state.IsLiked(track.ID))
 		}
 	}
 

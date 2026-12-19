@@ -9,11 +9,19 @@ this resumes it. A restored paused track is available as the optional Continue
 listening hero action; the menu rows stay focused on the five library sections.
 With no selected track, Play starts the library's first track (or a shuffled
 track when Shuffle is enabled). Home offers **Library** (the Tracks list),
-**Artists**, **Albums**, **Favorites** (a Coming soon placeholder), and
+**Artists**, **Albums**, **Favorites**, and
 **Settings**. On a short display, drag the scrollbar on the right, use the
 mouse wheel/trackpad, or swipe vertically over the visible Home rows. These
 actions scroll the viewport; tapping a row opens it. Tall displays show more
 rows at once. Home has no duplicate mini-player at the bottom.
+
+Tap the heart on a Library row to save or remove that song without starting
+playback. In Now Playing, tap **… → Add to Favorites** or **Remove from
+Favorites**. Home shows the number of available favorites. Select a song in
+**Favorites** to keep automatic playback, Next, Previous, Shuffle and Repeat
+inside that collection. Use the page arrows for a long list. Selecting a
+track in Library or Search returns to library playback. Selecting an album
+track starts that album's order.
 
 In **Tracks**, drag the scrollbar on the right, use the mouse wheel/trackpad,
 or swipe vertically over the list. Scrolling moves the viewport without

@@ -18,7 +18,7 @@ func TestHomeNavigationPreservesPlayback(t *testing.T) {
 	}{{HomeLibrary, ScreenTracks}, {HomeArtists, ScreenArtists}, {HomeAlbums, ScreenAlbums},
 		{HomeFavorites, ScreenFavorites}, {HomeSettings, ScreenSettings}} {
 		s, cmd := Reduce(base, ItemActivated{Screen: ScreenHome, Index: tc.index})
-		if s.Screen != tc.want || s.Player != base.Player || s.Settings != base.Settings || len(cmd) != 0 {
+		if s.Screen != tc.want || s.Player != base.Player || !s.Settings.Equal(base.Settings) || len(cmd) != 0 {
 			t.Fatalf("Home row %d: state=%+v commands=%v", tc.index, s, cmd)
 		}
 		s, cmd = Reduce(s, BackPressed{})

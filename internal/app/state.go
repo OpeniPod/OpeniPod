@@ -2,6 +2,7 @@ package app
 
 import (
 	"image"
+	"slices"
 	"time"
 
 	"github.com/OpeniPod/OpeniPod/internal/music"
@@ -47,7 +48,9 @@ const HomeSectionCount = HomeContinueListening
 func (s AppState) CanContinueListening() bool {
 	return s.Player.HasTrack && s.Player.Status == StatusPaused &&
 		s.Settings.LastTrackID != "" && s.Player.Track.ID == s.Settings.LastTrackID &&
-		trackIndex(s.Library.Tracks, s.Player.Track.ID) >= 0
+		trackIndex(s.Library.Tracks, s.Player.Track.ID) >= 0 &&
+		(s.PlaybackSource != PlaybackLikes || s.IsLiked(s.Player.Track.ID)) &&
+		(s.PlaybackSource != PlaybackAlbum || s.canPlayCurrentTrack())
 }
 
 func (s AppState) HomeItemCount() int {
@@ -62,6 +65,7 @@ type NavigationState struct {
 	HomeScrollOffset  int
 	TrackIndex        int
 	TrackScrollOffset int
+	FavoriteIndex     int
 	SettingsIndex     int
 }
 
@@ -113,13 +117,24 @@ const (
 )
 
 type SettingsState struct {
-	Volume       int             `json:"volume"`
-	Equalizer    EqualizerPreset `json:"equalizer,omitempty"`
-	Repeat       RepeatMode      `json:"repeat,omitempty"`
-	Shuffle      bool            `json:"shuffle,omitempty"`
-	LastTrackID  music.TrackID   `json:"last_track_id,omitempty"`
-	LastPosition time.Duration   `json:"last_position_ns,omitempty"`
-	ThemeID      string          `json:"theme_id,omitempty"`
+	Volume             int             `json:"volume"`
+	Equalizer          EqualizerPreset `json:"equalizer,omitempty"`
+	Repeat             RepeatMode      `json:"repeat,omitempty"`
+	Shuffle            bool            `json:"shuffle,omitempty"`
+	LastTrackID        music.TrackID   `json:"last_track_id,omitempty"`
+	LastPosition       time.Duration   `json:"last_position_ns,omitempty"`
+	ThemeID            string          `json:"theme_id,omitempty"`
+	LikedTrackIDs      []music.TrackID `json:"liked_track_ids,omitempty"`
+	LastPlaybackSource PlaybackSource  `json:"last_playback_source,omitempty"`
+}
+
+// Equal compares persisted values, treating an absent list as empty.
+func (s SettingsState) Equal(other SettingsState) bool {
+	return s.Volume == other.Volume && s.Equalizer == other.Equalizer &&
+		s.Repeat == other.Repeat && s.Shuffle == other.Shuffle &&
+		s.LastTrackID == other.LastTrackID && s.LastPosition == other.LastPosition &&
+		s.ThemeID == other.ThemeID && s.LastPlaybackSource == other.LastPlaybackSource &&
+		slices.Equal(s.LikedTrackIDs, other.LikedTrackIDs)
 }
 
 // DefaultSettings supplies defaults, including fields absent from older files.
@@ -165,6 +180,7 @@ type AppState struct {
 	Screen           Screen
 	Navigation       NavigationState
 	Player           PlayerState
+	PlaybackSource   PlaybackSource
 	TonearmTarget    TonearmTarget
 	TonearmSeek      TonearmSeekState
 	Library          LibraryState
@@ -181,11 +197,13 @@ type AppState struct {
 
 	// Session playback scope and order are not persisted. PRNG inputs keep
 	// Reduce deterministic.
-	albumPlayback     bool
 	playbackAlbum     AlbumKey
 	playbackOrder     []music.TrackID
 	shuffleSeed       uint64
 	shuffleGeneration uint64
+	// This gap only preserves a shuffle pass after its current favorite is removed.
+	removedFavoriteID    music.TrackID
+	removedFavoriteIndex int
 }
 
 func (s AppState) clone() AppState {
@@ -202,6 +220,7 @@ func (s AppState) clone() AppState {
 	}
 	s.Themes = append([]theme.Entry(nil), s.Themes...)
 	s.playbackOrder = append([]music.TrackID(nil), s.playbackOrder...)
+	s.Settings.LikedTrackIDs = slices.Clone(s.Settings.LikedTrackIDs)
 	s.Search.Results = append([]music.Track(nil), s.Search.Results...)
 	return s
 }

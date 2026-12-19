@@ -49,11 +49,13 @@ func trackIndex(tracks []music.Track, id music.TrackID) int {
 // An explicit selection/current track starts the pass, followed by every other
 // track exactly once. The queue is session state, not a persisted setting.
 func rebuildOrder(state AppState, first, avoidFirst music.TrackID) AppState {
-	tracks := playbackTracks(state)
 	state.playbackOrder = nil
+	state.removedFavoriteID = ""
+	state.removedFavoriteIndex = 0
 	if !state.Settings.Shuffle {
 		return state
 	}
+	tracks := playbackTracks(state)
 	state.shuffleGeneration++
 	rng := rand.New(rand.NewPCG(state.shuffleSeed, state.shuffleGeneration))
 	order := make([]music.TrackID, 0, len(tracks))
@@ -86,23 +88,62 @@ func rebuildOrder(state AppState, first, avoidFirst music.TrackID) AppState {
 	return state
 }
 
-// Manual navigation wraps in the current order, regardless of repeat mode.
-// In particular RepeatOne must not trap the user on the current track.
-func stepShuffledTrack(state AppState, delta int) (AppState, []command) {
+// A removed favorite leaves a gap at the index of the next song. The
+// previous song is one position earlier. An unknown ID starts a fresh pass.
+func positionInPass(state AppState, tracks []music.Track, id music.TrackID) (index int, present bool) {
+	if state.Settings.Shuffle {
+		if i := slices.Index(state.playbackOrder, id); i >= 0 {
+			return i, true
+		}
+		if state.PlaybackSource == PlaybackLikes && id != "" && id == state.removedFavoriteID {
+			return clamp(state.removedFavoriteIndex, 0, len(tracks)), false
+		}
+		return -1, false
+	}
+	if i := trackIndex(tracks, id); i >= 0 {
+		return i, true
+	}
+	if state.PlaybackSource == PlaybackLikes && id != "" {
+		// Favorites retain library order. Walk both lists once to find
+		// the former position, even if other songs have changed since.
+		gap := 0
+		for _, track := range state.Library.Tracks {
+			if track.ID == id {
+				return gap, false
+			}
+			if gap < len(tracks) && track.ID == tracks[gap].ID {
+				gap++
+			}
+		}
+	}
+	return -1, false
+}
+
+func trackAtPlaybackIndex(state AppState, tracks []music.Track, index int) music.Track {
+	if state.Settings.Shuffle {
+		index = trackIndex(tracks, state.playbackOrder[index])
+	}
+	return tracks[index]
+}
+
+// Manual navigation wraps in the current order regardless of repeat mode.
+func stepTrack(state AppState, delta int) (AppState, []command) {
 	tracks := playbackTracks(state)
 	if len(tracks) == 0 {
 		return state, nil
 	}
-	if len(state.playbackOrder) != len(tracks) {
-		state = rebuildOrder(state, currentTrackID(state), "")
+	id := currentTrackID(state)
+	if state.Settings.Shuffle && len(state.playbackOrder) != len(tracks) {
+		state = rebuildOrder(state, id, "")
 	}
-	index := slices.Index(state.playbackOrder, currentTrackID(state))
+	index, present := positionInPass(state, tracks, id)
 	if index < 0 {
 		index = 0
-	} else {
-		index = (index + delta + len(state.playbackOrder)) % len(state.playbackOrder)
+	} else if present || delta < 0 {
+		index += delta
 	}
-	return startTrack(state, tracks[trackIndex(tracks, state.playbackOrder[index])])
+	index = (index + len(tracks)) % len(tracks)
+	return startTrack(state, trackAtPlaybackIndex(state, tracks, index))
 }
 
 func finishTrack(state AppState) (AppState, []command) {
@@ -114,32 +155,24 @@ func finishTrack(state AppState) (AppState, []command) {
 	if len(tracks) == 0 {
 		return state, nil
 	}
-	index := trackIndex(tracks, state.Player.Track.ID)
-	if state.Settings.Repeat == RepeatOne && index >= 0 {
-		return startAutomaticTrack(state, tracks[index])
+	id := currentTrackID(state)
+	if state.Settings.Shuffle && len(state.playbackOrder) != len(tracks) {
+		state = rebuildOrder(state, id, "")
 	}
-	if !state.Settings.Shuffle {
+	index, present := positionInPass(state, tracks, id)
+	if index < 0 {
+		index = 0
+	} else if present && state.Settings.Repeat != RepeatOne {
 		index++
-		if index == len(tracks) {
-			if state.Settings.Repeat != RepeatAll {
-				return state, nil
-			}
-			index = 0
-		}
-		return startAutomaticTrack(state, tracks[index])
 	}
-	if len(state.playbackOrder) != len(tracks) {
-		state = rebuildOrder(state, currentTrackID(state), "")
-	}
-	index = slices.Index(state.playbackOrder, state.Player.Track.ID) + 1
-	if index == len(state.playbackOrder) {
+	if index == len(tracks) {
 		if state.Settings.Repeat != RepeatAll {
 			return state, nil
 		}
-		state = rebuildOrder(state, "", state.Player.Track.ID)
+		state = rebuildOrder(state, "", id)
 		index = 0
 	}
-	return startAutomaticTrack(state, tracks[trackIndex(tracks, state.playbackOrder[index])])
+	return startAutomaticTrack(state, trackAtPlaybackIndex(state, tracks, index))
 }
 
 // Automatic transitions must not pull the user out of Settings or Tracks.

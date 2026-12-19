@@ -11,7 +11,7 @@ import (
 var equalizerPresets = [...]app.EqualizerPreset{app.EqualizerOff, app.EqualizerBassBoost, app.EqualizerVocal}
 
 func trackPopupBounds(state app.AppState, anchor image.Rectangle, height int) image.Rectangle {
-	w, h := 170, 80
+	w, h := 170, 114
 	if state.SleepEditor.Open {
 		w, h = 206, 216
 	} else if state.TrackOptions == app.TrackOptionsEqualizer {
@@ -58,9 +58,15 @@ func trackPopupControls(state app.AppState, layout screenLayout, size image.Poin
 			add(row, app.EqualizerSelected{Preset: equalizerPresets[i]})
 		}
 	default:
-		rows := trackPopupRows(panel, 6, 2)
+		rows := trackPopupRows(panel, 6, 3)
 		add(rows[0], app.SleepEditorOpened{})
 		add(rows[1], app.TrackOptionsChanged{Page: app.TrackOptionsEqualizer})
+		if state.Player.HasTrack {
+			add(rows[2], app.TrackLikeChanged{
+				TrackID: state.Player.Track.ID,
+				Liked:   !state.IsLiked(state.Player.Track.ID),
+			})
+		}
 	}
 	// Dismiss on the backdrop; the menu's own controls take precedence.
 	controls = append(controls, Control{Bounds: image.Rectangle{Max: size}, Event: app.TrackOptionsChanged{}})
@@ -125,7 +131,7 @@ func (d *Display) renderTrackPopup(img *image.RGBA, state app.AppState, layout s
 			}
 		}
 	default:
-		rows := trackPopupRows(panel, 6, 2)
+		rows := trackPopupRows(panel, 6, 3)
 		countdown := "›"
 		if state.SleepTimer.Duration > 0 {
 			countdown = state.SleepTimer.Countdown() + "  ›"
@@ -133,5 +139,15 @@ func (d *Display) renderTrackPopup(img *image.RGBA, state app.AppState, layout s
 		rowLabel(rows[0], "Sleep Timer", countdown)
 		separator(rows[0].Max.Y, 255)
 		rowLabel(rows[1], "Equalizer", state.Settings.Equalizer.String()+"  ›")
+		separator(rows[1].Max.Y, 255)
+		likeLabel := "Add to Favorites"
+		likeColor := colorText
+		if !state.Player.HasTrack {
+			likeLabel, likeColor = "No track selected", colorMuted
+		} else if state.IsLiked(state.Player.Track.ID) {
+			likeLabel = "Remove from Favorites"
+		}
+		d.drawText(img, d.bodyFace, d.truncate(likeLabel, rows[2].Dx()-12, d.bodyFace),
+			rows[2].Min.X+6, rows[2].Min.Y+21, likeColor)
 	}
 }

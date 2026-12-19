@@ -137,6 +137,50 @@ func TestPointerRegionsFollowLatestRenderedScreen(t *testing.T) {
 	}
 }
 
+func TestFavoriteHeartsAndRowsHaveSeparatePointerActions(t *testing.T) {
+	window, _ := newTestWindow(t)
+	track := music.Track{ID: "favorite-pointer", Title: "Pointer test", Artist: "Tester"}
+	state := app.AppState{
+		Screen:  app.ScreenTracks,
+		Library: app.LibraryState{Tracks: []music.Track{track}},
+	}
+	click := func(state app.AppState, want app.Event) app.Event {
+		t.Helper()
+		if err := window.Render(state); err != nil {
+			t.Fatal(err)
+		}
+		press := clickControl(t, state, want, window.size)
+		if got := window.pointerEvent(press); got != nil {
+			t.Fatalf("press of %T emitted %#v", want, got)
+		}
+		press.Direction = mouse.DirRelease
+		return window.pointerEvent(press)
+	}
+
+	like := app.TrackLikeChanged{TrackID: track.ID, Liked: true}
+	if got := click(state, like); !reflect.DeepEqual(got, like) {
+		t.Fatalf("library heart click = %#v, want %#v", got, like)
+	}
+
+	state.Screen = app.ScreenFavorites
+	state.Settings.LikedTrackIDs = []music.TrackID{track.ID}
+	activate := app.ItemActivated{Screen: app.ScreenFavorites, Index: 0, TrackID: track.ID}
+	if got := click(state, activate); !reflect.DeepEqual(got, activate) {
+		t.Fatalf("favorite row click = %#v, want play activation %#v", got, activate)
+	}
+	remove := app.TrackLikeChanged{TrackID: track.ID, Liked: false}
+	if got := click(state, remove); !reflect.DeepEqual(got, remove) {
+		t.Fatalf("favorite heart click = %#v, want remove action %#v", got, remove)
+	}
+
+	state.Screen = app.ScreenNowPlaying
+	state.TrackOptions = app.TrackOptionsMenu
+	state.Player = app.PlayerState{Track: track, HasTrack: true}
+	if got := click(state, remove); !reflect.DeepEqual(got, remove) {
+		t.Fatalf("Now Playing menu click = %#v, want favorite action %#v", got, remove)
+	}
+}
+
 type observingWindow struct {
 	*Window
 	states   chan<- app.AppState

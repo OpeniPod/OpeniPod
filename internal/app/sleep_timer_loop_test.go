@@ -158,7 +158,7 @@ type sleepLoopStorage struct {
 func (s *sleepLoopStorage) LoadSettings(context.Context) (SettingsState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state == (SettingsState{}) {
+	if s.state.Equal(SettingsState{}) {
 		return DefaultSettings(), nil
 	}
 	return s.state, nil

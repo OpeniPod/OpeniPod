@@ -133,8 +133,9 @@ func TestRenderSizeAndControlsUseResponsiveCanvas(t *testing.T) {
 		if activated, ok := control.Event.(app.ItemActivated); ok {
 			indexes = append(indexes, activated.Index)
 			for _, row := range layout.trackRows {
-				if row.Index == activated.Index && control.Bounds != row.Bounds {
-					t.Errorf("track control bounds = %v, rendered row = %v", control.Bounds, row.Bounds)
+				if row.Index == activated.Index && control.Bounds != trackActivationBounds(row.Bounds) {
+					t.Errorf("track control bounds = %v, expected row area without favorite button = %v",
+						control.Bounds, trackActivationBounds(row.Bounds))
 				}
 			}
 		}

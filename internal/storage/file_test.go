@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
+	"github.com/OpeniPod/OpeniPod/internal/music"
 	"github.com/OpeniPod/OpeniPod/internal/storage"
 )
 
@@ -21,7 +22,7 @@ func TestFileRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := storage.NewFile(path).LoadSettings(ctx)
-		if err != nil || got != want {
+		if err != nil || !got.Equal(want) {
 			t.Fatalf("load = %+v, %v; want %+v", got, err, want)
 		}
 	}
@@ -37,7 +38,7 @@ func TestFileRoundTrip(t *testing.T) {
 func TestFileMissingUsesDefaultsWithoutWriting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	got, err := storage.NewFile(path).LoadSettings(context.Background())
-	if err != nil || got != app.DefaultSettings() {
+	if err != nil || !got.Equal(app.DefaultSettings()) {
 		t.Fatalf("load = %+v, %v", got, err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -72,7 +73,7 @@ func TestFileLoadJSON(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := storage.NewFile(path).LoadSettings(context.Background())
-			if (err != nil) != tc.bad || got != tc.want {
+			if (err != nil) != tc.bad || !got.Equal(tc.want) {
 				t.Fatalf("load = %+v, %v; want %+v, error=%t", got, err, tc.want, tc.bad)
 			}
 			data, err := os.ReadFile(path)
@@ -96,7 +97,7 @@ func TestFileRoundTripsEqualizerPresets(t *testing.T) {
 			t.Fatalf("save %q: %v", preset, err)
 		}
 		got, err := file.LoadSettings(context.Background())
-		if err != nil || got != want {
+		if err != nil || !got.Equal(want) {
 			t.Fatalf("load preset %q = %+v, %v; want %+v", preset, got, err, want)
 		}
 	}
@@ -111,10 +112,25 @@ func TestFileRoundTripsPlaybackModesWithoutLosingEqualizer(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := file.LoadSettings(context.Background())
-			if err != nil || got != want {
+			if err != nil || !got.Equal(want) {
 				t.Fatalf("playback settings round trip = %+v, %v; want %+v", got, err, want)
 			}
 		}
+	}
+}
+
+func TestFileRoundTripsLikedTrackIDsAndPlaybackSource(t *testing.T) {
+	file := storage.NewFile(filepath.Join(t.TempDir(), "settings.json"))
+	want := app.SettingsState{
+		Volume: 42, LikedTrackIDs: []music.TrackID{"first", "second"},
+		LastTrackID: "second", LastPlaybackSource: app.PlaybackLikes,
+	}
+	if err := file.SaveSettings(context.Background(), want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := file.LoadSettings(context.Background())
+	if err != nil || !got.Equal(want) {
+		t.Fatalf("liked settings round trip = %+v, %v; want %+v", got, err, want)
 	}
 }
 
@@ -134,7 +150,7 @@ func TestFileCancelledOperationsPreserveSettings(t *testing.T) {
 		t.Fatalf("save error = %v", err)
 	}
 	got, err := f.LoadSettings(context.Background())
-	if err != nil || got != want {
+	if err != nil || !got.Equal(want) {
 		t.Fatalf("previous settings lost: %+v, %v", got, err)
 	}
 }
