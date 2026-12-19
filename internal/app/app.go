@@ -373,6 +373,12 @@ func (a *App) apply(ctx context.Context, event Event) error {
 			return nil
 		}
 	}
+	if scroll, ok := event.(HomeListScrolledTo); ok {
+		next, _ := Reduce(a.state, scroll)
+		if next.Navigation == a.state.Navigation {
+			return nil
+		}
+	}
 	if artwork, ok := event.(TrackArtworkLoaded); ok && !a.acceptTrackArtwork(artwork) {
 		a.requestTrackArtwork(ctx)
 		return nil

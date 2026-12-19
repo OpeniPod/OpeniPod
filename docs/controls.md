@@ -5,23 +5,24 @@
 Home shows the current track beside the theme's vinyl or cassette artwork,
 with progress and previous/play-pause/next controls. Tap its artwork or
 metadata to open Now Playing; if the saved track was restored in pause,
-this also resumes it. At startup, Enter resumes that restored track.
+this resumes it. A restored paused track is available as the optional Continue
+listening hero action; the menu rows stay focused on the five library sections.
 With no selected track, Play starts the library's first track (or a shuffled
-track when Shuffle is enabled). Home's menu opens **Music Library** (the
-existing Tracks list), **Favorites** (a Coming soon placeholder), or
-**Settings**. Home has no duplicate mini-player at the bottom.
+track when Shuffle is enabled). Home offers **Library** (the Tracks list),
+**Artists**, **Albums**, **Favorites** (a Coming soon placeholder), and
+**Settings**. On a short display, drag the scrollbar on the right, use the
+mouse wheel/trackpad, or swipe vertically over the visible Home rows. These
+actions scroll the viewport; tapping a row opens it. Tall displays show more
+rows at once. Home has no duplicate mini-player at the bottom.
 
-Click a menu item to open it or a track to play it. In **Tracks**, drag the
-scrollbar on the right, use the mouse wheel/trackpad, or swipe vertically
-over the list. Scrolling moves the viewport without starting playback; tap
-a visible track to play it. The number of rows depends on the window height.
-A visible **Back** button returns from Now Playing to the screen that opened
-it, preserving the list position. From Tracks, Settings or Favorites it returns to Home without
-stopping playback. Tracks, Settings and Favorites share a compact mini-player
-with artwork
-and previous/play-pause/next icons. Tap its metadata to open Now Playing.
-In Settings, the **−** and **+** buttons beside Volume adjust it by 10
-percentage points. On **Home** and **Now Playing**,
+In **Tracks**, drag the scrollbar on the right, use the mouse wheel/trackpad,
+or swipe vertically over the list. Scrolling moves the viewport without
+starting playback; tap a visible track to play it. The number of rows depends
+on the window height. Back returns to the parent list or Home, preserving list
+position. Tracks, Settings and Favorites share a compact mini-player with
+artwork and previous/play-pause/next icons. Tap its metadata to open Now
+Playing. In Settings, the **−** and **+** buttons beside Volume adjust it by
+10 percentage points. On **Home** and **Now Playing**,
 tap the progress bar to seek directly to a position, or drag horizontally
 along it and release. Previous, play/pause and next use icon controls.
 The five-second seek shortcuts remain available on a keyboard.
@@ -45,7 +46,7 @@ a keyboard connected to a phone.
 | `j` or Down Arrow | Move down one item |
 | `k` or Up Arrow | Move up one item |
 | Enter or keypad Enter | Select the current item |
-| `b` or Escape | Now Playing → Tracks; Tracks, Settings or Favorites → Home |
+| `b` or Escape | Return to the parent list or Home |
 | `p` or Space | Play or pause |
 | `r` / `s` | Cycle Repeat / toggle Shuffle on Now Playing |
 | Left / Right Arrow | Seek backward / forward by five seconds |
@@ -58,6 +59,27 @@ a keyboard connected to a phone.
 The player's volume is saved between runs. Arrow keys move the selected row;
 wheel, scrollbar and swipe input scroll the list viewport. See the system
 controls section for phone volume controls.
+
+## Artists and albums
+
+Open **Artists → artist → album → track**, or **Albums → album → track**.
+Use `j`/`k`, arrow keys and Enter, or tap rows. Lists have UP/DOWN page buttons.
+Artist rows show album and track counts; album rows include the artist name.
+Missing tags use Unknown artist/Unknown album groups. Album songs follow track
+numbers; unnumbered songs follow numbered songs, with paths breaking ties.
+Albums with the same title from different track artists are separate groups.
+
+Back/Escape returns from album tracks to albums, then to Artists if entered
+through an artist, otherwise Home. Back from Now Playing returns to the album
+list of songs when that album is still the browsing context. Opening Now
+Playing directly from Home keeps its normal Back-to-Home behavior.
+
+Selecting an album song confines Next/Previous, natural advancement, Repeat,
+and Shuffle to that album. Repeat Off stops at its end; manual Next/Previous
+wrap within the album. Merely opening another artist or album does not change
+playback. Selecting a song from Tracks restores full-library playback.
+The album playback scope is session-only; Continue listening after restart
+restores the saved song and position using the full library.
 
 ## Playback settings
 

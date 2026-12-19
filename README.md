@@ -127,6 +127,24 @@ Refresh failures retain the current in-memory track list and saved index.
 Without `--music-dir` (or with an empty value), the library uses `~/Music`.
 If that directory is missing or unreadable, the UI shows a library error.
 
+## Browse by artist or album
+
+Home includes **Artists** and **Albums**. Select an artist to see their albums,
+then select an album to browse its tracks; Albums opens the full album catalog.
+Scroll Home vertically for more sections. Use **UP/DOWN** to page through an
+artist or album list.
+Tracks within an album follow their positive track numbers, with unnumbered
+tracks last and paths breaking ties. Missing tags appear as **Unknown artist**
+or **Unknown album**. Identically titled albums from different artists remain
+separate; grouping uses the track artist tag, not album-artist or disc tags.
+
+Selecting a song in an album starts playback within that album: Next/Previous,
+Repeat and Shuffle all stay inside it. Browsing other groups leaves the active
+album unchanged. Select a song in Tracks or Search for full-library playback.
+Back follows the artist/album hierarchy. Catalogs use loaded metadata without
+rescanning or changing the saved index. The selected album is session-only;
+after restart, Continue listening restores the track in full-library mode.
+
 ## Search the library
 
 Open **Tracks → Search**, or press `/` in Tracks. Type a title, artist, or
@@ -145,6 +163,8 @@ order, Repeat, or Shuffle; Next/Previous still use the full library.
 
 While editing, letters such as `j`, `k`, `q`, and Space enter text instead of
 triggering playback shortcuts. Escape returns to Tracks; Ctrl+C still quits.
+
+## Saved settings
 
 Settings are restored on startup and saved 500 ms after the last change.
 The last played track and position are checkpointed during playback (every

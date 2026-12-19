@@ -305,3 +305,89 @@ func TestSettingsIgnoreWheelScrolling(t *testing.T) {
 		t.Fatalf("Wayland scroll generated a Settings event: %v", event)
 	}
 }
+
+func TestHomeThumbAndWheelScrollWithoutLeavingHome(t *testing.T) {
+	w, _ := newTestWindow(t)
+	s := app.AppState{Screen: app.ScreenHome, Settings: app.DefaultSettings()}
+	if err := w.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	var rail ui.Control
+	for _, control := range w.controls {
+		if _, ok := control.Event.(app.HomeListScrolledTo); ok {
+			rail = control
+			break
+		}
+	}
+	if rail.Bounds.Empty() || rail.Bounds.Dx() < 12 {
+		t.Fatalf("Home thumb hit area is too small: %v", rail.Bounds)
+	}
+	marker := rail.Event.(app.HomeListScrolledTo)
+	thumb := ui.TrackScrollbarThumb(rail.Bounds, marker.Offset, marker.VisibleRows, marker.ItemCount)
+	start := image.Pt(rail.Bounds.Min.X+rail.Bounds.Dx()/2, thumb.Min.Y+thumb.Dy()/2)
+	end := image.Pt(start.X, rail.Bounds.Max.Y-thumb.Dy()/2)
+	if got := w.pointerEvent(logicalMouseEvent(start, mouse.DirPress)); got != nil {
+		t.Fatalf("grabbing Home thumb jumped: %v", got)
+	}
+	got := w.pointerEvent(logicalMouseEvent(end, mouse.DirNone))
+	scrolled, ok := got.(app.HomeListScrolledTo)
+	if !ok || scrolled.Offset != 2 {
+		t.Fatalf("Home thumb drag = %#v, want offset 2", got)
+	}
+	s, _ = app.Reduce(s, scrolled)
+	if s.Navigation.HomeScrollOffset != 2 || s.Navigation.HomeIndex != app.HomeAlbums {
+		t.Fatalf("Home thumb did not reveal Albums: %+v", s.Navigation)
+	}
+	if err := w.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.pointerEvent(logicalMouseEvent(end, mouse.DirRelease)); got != nil {
+		t.Fatalf("thumb release duplicated scroll: %v", got)
+	}
+	row := w.controls[0].Bounds
+	for _, control := range w.controls {
+		if item, ok := control.Event.(app.ItemActivated); ok && item.Screen == app.ScreenHome {
+			row = control.Bounds
+			break
+		}
+	}
+	wheel := mouse.Event{X: float32(row.Min.X + 20), Y: float32(row.Min.Y + row.Dy()/2), Button: mouse.ButtonWheelDown, Direction: mouse.DirStep}
+	event, ok := w.pointerEvent(wheel).(app.Scroll)
+	if !ok || event.VisibleRows != marker.VisibleRows {
+		t.Fatalf("Home mouse wheel = %#v, want visible row count %d", event, marker.VisibleRows)
+	}
+}
+
+func TestHomeVerticalSwipeScrollsRowsWithoutActivating(t *testing.T) {
+	w, _ := newTestWindow(t)
+	s := app.AppState{Screen: app.ScreenHome, Settings: app.DefaultSettings()}
+	if err := w.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	var row ui.Control
+	for _, control := range w.controls {
+		if item, ok := control.Event.(app.ItemActivated); ok && item.Screen == app.ScreenHome && item.Index == app.HomeLibrary {
+			row = control
+			break
+		}
+	}
+	if row.Bounds.Empty() {
+		t.Fatal("Home Library row is missing")
+	}
+	start := row.Bounds.Min.Add(image.Pt(30, row.Bounds.Dy()/2))
+	if got := w.pointerEvent(logicalMouseEvent(start, mouse.DirPress)); got != nil {
+		t.Fatalf("Home row press produced an event: %v", got)
+	}
+	got := w.pointerEvent(logicalMouseEvent(start.Add(image.Pt(0, -80)), mouse.DirNone))
+	marker, ok := got.(app.HomeListScrolledTo)
+	if !ok || marker.Offset != 2 {
+		t.Fatalf("Home vertical swipe = %#v, want offset 2", got)
+	}
+	s, _ = app.Reduce(s, marker)
+	if s.Screen != app.ScreenHome || s.Navigation.HomeScrollOffset != 2 || s.Navigation.HomeIndex != app.HomeAlbums {
+		t.Fatalf("Home swipe changed the wrong state: screen=%v navigation=%+v", s.Screen, s.Navigation)
+	}
+	if got := w.pointerEvent(logicalMouseEvent(start.Add(image.Pt(0, -80)), mouse.DirRelease)); got != nil {
+		t.Fatalf("swipe release activated a menu row: %#v", got)
+	}
+}

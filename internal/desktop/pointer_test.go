@@ -53,7 +53,7 @@ func TestPointerFollowsScaledAndResizedDisplay(t *testing.T) {
 			}
 			// Exercise the native event loop's resize and mouse paths together.
 			native.Send(sizeEvent(size))
-			want := app.ItemActivated{Screen: app.ScreenHome, Index: 2}
+			want := app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeAlbums}
 			sendClick(native, clickControl(t, state, want, size))
 			native.Send(lifecycle.Event{To: lifecycle.StageDead})
 			events := make(chan app.Event, 2)
@@ -283,12 +283,18 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	waitFor("Home resume", func(s app.AppState) bool { return s.Screen == app.ScreenHome && s.Player.Status == app.StatusPlaying })
 	// Keyboard navigation, selection, pause, volume and Back still work after
 	// the mouse has driven the complete playback flow.
-	native.Send(key.Event{Code: key.CodeDownArrow, Direction: key.DirPress})
+	for range app.HomeFavorites {
+		native.Send(key.Event{Code: key.CodeDownArrow, Direction: key.DirPress})
+	}
 	native.Send(key.Event{Code: key.CodeReturnEnter, Direction: key.DirPress})
 	waitFor("keyboard Favorites", func(s app.AppState) bool { return s.Screen == app.ScreenFavorites })
 	native.Send(key.Event{Code: key.CodeEscape, Direction: key.DirPress})
 	waitFor("Back from Favorites", func(s app.AppState) bool { return s.Screen == app.ScreenHome })
-	click(app.OpenNowPlaying{})
+	for range app.HomeFavorites {
+		native.Send(key.Event{Code: key.CodeUpArrow, Direction: key.DirPress})
+	}
+	waitFor("Home top row", func(s app.AppState) bool { return s.Navigation.HomeIndex == app.HomeLibrary })
+	click(app.HomeHeroActivated{TrackID: state.Player.Track.ID})
 	waitFor("open current track", func(s app.AppState) bool { return s.Screen == app.ScreenNowPlaying })
 	native.Send(key.Event{Code: key.CodeSpacebar, Direction: key.DirPress})
 	waitFor("keyboard pause", func(s app.AppState) bool { return s.Player.Status == app.StatusPaused })
@@ -310,7 +316,11 @@ func TestMouseControlsReachAppAndPlayer(t *testing.T) {
 	waitFor("return to tracks after mode changes", func(s app.AppState) bool { return s.Screen == app.ScreenTracks })
 	click(app.BackPressed{})
 	waitFor("return to menu after mode changes", func(s app.AppState) bool { return s.Screen == app.ScreenHome })
-	click(app.ItemActivated{Screen: app.ScreenHome, Index: 2})
+	for range app.HomeSettings {
+		native.Send(key.Event{Code: key.CodeDownArrow, Direction: key.DirPress})
+	}
+	waitFor("Home Settings row", func(s app.AppState) bool { return s.Navigation.HomeIndex == app.HomeSettings })
+	click(app.ItemActivated{Screen: app.ScreenHome, Index: app.HomeSettings})
 	waitFor("Settings", func(s app.AppState) bool { return s.Screen == app.ScreenSettings })
 	click(app.NextPressed{})
 	waitFor("next track stays in Settings", func(s app.AppState) bool {

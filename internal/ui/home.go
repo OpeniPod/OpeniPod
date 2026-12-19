@@ -26,34 +26,37 @@ func applyHomeLayout(l *screenLayout, s app.AppState, height int) {
 	l.homePrevious = image.Rect(135, innerTop+97, 161, innerTop+127)
 	l.homePlayPause = image.Rect(164, innerTop+94, 198, innerTop+128)
 	l.homeNext = image.Rect(201, innerTop+97, 227, innerTop+127)
-	rowHeight := 34 + min(14, extra/10)
-	gap := 4 + min(4, extra/40)
-	menuTop := top + heroHeight + 14
+	rowHeight := 34 + min(8, extra/40)
+	gap := 4
+	menuTop := top + heroHeight + 12
+	bottom := height - 8
 	if s.Error != "" || s.Player.OutputError != "" {
 		l.errorTop, l.errorBottom = height-31, height-2
 		menuTop = top + heroHeight + 3
-		gap = 2
-		rowHeight = min(rowHeight, (l.errorTop-4-menuTop-2*gap)/3)
-	}
-	const titleBaseline = 46
-	titleTop := titleBaseline - visual.TitleSize
-	bottom := height
-	if s.Error != "" || s.Player.OutputError != "" {
 		bottom = l.errorTop - 4
+		gap = 2
+		rowHeight = min(28, rowHeight)
 	}
-	menuBottom := menuTop + 3*rowHeight + 2*gap
-	offset := image.Pt(0, (bottom-menuBottom-titleTop)/2)
-	l.homeTitleY = titleBaseline + offset.Y
-	for _, bounds := range []*image.Rectangle{
-		&l.homeArtwork, &l.homeDetails, &l.homeProgress, &l.homeProgressHit,
-		&l.homePrevious, &l.homePlayPause, &l.homeNext,
-	} {
-		*bounds = bounds.Add(offset)
+	l.homeTitleY = 46
+	visibleRows := max(1, 1+(bottom-menuTop-rowHeight)/(rowHeight+gap))
+	visibleRows = min(visibleRows, app.HomeSectionCount)
+	start := clamp(s.Navigation.HomeScrollOffset, 0, max(0, app.HomeSectionCount-visibleRows))
+	if s.Navigation.HomeIndex < app.HomeSectionCount {
+		if s.Navigation.HomeIndex < start {
+			start = s.Navigation.HomeIndex
+		} else if s.Navigation.HomeIndex >= start+visibleRows {
+			start = s.Navigation.HomeIndex - visibleRows + 1
+		}
 	}
-	menuTop += offset.Y
-	for i := 0; i < 3; i++ {
-		y := menuTop + i*(rowHeight+gap)
+	end := min(start+visibleRows, app.HomeSectionCount)
+	for i := start; i < end; i++ {
+		y := menuTop + (i-start)*(rowHeight+gap)
 		l.homeRows = append(l.homeRows, itemRegion{Bounds: image.Rect(margin, y, contentRight, y+rowHeight), Index: i})
+	}
+	if visibleRows < app.HomeSectionCount {
+		l.homeScrollbar = image.Rect(contentRight, menuTop, ScreenWidth, bottom)
+		l.homeScrollbarVisual = image.Rect(ScreenWidth-7, menuTop, ScreenWidth-3, bottom)
+		l.homeThumb = TrackScrollbarThumb(l.homeScrollbarVisual, start, visibleRows, app.HomeSectionCount)
 	}
 	l.artwork = l.homeArtwork
 }
@@ -79,7 +82,11 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 		d.syncTonearm(s)
 	}
 	x, y, width := l.homeDetails.Min.X, l.homeDetails.Min.Y, l.homeDetails.Dx()
-	d.drawText(img, d.smallFace, "Now Playing", x, y+10, colorMuted)
+	heading := "Now Playing"
+	if s.CanContinueListening() {
+		heading = "Continue listening"
+	}
+	d.drawText(img, d.smallFace, heading, x, y+10, colorMuted)
 	title, artist := "Choose a track", "Open library"
 	if s.Player.HasTrack {
 		title, artist = s.Player.Track.Title, s.Player.Track.Artist
@@ -105,12 +112,12 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 		d.drawPlayIcon(img, d.transportBounds(l.homePlayPause, app.PlayPausePressed{}))
 	}
 	d.drawSkipIcon(img, d.transportBounds(l.homeNext, app.NextPressed{}), true)
-	labels := []string{"Music Library", "Favorites", "Settings"}
+	labels := []string{"Library", "Artists", "Albums", "Favorites", "Settings"}
 	countLabel := fmt.Sprintf("%d tracks", len(s.Library.Tracks))
 	if len(s.Library.Tracks) == 1 {
 		countLabel = "1 track"
 	}
-	subtitles := []string{countLabel, "Coming soon", "Playback, library, themes"}
+	subtitles := []string{countLabel, "Browse by artist", "Browse by album", "Coming soon", "Playback, library, themes"}
 	if s.Library.Refreshing {
 		subtitles[app.HomeLibrary] = "Updating..."
 	}
@@ -141,6 +148,10 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 			path.LineTo(size*.17, size*.13)
 			path.ClosePath()
 		})
+	}
+	if !l.homeScrollbar.Empty() {
+		d.roundedRect(img, l.homeScrollbarVisual, 2, colorPanel)
+		d.roundedRect(img, l.homeThumb, 2, colorMuted)
 	}
 }
 
@@ -178,6 +189,26 @@ func (d *Display) drawHomeMenuIcon(img *image.RGBA, b image.Rectangle, index int
 			r.CubeTo(10*u, 24*u, 1*u, 24*u, 2*u, 20*u)
 			r.CubeTo(2*u, 17*u, 6*u, 16*u, 7*u, 17*u)
 			r.ClosePath()
+		} else if index == app.HomeArtists {
+			r.MoveTo(12*u, 3*u)
+			r.CubeTo(7*u, 3*u, 5*u, 8*u, 7*u, 11*u)
+			r.CubeTo(10*u, 14*u, 14*u, 14*u, 17*u, 11*u)
+			r.CubeTo(21*u, 8*u, 18*u, 3*u, 12*u, 3*u)
+			r.ClosePath()
+			r.MoveTo(3*u, 22*u)
+			r.CubeTo(3*u, 17*u, 7*u, 15*u, 12*u, 15*u)
+			r.CubeTo(17*u, 15*u, 21*u, 17*u, 21*u, 22*u)
+			r.LineTo(3*u, 22*u)
+			r.ClosePath()
+		} else if index == app.HomeAlbums {
+			for i, x := range []float32{2, 6, 10} {
+				y := float32(3 + 5*i)
+				r.MoveTo(x*u, y*u)
+				r.LineTo((x+12)*u, y*u)
+				r.LineTo((x+12)*u, (y+8)*u)
+				r.LineTo(x*u, (y+8)*u)
+				r.ClosePath()
+			}
 		} else if index == app.HomeFavorites {
 			r.MoveTo(12*u, 21*u)
 			r.CubeTo(10*u, 19*u, 2*u, 13*u, 2*u, 7*u)

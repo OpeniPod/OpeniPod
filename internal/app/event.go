@@ -18,9 +18,11 @@ type Scroll struct {
 
 type TrackListScrolled struct{ Delta, VisibleRows int }
 type TrackListScrolledTo struct{ Offset, VisibleRows, TrackCount int }
+type HomeListScrolledTo struct{ Offset, VisibleRows, ItemCount int }
 
 func (TrackListScrolled) isEvent()   {}
 func (TrackListScrolledTo) isEvent() {}
+func (HomeListScrolledTo) isEvent()  {}
 
 // ItemActivated selects and activates an absolute row index. Screen lets the
 // reducer ignore clicks queued from a screen that is no longer open. TrackID
@@ -33,6 +35,7 @@ type ItemActivated struct {
 type SelectPressed struct{}
 type BackPressed struct{}
 type OpenNowPlaying struct{}
+type HomeHeroActivated struct{ TrackID music.TrackID }
 type PlayPausePressed struct{}
 type NextPressed struct{}
 type PreviousPressed struct{}
@@ -104,6 +107,7 @@ func (ItemActivated) isEvent()           {}
 func (SelectPressed) isEvent()           {}
 func (BackPressed) isEvent()             {}
 func (OpenNowPlaying) isEvent()          {}
+func (HomeHeroActivated) isEvent()       {}
 func (PlayPausePressed) isEvent()        {}
 func (NextPressed) isEvent()             {}
 func (PreviousPressed) isEvent()         {}

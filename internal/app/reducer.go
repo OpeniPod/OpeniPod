@@ -37,6 +37,8 @@ func (refreshLibrary) isCommand() {}
 // Reduce computes a state transition and its side effects without performing I/O.
 func Reduce(state AppState, event Event) (AppState, []command) {
 	switch e := event.(type) {
+	case BrowseItemActivated:
+		return activateBrowseItem(state, e)
 	case SearchOpened:
 		if state.Screen != ScreenTracks && state.Screen != ScreenSearch {
 			break
@@ -86,6 +88,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		if e.TrackCount == len(state.Library.Tracks) {
 			return scrollTrackViewport(state, e.Offset, e.VisibleRows), nil
 		}
+	case HomeListScrolledTo:
+		if e.ItemCount == HomeSectionCount {
+			return scrollHomeViewport(state, e.Offset, e.VisibleRows), nil
+		}
 	case TrackOptionsChanged:
 		if state.Screen == ScreenNowPlaying && e.Page <= TrackOptionsEqualizer &&
 			(e.Page != TrackOptionsEqualizer || state.TrackOptions == TrackOptionsMenu) {
@@ -131,7 +137,17 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 	case Scroll:
 		switch state.Screen {
 		case ScreenHome:
-			state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex+e.Delta, 0, state.HomeItemCount()-1)
+			selected := clamp(state.Navigation.HomeIndex+e.Delta, 0, state.HomeItemCount()-1)
+			if e.VisibleRows > 0 && selected < HomeSectionCount {
+				offset := clamp(state.Navigation.HomeScrollOffset, 0, max(0, HomeSectionCount-e.VisibleRows))
+				if selected < offset {
+					offset = selected
+				} else if selected >= offset+e.VisibleRows {
+					offset = selected - e.VisibleRows + 1
+				}
+				state.Navigation.HomeScrollOffset = clamp(offset, 0, max(0, HomeSectionCount-e.VisibleRows))
+			}
+			state.Navigation.HomeIndex = selected
 		case ScreenTracks:
 			trackCount := len(state.Library.Tracks)
 			selected := clamp(state.Navigation.TrackIndex, 0, max(0, trackCount-1))
@@ -160,6 +176,12 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			state.Search.Index = clamp(state.Search.Index+e.Delta, 0, max(0, len(state.Search.Results)-1))
 		case ScreenSettings:
 			state.Navigation.SettingsIndex = clamp(state.Navigation.SettingsIndex+e.Delta, 0, state.SettingsItemCount()-1)
+		case ScreenArtists:
+			state.Browse.ArtistIndex = clamp(state.Browse.ArtistIndex+e.Delta, 0, max(0, len(state.Browse.Artists)-1))
+		case ScreenAlbums:
+			state.Browse.AlbumIndex = clamp(state.Browse.AlbumIndex+e.Delta, 0, max(0, len(state.Browse.Albums)-1))
+		case ScreenAlbumTracks:
+			state.Browse.TrackIndex = clamp(state.Browse.TrackIndex+e.Delta, 0, max(0, len(state.Browse.Tracks)-1))
 		}
 	case ItemActivated:
 		if e.Screen != state.Screen {
@@ -203,6 +225,21 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		if state.Player.HasTrack {
 			state.openNowPlaying()
 		}
+	case HomeHeroActivated:
+		if state.Screen != ScreenHome {
+			break
+		}
+		if state.CanContinueListening() {
+			if e.TrackID == state.Player.Track.ID {
+				return Reduce(state, ItemActivated{Screen: ScreenHome, Index: HomeContinueListening, TrackID: e.TrackID})
+			}
+			break
+		}
+		if !state.Player.HasTrack && e.TrackID == "" {
+			state.Screen = ScreenTracks
+		} else if state.Player.HasTrack && e.TrackID == state.Player.Track.ID {
+			state.openNowPlaying()
+		}
 	case SelectPressed:
 		switch state.Screen {
 		case ScreenHome:
@@ -213,6 +250,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				state.Screen = ScreenFavorites
 			case HomeSettings:
 				state.Screen = ScreenSettings
+			case HomeArtists:
+				return openArtists(state), nil
+			case HomeAlbums:
+				return openAlbums(state, false), nil
 			case HomeContinueListening:
 				if state.CanContinueListening() {
 					state.sleepExpired = false
@@ -237,8 +278,11 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 					return state, []command{cycleTheme{}}
 				}
 			}
+		case ScreenArtists, ScreenAlbums, ScreenAlbumTracks:
+			return selectBrowseItem(state)
 		case ScreenTracks:
 			if len(state.Library.Tracks) > 0 {
+				state.albumPlayback = false
 				state.sleepExpired = false
 				track := state.Library.Tracks[state.Navigation.TrackIndex]
 				if state.Settings.Shuffle {
@@ -256,6 +300,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				track := state.Search.Results[state.Search.Index]
 				if index := trackIndex(state.Library.Tracks, track.ID); index >= 0 {
 					state.Navigation.TrackIndex = index
+					state.albumPlayback = false
 					state.sleepExpired = false
 					if state.Settings.Shuffle {
 						state = rebuildOrder(state, track.ID, "")
@@ -278,12 +323,21 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			state.TrackOptions = TrackOptionsClosed
 			break
 		}
-		if state.Screen == ScreenNowPlaying {
+		switch state.Screen {
+		case ScreenAlbumTracks:
+			state.Screen = ScreenAlbums
+			return state, nil
+		case ScreenAlbums:
+			if state.Browse.FromArtist {
+				state.Screen = ScreenArtists
+				return state, nil
+			}
+		case ScreenNowPlaying:
 			state.Screen = state.nowPlayingReturn
 			if state.Screen == ScreenHome {
 				state.Navigation.HomeIndex = clamp(state.Navigation.HomeIndex, 0, state.HomeItemCount()-1)
 			}
-			break
+			return state, nil
 		}
 		if state.Screen == ScreenSearch {
 			state.Screen = ScreenTracks
@@ -410,6 +464,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				state.Navigation.TrackIndex = index
 			}
 		}
+		state = refreshBrowse(state)
 		state = rebuildOrder(state, currentTrackID(state), "")
 		if state.Search.Results != nil || state.Screen == ScreenSearch {
 			state = refreshSearch(state, true)
@@ -444,6 +499,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			return state, []command{pausePlayback{}}
 		}
 	case PlaybackRestored:
+		state.albumPlayback = false
 		state.Player.Track = e.Track
 		state.Player.HasTrack = true
 		state.Player.Status = StatusPaused
@@ -536,7 +592,7 @@ func stepTrack(state AppState, delta int) (AppState, []command) {
 	if state.Settings.Shuffle {
 		return stepShuffledTrack(state, delta)
 	}
-	tracks := state.Library.Tracks
+	tracks := playbackTracks(state)
 	if len(tracks) == 0 {
 		return state, nil
 	}
