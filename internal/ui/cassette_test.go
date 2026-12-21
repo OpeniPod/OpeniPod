@@ -75,27 +75,17 @@ func TestPhotographicCassetteLoadingRotationAndPause(t *testing.T) {
 	}
 }
 
-func TestTrackChangeDepressesCassetteButtonAndExposesMechanism(t *testing.T) {
+func TestTrackChangeExposesCassetteMechanism(t *testing.T) {
 	d := newTestDisplay(t)
 	s := themeUITestState(theme.Cassette(), app.ScreenNowPlaying)
 	s.Player.Status = app.StatusPaused
 	before := d.Render(s)
 	s.Player.Track.ID = "replacement"
 	s.Player.Status, s.Player.Position = app.StatusStarting, 0
-	starting := d.Render(s)
-	art := layoutFor(s).artwork
-	buttonArea := image.Rect(art.Min.X, art.Min.Y, art.Max.X, art.Min.Y+art.Dy()/7)
-	if !imagesEqualInRect(before, starting, buttonArea) {
-		t.Fatal("cassette deck's red button moved before playback started")
-	}
-	s.Player.Status = app.StatusPlaying
-	d.cassette.motion.update(s.Player, true, time.Now().Add(-cassetteButtonDuration/2))
-	pressed := d.Render(s)
-	if imagesEqualInRect(before, pressed, buttonArea) {
-		t.Fatal("cassette deck's red button did not move after playback started")
-	}
+	d.Render(s)
 	d.cassette.motion.started = time.Now().Add(-cassetteEjectDuration - 70*time.Millisecond)
 	empty := d.Render(s)
+	art := layoutFor(s).artwork
 	inside := image.Rect(art.Min.X, art.Min.Y+art.Dy()/3, art.Max.X, art.Min.Y+art.Dy()*2/3)
 	if imagesEqualInRect(before, empty, inside) {
 		t.Fatal("track change did not expose the empty cassette mechanism")
@@ -123,38 +113,38 @@ func TestCassetteBayRegistersBothSpindlesWithTapeHoles(t *testing.T) {
 	}
 }
 
-func TestCassettePhysicalButtonsFollowTransport(t *testing.T) {
-	start := time.Unix(1, 0)
-	state := themeUITestState(theme.Cassette(), app.ScreenNowPlaying).Player
-	state.Status, state.Position = app.StatusStarting, 0
-	motion := cassetteMotion{}
-	motion.update(state, true, start)
-	if motion.pressDepth(tapeStart, transportFeedback{}, start.Add(time.Second)) != 0 {
-		t.Fatal("red button appeared while waiting for audio")
+func TestCassettePhysicalButtonsRemainStationary(t *testing.T) {
+	d := newTestDisplay(t)
+	s := themeUITestState(theme.Cassette(), app.ScreenNowPlaying)
+	s.Player.Status = app.StatusPaused
+	before := d.Render(s)
+	art := layoutFor(s).artwork
+	buttonArea := image.Rect(art.Min.X, art.Min.Y, art.Max.X, art.Min.Y+art.Dy()/7)
+
+	checkButtons := func(action string) {
+		t.Helper()
+		if !imagesEqualInRect(before, d.Render(s), buttonArea) {
+			t.Errorf("physical buttons moved during %s", action)
+		}
 	}
-	state.Status = app.StatusPlaying
-	motion.update(state, true, start.Add(time.Second))
-	at := start.Add(time.Second + cassetteButtonDuration/2)
-	if motion.pressDepth(tapeStart, transportFeedback{}, at) <= 0 ||
-		motion.pressDepth(tapePlay, transportFeedback{}, at) <= 0 {
-		t.Fatal("start confirmation did not press the play and red buttons")
-	}
-	state.Status = app.StatusPaused
-	motion.update(state, true, start.Add(2*time.Second))
-	at = start.Add(2*time.Second + cassetteButtonDuration/2)
-	if motion.pressDepth(tapePause, transportFeedback{}, at) <= 0 ||
-		motion.pressDepth(tapePlay, transportFeedback{}, at) != 0 {
-		t.Fatal("pause did not use the square button exclusively")
-	}
-	for _, action := range []struct {
-		event app.Event
-		want  tapeButton
-	}{{app.PreviousPressed{}, tapePrevious}, {app.NextPressed{}, tapeNext}} {
-		pulse := transportFeedback{button: action.event, until: start.Add(transportPulseDuration)}
-		for _, button := range []tapeButton{tapePrevious, tapeNext} {
-			if pressed := motion.pressDepth(button, pulse, start.Add(transportPulseDuration/2)) > 0; pressed != (button == action.want) {
-				t.Errorf("%T moved wrong deck button %v", action.event, button)
-			}
+
+	s.Player.Track.ID = "replacement"
+	s.Player.Status, s.Player.Position = app.StatusStarting, 0
+	checkButtons("track change")
+	// Settle the cassette so only playback and input feedback are active.
+	d.cassette.motion.started = time.Now().Add(-cassetteInsertDuration)
+	s.Player.Status = app.StatusPlaying
+	d.cassette.motion.update(s.Player, true, time.Now().Add(-100*time.Millisecond))
+	checkButtons("playback start")
+	s.Player.Status = app.StatusPaused
+	d.cassette.motion.update(s.Player, true, time.Now().Add(-100*time.Millisecond))
+	checkButtons("pause")
+
+	for _, event := range []app.Event{app.PreviousPressed{}, app.NextPressed{}, app.PlayPausePressed{}} {
+		*d.transport = transportFeedback{button: event, until: time.Now().Add(transportPulseDuration / 2)}
+		checkButtons("transport input")
+		if d.cassette.motion.animating {
+			t.Errorf("%T triggered deck animation while paused", event)
 		}
 	}
 }

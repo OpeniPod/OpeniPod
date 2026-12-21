@@ -31,7 +31,6 @@ var cassetteMechanism []byte
 type cassetteSources struct {
 	tape      *image.NRGBA
 	player    image.Image
-	buttons   [len(cassetteButtonRects)]image.Image
 	mechanism image.Image
 }
 
@@ -48,43 +47,19 @@ type cassetteArtwork struct {
 const (
 	cassetteInsertDuration = 1250 * time.Millisecond
 	cassetteEjectDuration  = 220 * time.Millisecond
-	cassetteButtonDuration = 270 * time.Millisecond
 	cassetteLeftReel       = 474.0
 	cassetteRightReel      = 1106.0
 	cassetteReelY          = 455.5
 )
 
-type tapeButton uint8
-
-const (
-	tapePause tapeButton = iota
-	tapePrevious
-	tapePlay
-	tapeNext
-	tapeStart
-)
-
-var cassetteButtonRects = [...]image.Rectangle{
-	tapePause:    image.Rect(246, 77, 380, 129),
-	tapePrevious: image.Rect(386, 77, 517, 129),
-	tapePlay:     image.Rect(527, 77, 702, 129),
-	tapeNext:     image.Rect(710, 77, 863, 129),
-	tapeStart:    image.Rect(865, 77, 994, 129),
-}
-
 type cassetteMotion struct {
-	track         music.TrackID
-	started       time.Time
-	buttonStarted time.Time
-	actionAt      time.Time
-	action        tapeButton
-	status        app.PlaybackStatus
-	pendingStart  bool
-	sampleTime    time.Time
-	position      time.Duration
-	playing       bool
-	animating     bool
-	replacing     bool
+	track      music.TrackID
+	started    time.Time
+	sampleTime time.Time
+	position   time.Duration
+	playing    bool
+	animating  bool
+	replacing  bool
 }
 
 func (m *cassetteMotion) update(s app.PlayerState, animate bool, now time.Time) (load, angle float64) {
@@ -97,24 +72,8 @@ func (m *cassetteMotion) update(s app.PlayerState, animate bool, now time.Time) 
 		*m = cassetteMotion{track: s.Track.ID, replacing: replacing}
 		if replacing || s.Position < 500*time.Millisecond && s.Status != app.StatusPaused {
 			m.started = now
-			m.pendingStart = true
-		} else {
-			// Opening the deck on an already playing track is not a new action.
-			m.status = s.Status
 		}
 	}
-	switch {
-	case s.Status == app.StatusStarting && m.status != app.StatusStarting:
-		m.pendingStart = true
-	case s.Status == app.StatusPlaying && m.status != app.StatusPlaying:
-		m.action, m.actionAt = tapePlay, now
-		if m.pendingStart {
-			m.buttonStarted, m.pendingStart = now, false
-		}
-	case s.Status == app.StatusPaused && m.status == app.StatusPlaying:
-		m.action, m.actionAt = tapePause, now
-	}
-	m.status = s.Status
 	playing := s.Status == app.StatusPlaying
 	if m.sampleTime.IsZero() || m.position != s.Position || m.playing != playing {
 		m.position, m.sampleTime, m.playing = s.Position, now, playing
@@ -137,9 +96,7 @@ func (m *cassetteMotion) update(s app.PlayerState, animate bool, now time.Time) 
 		position += min(250*time.Millisecond, max(0, now.Sub(m.sampleTime)))
 	}
 	m.animating = animate && (playing ||
-		!m.started.IsZero() && now.Sub(m.started) < cassetteInsertDuration ||
-		!m.buttonStarted.IsZero() && now.Sub(m.buttonStarted) < cassetteButtonDuration ||
-		!m.actionAt.IsZero() && now.Sub(m.actionAt) < cassetteButtonDuration)
+		!m.started.IsZero() && now.Sub(m.started) < cassetteInsertDuration)
 	if animate {
 		angle = float64(position%(2400*time.Millisecond)) / float64(2400*time.Millisecond) * 2 * math.Pi
 	}
@@ -157,15 +114,7 @@ var embeddedCassette = sync.OnceValues(func() (cassetteSources, error) {
 	if err != nil {
 		return a, err
 	}
-	bezel := image.NewNRGBA(player.Bounds())
-	draw.Draw(bezel, bezel.Bounds(), player, player.Bounds().Min, draw.Src)
-	for i, bounds := range cassetteButtonRects {
-		button := image.NewNRGBA(bounds)
-		draw.Draw(button, bounds, player, bounds.Min, draw.Src)
-		draw.Draw(bezel, bounds, image.Transparent, image.Point{}, draw.Src)
-		a.buttons[i] = button
-	}
-	a.player = bezel
+	a.player = player
 	a.mechanism, err = jpeg.Decode(bytes.NewReader(cassetteMechanism))
 	return a, err
 })
@@ -205,11 +154,6 @@ func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectan
 	}
 	now := time.Now()
 	load, angle := d.cassette.motion.update(s.Player, t.NowPlaying.Animate, now)
-	switch d.transport.button.(type) {
-	case app.PreviousPressed, app.NextPressed:
-		d.cassette.motion.animating = d.cassette.motion.animating ||
-			t.NowPlaying.Animate && now.Before(d.transport.until)
-	}
 	y := float64(window.Min.Y+window.Max.Y)/2 - cassetteReelY*scale - (1-load)*float64(device.Dy())*deviceScale*.55
 	if !window.Empty() {
 		inside := img.SubImage(window).(*image.RGBA)
@@ -243,43 +187,6 @@ func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectan
 		d.cassette.bezel = bezel
 	}
 	overArtwork(img, d.cassette.bezel, px.Min)
-	buttonClip := image.Rect(px.Min.X, px.Min.Y, px.Max.X, int(math.Ceil(deviceY+129*deviceScale))).Intersect(px)
-	buttonLayer := img.SubImage(buttonClip).(*image.RGBA)
-	for i, bounds := range cassetteButtonRects {
-		depth := 0.0
-		if t.NowPlaying.Animate {
-			depth = d.cassette.motion.pressDepth(tapeButton(i), *d.transport, now) * deviceScale
-		}
-		xdraw.ApproxBiLinear.Transform(buttonLayer, f64.Aff3{
-			deviceScale, 0, deviceX,
-			0, deviceScale, deviceY + depth,
-		}, d.cassette.buttons[i], bounds, xdraw.Over, nil)
-	}
-}
-
-func (m cassetteMotion) pressDepth(button tapeButton, input transportFeedback, now time.Time) float64 {
-	var pressedAt time.Time
-	duration := cassetteButtonDuration
-	switch button {
-	case tapeStart:
-		pressedAt = m.buttonStarted
-	case tapePlay, tapePause:
-		if button == m.action {
-			pressedAt = m.actionAt
-		}
-	case tapePrevious, tapeNext:
-		if (button == tapePrevious && input.button == (app.PreviousPressed{})) ||
-			(button == tapeNext && input.button == (app.NextPressed{})) {
-			duration = transportPulseDuration
-			pressedAt = input.until.Add(-duration)
-		}
-	}
-	age := now.Sub(pressedAt)
-	if pressedAt.IsZero() || age <= 0 || age >= duration {
-		return 0
-	}
-	progress := float64(age) / float64(duration)
-	return 27 * smootherstep(min(progress/.3, (1-progress)/.55))
 }
 
 func cassetteTapeScale(bayWidth, tapeWidth int) float64 {
