@@ -170,10 +170,11 @@ Enter. OpeniPod saves the file to the configured music folder and refreshes
 the library. Tap **LOCAL** to see local matches, or go back to Tracks to find
 the file if its embedded tags differ from the catalog listing.
 
-On Nura, use an existing network connection. If the dedicated panel hides
-Wi-Fi, connect over USB and run `sudo nmcli radio wifi on` followed by
-`nmtui connect` in the phone's SSH session. Enter network credentials there.
-The player leaves the system radio and panel settings unchanged.
+On Nura with the [dedicated Phosh profile](phosh-player.md), swipe down
+and turn on **Wi-Fi**. Open **Settings → Wi-Fi** in the player, choose a
+network and enter the password in the system prompt. NetworkManager stores
+the profile and reconnects to saved networks according to system policy.
+Tap **Back to OpeniPod** when connected.
 
 ## System controls
 

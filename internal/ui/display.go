@@ -1512,6 +1512,9 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 		}
 		labels = append(labels, "Themes: "+name)
 	}
+	if state.WiFiAvailable {
+		labels = append(labels, "Wi-Fi")
+	}
 	if state.Library.Refreshing {
 		labels[app.SettingsUpdateLibrary] = "Updating Library..."
 	}
@@ -1531,6 +1534,9 @@ func (d *Display) renderSettings(img *image.RGBA, state app.AppState, layout scr
 	}
 	if state.ThemesEnabled {
 		hints = append(hints, "Cycle installed JSON themes")
+	}
+	if state.WiFiAvailable {
+		hints = append(hints, "Choose a wireless network")
 	}
 	if state.Library.Refreshing {
 		hints[app.SettingsUpdateLibrary] = "Scan in progress"

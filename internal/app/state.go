@@ -169,16 +169,21 @@ func (s AppState) SelectedTheme() *theme.Theme {
 }
 
 func (s AppState) SettingsItemCount() int {
+	count := SettingsVolume + 1
 	if s.ThemesEnabled {
-		return SettingsThemes + 1
+		count++
 	}
-	return SettingsVolume + 1
+	if s.WiFiAvailable {
+		count++
+	}
+	return count
 }
 
 type AppState struct {
 	// Artwork is an immutable decoded image owned by the application snapshot.
 	Artwork          image.Image
 	ThemesEnabled    bool
+	WiFiAvailable    bool
 	Themes           []theme.Entry
 	Screen           Screen
 	Navigation       NavigationState

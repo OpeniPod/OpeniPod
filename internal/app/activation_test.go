@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -75,5 +76,22 @@ func TestKeyboardSelectStillWorksAfterScroll(t *testing.T) {
 	state, commands = Reduce(state, SelectPressed{})
 	if state.Screen != ScreenArtists || len(commands) != 0 {
 		t.Fatalf("keyboard select after scroll state = %+v, commands = %#v", state, commands)
+	}
+}
+
+func TestWiFiPickerIsOptionalLastSetting(t *testing.T) {
+	for _, themes := range []bool{false, true} {
+		a := &App{}
+		a.state.Screen = ScreenSettings
+		a.state.ThemesEnabled = themes
+		tap := ItemActivated{Screen: ScreenSettings, Index: a.state.SettingsItemCount()}
+		if _, cmds := Reduce(a.state, tap); len(cmds) != 0 {
+			t.Fatal("Wi-Fi exposed without a picker")
+		}
+		called := false
+		WithWiFiPicker(func(context.Context) error { called = true; return nil })(a)
+		if err := a.process(context.Background(), tap); err != nil || !called {
+			t.Fatalf("Wi-Fi tap failed: %v", err)
+		}
 	}
 }

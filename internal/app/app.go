@@ -81,6 +81,7 @@ type App struct {
 	sleepWake           sleepWakeup
 	savedSettings       SettingsState
 	logger              *slog.Logger
+	showWiFi            func(context.Context) error
 	systemVolume        func(context.Context, int) error
 	workerResults       chan Event
 	backgroundWorkers   sync.WaitGroup
@@ -107,6 +108,13 @@ func WithLogger(logger *slog.Logger) Option {
 		if logger != nil {
 			a.logger = logger
 		}
+	}
+}
+
+func WithWiFiPicker(show func(context.Context) error) Option {
+	return func(a *App) {
+		a.showWiFi = show
+		a.state.WiFiAvailable = show != nil
 	}
 }
 
@@ -579,6 +587,11 @@ func (a *App) execute(ctx context.Context, command command) error {
 		if !a.state.Settings.Equal(a.savedSettings) {
 			a.settingsTimer.Reset(500 * time.Millisecond)
 			a.settingsSavePending = true
+		}
+	case openWiFi:
+		if err := a.showWiFi(ctx); err != nil {
+			a.logger.Warn("cannot start Wi-Fi picker", "error", err)
+			a.state.Error = "Wi-Fi unavailable"
 		}
 	case cycleTheme:
 		return a.reloadThemes(ctx, true)

@@ -60,7 +60,15 @@ SOURCES = {
             "wwaninfo",
             '<property name="visible">1</property>',
         )
-        + _quick_setting("wifiinfo")
+        + _quick_setting(
+            "wifiinfo",
+            '<property name="visible" bind-source="wifiinfo" bind-property="present" bind-flags="sync-create"/>'
+            '<property name="status-page">wifi_status_page</property>'
+            '<property name="sensitive" bind-source="wifiinfo" bind-property="present" bind-flags="sync-create"/>'
+            '<property name="long-press-action-name">panel.launch-panel</property>'
+            '<property name="long-press-action-target">("wifi", [&lt;""&gt;])</property>',
+            '<signal name="clicked" handler="on_wifi_clicked"/>',
+        )
         + _quick_setting("btinfo")
         + _quick_setting(
             "batteryinfo",
@@ -194,16 +202,25 @@ class PhoshShadeTests(unittest.TestCase):
             next(prop.text.strip() for prop in obj.findall("property") if prop.get("name") == "status-icon")
             for obj in controls
         ]
-        self.assertEqual(names, ["batteryinfo", "rotateinfo", "torchinfo"])
+        self.assertEqual(names, ["wifiinfo", "batteryinfo", "rotateinfo", "torchinfo"])
+        wifi = controls[0]
         self.assertEqual(
-            [signal.get("name") for signal in controls[0].findall("signal")], []
+            [(signal.get("name"), signal.get("handler")) for signal in wifi.findall("signal")],
+            [("clicked", "on_wifi_clicked")],
         )
         self.assertEqual(
-            {signal.get("name") for signal in controls[1].findall("signal")},
+            {prop.get("name") for prop in wifi.findall("property")},
+            {"visible", "sensitive", "status-icon"},
+        )
+        self.assertEqual(
+            [signal.get("name") for signal in controls[1].findall("signal")], []
+        )
+        self.assertEqual(
+            {signal.get("name") for signal in controls[2].findall("signal")},
             {"clicked", "long-pressed"},
         )
         self.assertEqual(
-            [signal.get("name") for signal in controls[2].findall("signal")], ["clicked"]
+            [signal.get("name") for signal in controls[3].findall("signal")], ["clicked"]
         )
         for control in controls:
             self.assertNotIn(

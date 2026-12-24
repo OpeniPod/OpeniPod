@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -150,6 +151,20 @@ func runApplication(ctx context.Context, opts options, audio app.Player, input a
 			}
 			return theme.LoadPlayerThemes(opts.themesDir)
 		}))
+	}
+	if os.Getenv("OPENIPOD_NATIVE_PANEL") == "1" {
+		exe, err := os.Executable()
+		picker := filepath.Join(filepath.Dir(exe), "../libexec/openipod/openipod-wifi.py")
+		if _, statErr := os.Stat(picker); err == nil && statErr == nil {
+			controls = append(controls, app.WithWiFiPicker(func(ctx context.Context) error {
+				cmd := exec.CommandContext(ctx, "python3", "-I", picker)
+				if err := cmd.Start(); err != nil {
+					return err
+				}
+				go cmd.Wait()
+				return nil
+			}))
+		}
 	}
 	if os.Getenv("OPENIPOD_SYSTEM_CONTROLS") == "1" {
 		controls = append(controls, app.WithSystemVolume(changeSystemVolume))
