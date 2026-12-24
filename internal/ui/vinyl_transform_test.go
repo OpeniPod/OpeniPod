@@ -76,3 +76,17 @@ func TestRenderPixelsIntoReusesFrameWithoutLeavingPreviousPixels(t *testing.T) {
 		t.Fatal("resize did not allocate a matching buffer")
 	}
 }
+
+func TestVinylChannelRounding(t *testing.T) {
+	const left, right uint32 = 0xff0080fe, 0x00ff7f01
+	for w := uint32(0); w < 256; w++ {
+		got := lerpVinylPixel(left, right, w)
+		scaled := overVinylPixel(0, left, w)
+		for shift := 0; shift < 32; shift += 8 {
+			a, b := left>>shift&255, right>>shift&255
+			if got>>shift&255 != (a*(256-w)+b*w+128)/256 || scaled>>shift&255 != (a*w+127)/255 {
+				t.Fatalf("incorrect channel at shift %d, weight %d", shift, w)
+			}
+		}
+	}
+}

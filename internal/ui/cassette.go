@@ -84,6 +84,7 @@ type cassetteMotion struct {
 	position      time.Duration
 	playing       bool
 	animating     bool
+	reelsOnly     bool
 	replacing     bool
 }
 
@@ -136,10 +137,11 @@ func (m *cassetteMotion) update(s app.PlayerState, animate bool, now time.Time) 
 	if playing {
 		position += min(250*time.Millisecond, max(0, now.Sub(m.sampleTime)))
 	}
-	m.animating = animate && (playing ||
-		!m.started.IsZero() && now.Sub(m.started) < cassetteInsertDuration ||
+	moving := !m.started.IsZero() && now.Sub(m.started) < cassetteInsertDuration ||
 		!m.buttonStarted.IsZero() && now.Sub(m.buttonStarted) < cassetteButtonDuration ||
-		!m.actionAt.IsZero() && now.Sub(m.actionAt) < cassetteButtonDuration)
+		!m.actionAt.IsZero() && now.Sub(m.actionAt) < cassetteButtonDuration
+	m.animating = animate && (playing || moving)
+	m.reelsOnly = animate && playing && !moving
 	if animate {
 		angle = float64(position%(2400*time.Millisecond)) / float64(2400*time.Millisecond) * 2 * math.Pi
 	}
@@ -177,14 +179,14 @@ func (a *cassetteArtwork) load() error {
 	return a.err
 }
 
-func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectangle, t theme.Theme) {
+func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectangle, t theme.Theme, partial bool) image.Rectangle {
 	px := scaleRect(r, d.scaleX, d.scaleY).Intersect(img.Bounds())
 	if px.Dx() <= 4 || px.Empty() || d.cassette == nil {
-		return
+		return px
 	}
 	if err := d.cassette.load(); err != nil {
 		d.drawText(img, d.smallFace, "Artwork unavailable", r.Min.X, r.Min.Y+r.Dy()/2, colorError)
-		return
+		return px
 	}
 	img = img.SubImage(px).(*image.RGBA)
 	device := d.cassette.player.Bounds()
@@ -232,6 +234,10 @@ func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectan
 				d.rotateCassetteHub(inside, d.cassette.bay, window.Min, x, y, scale, centerX, cassetteReelY, 168, angle)
 			}
 		}
+		if partial {
+			overArtwork(inside, d.cassette.bezel, px.Min)
+			return window
+		}
 	}
 	// Cache the sized bezel, which masks the tape behind the edges of the door.
 	if d.cassette.bezel == nil || d.cassette.bezel.Bounds().Size() != px.Size() {
@@ -255,6 +261,7 @@ func (d *Display) renderCassette(img *image.RGBA, s app.AppState, r image.Rectan
 			0, deviceScale, deviceY + depth,
 		}, d.cassette.buttons[i], bounds, xdraw.Over, nil)
 	}
+	return px
 }
 
 func (m cassetteMotion) pressDepth(button tapeButton, input transportFeedback, now time.Time) float64 {
