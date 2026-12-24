@@ -1,4 +1,4 @@
-// Package catalog searches Internet Archive for audio metadata and downloads
+// Package catalog searches Internet Archive and Deezer for metadata and downloads
 // eligible individual MP3 recordings into a local music directory.
 package catalog
 
@@ -30,7 +30,7 @@ const (
 	maxSearchBytes      = 1 << 20
 	maxMetadataBytes    = 4 << 20
 	maxDownloadBytes    = 100 << 20
-	searchTimeout       = 30 * time.Second
+	searchTimeout       = 18 * time.Second
 	downloadTimeout     = 90 * time.Second
 	httpRequestTimeout  = 20 * time.Second
 	archiveBase         = "https://archive.org"
@@ -48,13 +48,12 @@ type Client struct {
 	Dir string
 
 	// These fields are kept private so production requests always use the
-	// fixed archive.org service. Tests in this package use a local fixture.
+	// configured HTTPS services. Tests in this package use a local fixture.
 	baseURL    string
 	httpClient *http.Client
 }
 
-// Search returns archive audio items matching query. Eligible single-MP3 CC0
-// items can be downloaded; other results expose metadata only.
+// Search tries Deezer metadata when the archive is unavailable or has no matches.
 func (c Client) Search(ctx context.Context, query string) ([]music.Track, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -72,6 +71,20 @@ func (c Client) Search(ctx context.Context, query string) ([]music.Track, error)
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
 
+	archiveCtx, stop := context.WithTimeout(ctx, 8*time.Second)
+	tracks, archiveErr := c.searchArchive(archiveCtx, query)
+	stop()
+	if len(tracks) > 0 || ctx.Err() != nil {
+		return tracks, archiveErr
+	}
+	tracks, err := c.searchDeezer(ctx, query)
+	if len(tracks) == 0 {
+		return nil, errors.Join(archiveErr, err)
+	}
+	return tracks, nil
+}
+
+func (c Client) searchArchive(ctx context.Context, query string) ([]music.Track, error) {
 	searchURL, err := c.endpoint("/advancedsearch.php")
 	if err != nil {
 		return nil, err
@@ -287,23 +300,23 @@ func (c Client) getJSON(ctx context.Context, target *url.URL, maxBytes int64, de
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return fmt.Errorf("create archive request: %w", err)
+		return fmt.Errorf("create catalog request: %w", err)
 	}
 	request.Header.Set("Accept", "application/json")
 	response, err := c.client().Do(request)
 	if err != nil {
-		return fmt.Errorf("request archive metadata: %w", err)
+		return fmt.Errorf("request catalog metadata: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("archive request returned HTTP status %s", response.Status)
+		return fmt.Errorf("catalog request returned HTTP status %s", response.Status)
 	}
 	data, err := readBounded(response.Body, maxBytes)
 	if err != nil {
 		return err
 	}
 	if err := json.Unmarshal(data, destination); err != nil {
-		return fmt.Errorf("decode archive response: %w", err)
+		return fmt.Errorf("decode catalog response: %w", err)
 	}
 	return nil
 }
@@ -333,7 +346,7 @@ func (c Client) client() *http.Client {
 			if len(via) >= 5 {
 				return errors.New("too many archive redirects")
 			}
-			if !safeArchiveRedirect(request.URL) {
+			if via[0].URL.Host != "archive.org" || !safeArchiveRedirect(request.URL) {
 				return errors.New("archive redirect target is not an HTTPS archive.org host")
 			}
 			return nil
@@ -342,9 +355,19 @@ func (c Client) client() *http.Client {
 }
 
 func archiveQuery(query string) string {
-	query = strings.ReplaceAll(query, `\`, `\\`)
-	query = strings.ReplaceAll(query, `"`, `\"`)
-	return `mediatype:audio AND (title:"` + query + `" OR creator:"` + query + `")`
+	// Match artist and title across fields, including "artist – title".
+	parts := strings.FieldsFunc(query, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.Is(unicode.Dash, r)
+	})
+	if len(parts) == 0 {
+		parts = []string{query}
+	}
+	for i, part := range parts {
+		part = strings.ReplaceAll(part, `\`, `\\`)
+		part = strings.ReplaceAll(part, `"`, `\"`)
+		parts[i] = `(title:"` + part + `" OR creator:"` + part + `")`
+	}
+	return "mediatype:audio AND " + strings.Join(parts, " AND ")
 }
 
 func safeArchiveRedirect(target *url.URL) bool {

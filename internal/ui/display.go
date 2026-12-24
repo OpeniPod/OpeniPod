@@ -517,7 +517,7 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		}
 	case app.ScreenSearch:
 		if state.Search.CatalogEnabled {
-			var action app.Event = app.CatalogRequested{Query: state.Search.Query}
+			var action app.Event = app.CatalogRequested{}
 			if state.Search.Online {
 				action = app.LocalRequested{}
 			}

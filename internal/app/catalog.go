@@ -23,7 +23,8 @@ func WithCatalog(c Catalog) Option {
 	}
 }
 
-type CatalogRequested struct{ Query string }
+// CatalogRequested submits the current input, including text received since the last frame.
+type CatalogRequested struct{}
 type LocalRequested struct{}
 type DownloadRequested struct{ TrackID music.TrackID }
 type catalogJob struct {
@@ -42,18 +43,18 @@ func (DownloadRequested) isEvent() {}
 func (catalogResult) isEvent()     {}
 func (catalogJob) isCommand()      {}
 
-func beginCatalog(s AppState, query string) (AppState, []command) {
+func beginCatalog(s AppState) (AppState, []command) {
 	v := &s.Search
-	if s.Screen != ScreenSearch || !v.CatalogEnabled || v.Busy() || v.Online || query != v.Query {
+	if s.Screen != ScreenSearch || !v.CatalogEnabled || v.Busy() || v.Online {
 		return s, nil
 	}
-	if strings.TrimSpace(query) == "" {
+	if strings.TrimSpace(v.Query) == "" {
 		v.Message = "Enter a title first"
 		return s, nil
 	}
 	v.Online, v.Searching, v.Editing = true, true, false
-	v.Results, v.Index, v.Message = nil, 0, "Searching archive.org..."
-	return s, []command{catalogJob{query: query}}
+	v.Results, v.Index, v.Message = nil, 0, "Searching online..."
+	return s, []command{catalogJob{query: v.Query}}
 }
 
 func beginDownload(s AppState, id music.TrackID) (AppState, []command) {
@@ -93,6 +94,9 @@ func finishCatalog(s AppState, r catalogResult) (AppState, []command) {
 	case len(r.tracks) > 0:
 		v.Results = r.tracks
 		v.Message = "Internet Archive"
+		if strings.HasPrefix(string(r.tracks[0].ID), "deezer:") {
+			v.Message = "Deezer · Info only"
+		}
 		if r.err != nil {
 			v.Message = "Partial results"
 		}

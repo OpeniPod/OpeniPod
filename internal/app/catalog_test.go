@@ -50,10 +50,10 @@ func TestCatalogRequiresExplicitQueryAndDownload(t *testing.T) {
 	if len(cmds) != 0 {
 		t.Fatal("typing sent a query")
 	}
-	if _, cmds = Reduce(s, CatalogRequested{Query: "old"}); len(cmds) != 0 {
-		t.Fatal("stale query")
+	s, cmds = Reduce(s, CatalogRequested{})
+	if len(cmds) != 1 || cmds[0].(catalogJob).query != s.Search.Query {
+		t.Fatal("ONLINE did not submit the current input")
 	}
-	s, cmds = Reduce(s, CatalogRequested{Query: "piano"})
 	if !s.Search.Busy() || s.Search.Editing {
 		t.Fatal("missing search progress")
 	}
@@ -86,7 +86,7 @@ func TestCatalogRequiresExplicitQueryAndDownload(t *testing.T) {
 
 func TestCatalogLateResponseAndFailedDownload(t *testing.T) {
 	s := AppState{Screen: ScreenSearch, Search: SearchState{CatalogEnabled: true, Query: "first"}}
-	s, cmds := Reduce(s, CatalogRequested{Query: "first"})
+	s, cmds := Reduce(s, CatalogRequested{})
 	s, _ = Reduce(s, SearchCleared{})
 	s, _ = Reduce(s, catalogResult{job: cmds[0].(catalogJob), tracks: []music.Track{{ID: "old"}}})
 	if s.Search.Busy() || s.Search.Online || len(s.Search.Results) > 0 {
@@ -113,7 +113,7 @@ func TestLeavingCatalogCancelsSearchWithoutBlockingRefresh(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer a.backgroundWorkers.Wait()
 	defer cancel()
-	for _, e := range []Event{CatalogRequested{Query: "piano"}, BackPressed{}} {
+	for _, e := range []Event{CatalogRequested{}, BackPressed{}} {
 		if err := a.process(ctx, e); err != nil {
 			t.Fatal(err)
 		}

@@ -315,7 +315,7 @@ func hasControlBounds(controls []Control, bounds image.Rectangle) bool {
 func TestOnlineSearchControlsInEmptyLibrary(t *testing.T) {
 	d := newTestDisplay(t)
 	s := app.AppState{Screen: app.ScreenSearch, Search: app.SearchState{CatalogEnabled: true, Query: "piano", Editing: true}}
-	if !hasControlEvent(Controls(s), app.CatalogRequested{Query: "piano"}) {
+	if !hasControlEvent(Controls(s), app.CatalogRequested{}) {
 		t.Fatal("missing online button")
 	}
 	s.Search.Online = true

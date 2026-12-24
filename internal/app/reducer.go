@@ -50,7 +50,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 	case BrowseItemActivated:
 		return activateBrowseItem(state, e)
 	case CatalogRequested:
-		return beginCatalog(state, e.Query)
+		return beginCatalog(state)
 	case DownloadRequested:
 		return beginDownload(state, e.TrackID)
 	case LocalRequested:
