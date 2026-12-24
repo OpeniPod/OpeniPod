@@ -12,6 +12,7 @@ import (
 // SearchState holds local matches or explicitly requested catalog results. Playback continues
 // to use the complete library, independently of the visible search results.
 type SearchState struct {
+	NativeKeyboard         bool
 	CatalogEnabled, Online bool
 	Searching, Downloading bool
 	Message                string
@@ -37,7 +38,7 @@ const MaxSearchRunes = 128
 type SearchOpened struct{}
 type SearchFocused struct{}
 type SearchCleared struct{}
-type SearchBackspace struct{}
+type SearchBackspace struct{ Count int }
 type SearchEditingFinished struct{}
 type SearchKeyboardChanged struct{ Keyboard SearchKeyboard }
 

@@ -52,17 +52,14 @@ func TestQueueShortAndTallLayoutPagesLongQueue(t *testing.T) {
 			if len(layout.queueRows) == 0 || len(layout.queueRows) >= len(ids) {
 				t.Fatalf("visible queue rows = %d, want a nonempty page of %d", len(layout.queueRows), len(ids))
 			}
-			if !layout.queueCanPageDown {
-				t.Fatal("long queue is missing its next page")
-			}
 			if size.Y == ScreenHeight {
 				shortRows = len(layout.queueRows)
 			} else if len(layout.queueRows) <= shortRows {
 				t.Fatalf("tall screen shows %d rows, short screen shows %d", len(layout.queueRows), shortRows)
 			}
 			controls := ControlsForSize(state, size)
-			if !hasControlEvent(controls, app.Scroll{Delta: layout.queuePageRows}) {
-				t.Fatal("queue page control does not scroll by one page")
+			if area, rows := PageSwipe(state, size); area.Empty() || rows != layout.queuePageRows {
+				t.Fatalf("queue page swipe = %v, %d rows; want a viewport with %d rows", area, rows, layout.queuePageRows)
 			}
 			for i, control := range controls {
 				if control.Bounds.Empty() || !control.Bounds.In(image.Rectangle{Max: size}) {
@@ -188,11 +185,11 @@ func TestQueueCanPageUpWhenPlaybackShrinksASelectedQueue(t *testing.T) {
 	if got, want := len(layout.queueEntries), 13; got != want {
 		t.Fatalf("shrunk queue preview has %d entries, want %d", got, want)
 	}
-	if !layout.queueCanPageUp || layout.queueCanPageDown || len(layout.queueRows) == 0 {
-		t.Fatalf("stale selection hid previous-page navigation: %+v", layout)
+	if len(layout.queueRows) == 0 {
+		t.Fatalf("stale selection hid the visible queue page: %+v", layout)
 	}
-	if !hasControlEvent(Controls(state), app.Scroll{Delta: -layout.queuePageRows}) {
-		t.Fatal("shrunk queue is missing its previous-page control")
+	if area, rows := PageSwipe(state, image.Pt(ScreenWidth, ScreenHeight)); area.Empty() || rows != layout.queuePageRows {
+		t.Fatalf("shrunk queue page swipe = %v, %d rows; want a viewport with %d rows", area, rows, layout.queuePageRows)
 	}
 }
 

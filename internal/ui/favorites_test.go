@@ -78,8 +78,13 @@ func TestFavoritesShortAndTallRenderWithoutOverlap(t *testing.T) {
 					}
 				}
 			}
-			if size.Y == ScreenHeight && !hasControlEvent(controls, app.Scroll{Delta: layout.favoritePageRows}) {
-				t.Fatal("short screen is missing its next-page control")
+			area, rows := PageSwipe(state, size)
+			if size.Y > ScreenHeight {
+				if !area.Empty() || rows != 0 {
+					t.Fatal("single-page favorites should not capture swipes")
+				}
+			} else if area.Empty() || rows != layout.favoritePageRows {
+				t.Fatalf("short screen page swipe = %v, %d rows; want a viewport with %d rows", area, rows, layout.favoritePageRows)
 			}
 		})
 	}

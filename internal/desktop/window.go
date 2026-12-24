@@ -28,6 +28,9 @@ type Window struct {
 	native  screen.Window
 	display *ui.Display
 
+	nativeKeyboard    bool
+	searchCanvasWidth int
+
 	frameReady func()
 
 	// Render runs in App's loop; resize and expose run in its input worker.
@@ -48,6 +51,8 @@ type Window struct {
 type pointerPress struct {
 	control          ui.Control
 	point            image.Point
+	pageSwipeRows    int
+	pageSwipeScreen  app.Screen
 	trackDrag        bool
 	trackMarker      app.TrackListScrolledTo
 	trackRail        image.Rectangle
@@ -112,7 +117,19 @@ func Run(scale int, run func(*Window) error) (runErr error) {
 func (w *Window) Render(state app.AppState) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	searchEditing := w.nativeKeyboard && state.Screen == app.ScreenSearch && state.Search.Editing
+	if searchEditing {
+		if w.searchCanvasWidth == 0 {
+			w.searchCanvasWidth = w.logicalSize.X
+			if w.searchCanvasWidth <= 0 {
+				w.searchCanvasWidth = responsiveCanvas(w.size).X
+			}
+		}
+	} else {
+		w.searchCanvasWidth = 0
+	}
 	w.lastState = state
+	w.lastState.Search.NativeKeyboard = w.nativeKeyboard
 	w.haveState = true
 	w.renderLastState()
 	return w.present()
@@ -166,6 +183,9 @@ func (w *Window) renderLastState() {
 		return
 	}
 	w.logicalSize = responsiveCanvas(w.size)
+	if w.searchCanvasWidth > 0 && w.lastState.Screen == app.ScreenSearch && w.lastState.Search.Editing {
+		w.logicalSize = canvasAtStableWidth(w.size, w.searchCanvasWidth)
+	}
 	var scrollbarHeld bool
 	if w.press != nil {
 		_, scrollbarHeld = w.press.control.Event.(app.TrackListScrolledTo)
@@ -333,8 +353,13 @@ func (w *Window) pointerAction(event mouse.Event) app.Event {
 			return nil
 		}
 		control, ok := controlAt(w.controls, point)
-		if ok {
-			w.press = &pointerPress{control: control, point: point}
+		pageArea, pageRows := ui.PageSwipe(w.lastState, w.logicalSize)
+		if pageRows <= 0 || !point.In(pageArea) {
+			pageRows = 0
+		}
+		if ok || pageRows > 0 {
+			w.press = &pointerPress{control: control, point: point,
+				pageSwipeRows: pageRows, pageSwipeScreen: w.lastState.Screen}
 			if _, ok := control.Event.(app.SleepEditorAdjusted); ok {
 				return w.sleepSliderEvent(point, w.press)
 			}
@@ -355,6 +380,12 @@ func (w *Window) pointerAction(event mouse.Event) app.Event {
 		if !ok {
 			w.press = nil
 			return nil
+		}
+		if w.press.pageSwipeRows > 0 {
+			if input := w.pageSwipeEvent(point, w.press); input != nil {
+				w.press = nil
+				return input
+			}
 		}
 		if _, ok := w.press.control.Event.(app.SleepEditorAdjusted); ok {
 			return w.sleepSliderEvent(point, w.press)
@@ -403,6 +434,14 @@ func (w *Window) pointerAction(event mouse.Event) app.Event {
 		point, ok := w.logicalPoint(event)
 		if !ok {
 			return nil
+		}
+		if press.pageSwipeRows > 0 {
+			if input := w.pageSwipeEvent(point, press); input != nil {
+				return input
+			}
+			if dragged(press.point, point) {
+				return nil
+			}
 		}
 		if _, ok := press.control.Event.(app.SleepEditorAdjusted); ok {
 			return w.sleepSliderEvent(point, press)
@@ -581,4 +620,12 @@ func responsiveCanvas(size image.Point) image.Point {
 			max(ui.ScreenHeight, (size.Y*ui.ScreenWidth+size.X/2)/size.X))
 	}
 	return image.Pt(max(ui.ScreenWidth, (size.X*ui.ScreenHeight+size.Y/2)/size.Y), ui.ScreenHeight)
+}
+
+func canvasAtStableWidth(size image.Point, width int) image.Point {
+	if size.X <= 0 || size.Y <= 0 || width <= 0 {
+		return responsiveCanvas(size)
+	}
+	height := (size.Y*width + size.X/2) / size.X
+	return image.Pt(width, max(1, height))
 }

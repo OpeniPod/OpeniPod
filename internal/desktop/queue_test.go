@@ -62,7 +62,7 @@ func TestLibraryQueueButtonTapIsSeparateFromFavoriteAndSwipe(t *testing.T) {
 	}
 }
 
-func TestQueueKeyboardAndPagerMoveTheQueueCursor(t *testing.T) {
+func TestQueueKeyboardAndSwipeMoveTheQueueCursor(t *testing.T) {
 	w, _ := newTestWindow(t)
 	tracks := make([]music.Track, 20)
 	ids := make([]music.TrackID, len(tracks))
@@ -98,24 +98,13 @@ func TestQueueKeyboardAndPagerMoveTheQueueCursor(t *testing.T) {
 	if state.Navigation.QueueIndex != 1 {
 		t.Fatalf("Down moved queue cursor to %d, want 1", state.Navigation.QueueIndex)
 	}
-	layout := func() ui.Control {
-		for _, control := range w.controls {
-			if control.Event == (app.Scroll{Delta: 4}) {
-				return control
-			}
-		}
-		return ui.Control{}
-	}()
-	if layout.Bounds.Empty() {
-		t.Fatal("queue is missing a next-page control")
+	area, rows := ui.PageSwipe(state, w.logicalSize)
+	if rows != 4 {
+		t.Fatalf("queue page size = %d, want 4", rows)
 	}
-	press := logicalMouseEvent(layout.Bounds.Min.Add(image.Pt(layout.Bounds.Dx()/2, layout.Bounds.Dy()/2)), mouse.DirPress)
-	if got := w.pointerEvent(press); got != nil {
-		t.Fatalf("pager press emitted %#v before release", got)
-	}
-	press.Direction = mouse.DirRelease
-	apply(w.pointerEvent(press))
+	start := area.Min.Add(area.Size().Div(2))
+	apply(swipePage(t, w, start, start.Sub(image.Pt(0, 30))))
 	if state.Navigation.QueueIndex != 5 {
-		t.Fatalf("next-page click moved queue cursor to %d, want 5", state.Navigation.QueueIndex)
+		t.Fatalf("swipe moved queue cursor to %d, want 5", state.Navigation.QueueIndex)
 	}
 }

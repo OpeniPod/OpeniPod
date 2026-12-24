@@ -263,3 +263,16 @@ func TestSearchTracksKeepsLibrarySeparate(t *testing.T) {
 		t.Fatalf("empty library results = %#v, want empty slice", got)
 	}
 }
+
+func TestSearchSwipeKeepsEditingAndKeyboardDeletesRunes(t *testing.T) {
+	s := AppState{Screen: ScreenSearch, Search: SearchState{Editing: true,
+		Query: "mayot-клип", Results: make([]music.Track, 6)}}
+	s, _ = Reduce(s, Scroll{Delta: 3, VisibleRows: 3})
+	if !s.Search.Editing || s.Search.Index != 3 {
+		t.Fatal("swipe changed keyboard focus or skipped the next page")
+	}
+	s, _ = Reduce(s, SearchBackspace{Count: 4})
+	if s.Search.Query != "mayot-" {
+		t.Fatalf("unexpected query %q", s.Search.Query)
+	}
+}

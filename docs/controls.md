@@ -18,7 +18,7 @@ Tap the heart on a Library row to save or remove that song without starting
 playback. In Now Playing, tap **… → Add to Favorites** or **Remove from
 Favorites**. Home shows the number of available favorites. Select a song in
 **Favorites** to keep automatic playback, Next, Previous, Shuffle and Repeat
-inside that collection. Use the page arrows for a long list. Selecting a
+inside that collection. Swipe to page through a long list. Selecting a
 track in Library or Search returns to library playback. Selecting an album
 track starts that album's order.
 
@@ -79,7 +79,7 @@ controls section for phone volume controls.
 ## Artists and albums
 
 Open **Artists → artist → album → track**, or **Albums → album → track**.
-Use `j`/`k`, arrow keys and Enter, or tap rows. Lists have UP/DOWN page buttons.
+Use `j`/`k`, arrow keys and Enter, or tap rows. Swipe up or down to change pages.
 Artist rows show album and track counts; album rows include the artist name.
 Missing tags use Unknown artist/Unknown album groups. Album songs follow track
 numbers; unnumbered songs follow numbered songs, with paths breaking ties.
@@ -133,15 +133,15 @@ See the [local editor and installation guide](themes.md).
 
 ## Library search
 
-Open Tracks and activate **Search** or press `/`. The query field accepts
-physical keyboard input and the on-screen EN/RU/123 keyboard. Use **123** for
-numbers and punctuation, **Space** for a word boundary, **Del** or Backspace
-to delete the last character, and **Clear** to reset the query.
+Open Tracks and activate **Search** or press `/`. The single query field
+uses the system keyboard in Phosh. Other sessions keep the built-in
+EN/RU/123 layout. Physical keyboards also work. Use Backspace to delete
+the last character and **Clear** to reset the query.
 
 The match count updates during editing. On the reference display, one match
 stays visible above the touch keyboard; on taller displays, more results fit.
-Activate **Done** or press Enter to hide the keyboard and browse matches. Use
-the UP/DOWN page controls or arrow keys to navigate; tap a result or press
+Activate **Done** or press Enter to hide the keyboard and browse matches. Swipe
+up or down to change pages, or use the arrow keys. Tap a result or press
 Enter when editing has finished to play it. Tap the query field to reopen the
 keyboard. Back/Escape returns to Tracks.
 
@@ -162,7 +162,8 @@ Open **Tracks → Search**, type a title or artist such as `piano`, then tap
 **ONLINE** to finish typing and search in one tap. **DONE** just closes the
 keyboard. Typing searches local files. Only tapping **ONLINE** sends the
 query to Internet Archive. If it returns no matches or fails to respond within
-eight seconds, OpeniPod also searches Deezer for metadata only. Type artist and title together in either order.
+eight seconds, OpeniPod also searches Deezer for metadata only.
+Type artist and title together in either order.
 Spaces and dashes separate words. Each word can match either the title
 or the artist. Results include recordings regardless of license.
 **Info only** identifies entries without a downloadable single CC0 MP3.

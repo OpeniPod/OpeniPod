@@ -206,24 +206,12 @@ type screenLayout struct {
 	trackScrollbar      image.Rectangle
 	trackThumb          image.Rectangle
 	favoriteRows        []itemRegion
-	favoritePrevious    image.Rectangle
-	favoriteNext        image.Rectangle
 	favoritePageRows    int
-	favoriteCanPageUp   bool
-	favoriteCanPageDown bool
 	queueEntries        []app.QueueEntry
 	queueRows           []itemRegion
-	queuePrevious       image.Rectangle
-	queueNext           image.Rectangle
 	queuePageRows       int
-	queueCanPageUp      bool
-	queueCanPageDown    bool
 	browseRows          []itemRegion
-	browsePrevious      image.Rectangle
-	browseNext          image.Rectangle
 	browsePageRows      int
-	browseCanPageUp     bool
-	browseCanPageDown   bool
 	miniPlayer          image.Rectangle
 	miniArtwork         image.Rectangle
 	miniOpen            image.Rectangle
@@ -237,11 +225,7 @@ type screenLayout struct {
 	searchKeys          []searchKeyRegion
 	searchKeyboardTop   int
 	searchResultsStartY int
-	searchPrevious      image.Rectangle
-	searchNext          image.Rectangle
 	searchPageRows      int
-	searchCanPageUp     bool
-	searchCanPageDown   bool
 
 	repeatButton    image.Rectangle
 	shuffleButton   image.Rectangle
@@ -286,8 +270,15 @@ func layoutForSize(state app.AppState, height int) screenLayout {
 	return layoutForTheme(state, height, activeTheme(state))
 }
 
+func layoutHeight(state app.AppState, height int) int {
+	if state.Screen == app.ScreenSearch && state.Search.Editing && state.Search.NativeKeyboard {
+		return max(1, height)
+	}
+	return max(ScreenHeight, height)
+}
+
 func layoutForTheme(state app.AppState, height int, defaultTheme theme.Theme) screenLayout {
-	height = max(ScreenHeight, height)
+	height = layoutHeight(state, height)
 	contentBottom := height - 101
 	errorTop := height - 100
 	errorBottom := height - 70
@@ -351,7 +342,7 @@ func layoutForTheme(state app.AppState, height int, defaultTheme theme.Theme) sc
 	}
 
 	if state.Screen == app.ScreenArtists || state.Screen == app.ScreenAlbums || state.Screen == app.ScreenAlbumTracks {
-		layoutBrowseRows(&layout, state, height)
+		layoutBrowseRows(&layout, state)
 	}
 	if state.Screen == app.ScreenFavorites {
 		layoutFavoriteRows(&layout, state)
@@ -363,7 +354,10 @@ func layoutForTheme(state app.AppState, height int, defaultTheme theme.Theme) sc
 		layout.back = image.Rect(margin-8, 0, margin-8+backButtonSize, backButtonSize)
 	}
 	layout.trackSearch = image.Rect(151, 3, contentRight, 36)
-	searchPagerY := contentBottom - 25
+	searchListBottomY := contentBottom - 25
+	if state.Screen == app.ScreenSearch && state.Search.Editing && state.Search.NativeKeyboard {
+		searchListBottomY = height - 4
+	}
 	searchStartY := 91
 	searchRowHeight := 32
 	searchRowStep := 35
@@ -371,11 +365,12 @@ func layoutForTheme(state app.AppState, height int, defaultTheme theme.Theme) sc
 	layout.searchClear = image.Rect(145, 43, 185, 71)
 	layout.searchDone = image.Rect(188, 43, contentRight, 71)
 	layout.searchResultsStartY = searchStartY
-	layout.searchPrevious = image.Rect(margin, searchPagerY, 82, contentBottom)
-	layout.searchNext = image.Rect(158, searchPagerY, contentRight, contentBottom)
-	layout.searchPageRows = max(1, (searchPagerY-searchStartY+2)/(searchRowStep))
+	layout.searchPageRows = max(1, (searchListBottomY-searchStartY+2)/(searchRowStep))
+	if state.Screen == app.ScreenSearch && state.Search.Editing && state.Search.NativeKeyboard {
+		layout.searchPageRows = max(0, (searchListBottomY-searchStartY+2)/(searchRowStep))
+	}
 	layout.searchPageRows = min(layout.searchPageRows, 12)
-	if state.Screen == app.ScreenSearch && state.Search.Editing {
+	if state.Screen == app.ScreenSearch && state.Search.Editing && !state.Search.NativeKeyboard {
 		const keyHeight, keyGap, commandHeight = 24, 1, 25
 		keyboardHeight := 6*keyHeight + 5*keyGap + 5 + commandHeight
 		layout.searchKeyboardTop = height - 4 - keyboardHeight
@@ -395,10 +390,8 @@ func layoutForTheme(state app.AppState, height int, defaultTheme theme.Theme) sc
 				Index: i,
 			})
 		}
-		layout.searchCanPageUp = start > 0
-		layout.searchCanPageDown = end < len(state.Search.Results)
 	}
-	if state.Screen == app.ScreenSearch && state.Search.Editing {
+	if state.Screen == app.ScreenSearch && state.Search.Editing && !state.Search.NativeKeyboard {
 		layout.searchKeys = searchKeyboardLayout(state.Search.Keyboard, layout.searchKeyboardTop)
 	}
 	if modernNowPlaying(state) {
@@ -453,7 +446,7 @@ func (d *Display) ControlsForSize(state app.AppState, size image.Point) []Contro
 
 func controlsForSize(state app.AppState, size image.Point) []Control {
 	size.X = max(1, size.X)
-	size.Y = max(ScreenHeight, size.Y)
+	size.Y = layoutHeight(state, size.Y)
 	contentOffset := (size.X - ScreenWidth) / 2
 	layout := layoutForSize(state, size.Y)
 	controls := make([]Control, 0, 13)
@@ -531,7 +524,7 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		if state.Search.Editing {
 			controls = append(controls, Control{Bounds: layout.searchDone.Add(image.Pt(contentOffset, 0)), Event: app.SearchEditingFinished{}})
 		}
-		if state.Search.Editing {
+		if state.Search.Editing && !state.Search.NativeKeyboard {
 			for _, key := range layout.searchKeys {
 				controls = append(controls, Control{Bounds: key.Bounds.Add(image.Pt(contentOffset, 0)), Event: key.Event})
 			}
@@ -562,12 +555,6 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 				}
 			}
 		}
-		if !state.Search.Editing && layout.searchCanPageUp {
-			controls = append(controls, Control{Bounds: layout.searchPrevious.Add(image.Pt(contentOffset, 0)), Event: app.Scroll{Delta: -layout.searchPageRows}})
-		}
-		if !state.Search.Editing && layout.searchCanPageDown {
-			controls = append(controls, Control{Bounds: layout.searchNext.Add(image.Pt(contentOffset, 0)), Event: app.Scroll{Delta: layout.searchPageRows}})
-		}
 	case app.ScreenSettings:
 		appendItems(layout.settingsRows, app.ScreenSettings)
 		if !layout.settingsVolumeDown.Empty() {
@@ -580,14 +567,6 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		for _, row := range layout.browseRows {
 			event := browseActivation(state, row.Index)
 			controls = append(controls, Control{Bounds: row.Bounds.Add(image.Pt(contentOffset, 0)), Event: event})
-		}
-		if layout.browseCanPageUp {
-			controls = append(controls, Control{Bounds: layout.browsePrevious.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: -layout.browsePageRows}})
-		}
-		if layout.browseCanPageDown {
-			controls = append(controls, Control{Bounds: layout.browseNext.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: layout.browsePageRows}})
 		}
 	case app.ScreenFavorites:
 		tracks := state.LikedTracks()
@@ -604,23 +583,7 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 				Event:  app.TrackLikeChanged{TrackID: track.ID, Liked: false},
 			})
 		}
-		if layout.favoriteCanPageUp {
-			controls = append(controls, Control{Bounds: layout.favoritePrevious.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: -layout.favoritePageRows}})
-		}
-		if layout.favoriteCanPageDown {
-			controls = append(controls, Control{Bounds: layout.favoriteNext.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: layout.favoritePageRows}})
-		}
 	case app.ScreenQueue:
-		if layout.queueCanPageUp {
-			controls = append(controls, Control{Bounds: layout.queuePrevious.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: -layout.queuePageRows}})
-		}
-		if layout.queueCanPageDown {
-			controls = append(controls, Control{Bounds: layout.queueNext.Add(image.Pt(contentOffset, 0)),
-				Event: app.Scroll{Delta: layout.queuePageRows}})
-		}
 	}
 
 	progressHit := layout.progressHit
@@ -1102,7 +1065,7 @@ func (d *Display) Render(state app.AppState) *image.RGBA {
 // the page layout and bottom controls instead of stretching the image.
 func (d *Display) RenderSize(state app.AppState, size image.Point) *image.RGBA {
 	size.X = max(1, size.X)
-	size.Y = max(ScreenHeight, size.Y)
+	size.Y = layoutHeight(state, size.Y)
 	return d.RenderPixels(state, size, size)
 }
 
@@ -1117,7 +1080,7 @@ func (d *Display) RenderPixels(state app.AppState, logicalSize, pixelSize image.
 // pixelSize. The caller must be the sole reader and writer during rendering.
 func (d *Display) RenderPixelsInto(dst *image.RGBA, state app.AppState, logicalSize, pixelSize image.Point) *image.RGBA {
 	logicalSize.X = max(1, logicalSize.X)
-	logicalSize.Y = max(ScreenHeight, logicalSize.Y)
+	logicalSize.Y = layoutHeight(state, logicalSize.Y)
 	pixelSize.X = max(1, pixelSize.X)
 	pixelSize.Y = max(1, pixelSize.Y)
 	scaleX := float64(pixelSize.X) / float64(logicalSize.X)
@@ -1458,21 +1421,12 @@ func (d *Display) renderSearch(img *image.RGBA, state app.AppState, layout scree
 				textX, row.Min.Y+28, colorMuted)
 			d.drawText(img, d.smallFace, duration, durationX, row.Min.Y+21, colorMuted)
 		}
-		drawDisabledButton := func(bounds image.Rectangle, label string, enabled bool) {
-			c := colorMuted
-			if enabled {
-				c = colorText
-			}
-			d.drawButton(img, bounds, label, c)
-		}
 		if !state.Search.Editing {
-			drawDisabledButton(layout.searchPrevious, "UP", layout.searchCanPageUp)
-			drawDisabledButton(layout.searchNext, "DOWN", layout.searchCanPageDown)
 			d.drawText(img, d.smallFace, fmt.Sprintf("%d–%d / %d", start+1, end, len(state.Search.Results)),
 				94, layout.contentBottom-9, colorMuted)
 		}
 	}
-	if state.Search.Editing {
+	if state.Search.Editing && !state.Search.NativeKeyboard {
 		for _, key := range layout.searchKeys {
 			d.drawButton(img, key.Bounds, key.Label, colorText)
 		}

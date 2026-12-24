@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -187,16 +188,76 @@ func TestSearchResultPagesCarryResultIndexAndTrackID(t *testing.T) {
 			if count != want {
 				t.Errorf("page %d at %v shows %d rows, want %d", page, size, count, want)
 			}
-			if page > 0 && !hasControlEvent(controls, app.Scroll{Delta: -pageSize}) {
-				t.Errorf("page %d at %v missing previous control", page, size)
+			if area, rows := PageSwipe(state, size); area.Empty() || rows != pageSize {
+				t.Errorf("page %d at %v swipe = %v, %d rows; want a viewport with %d rows", page, size, area, rows, pageSize)
 			}
-			if page < pages-1 && !hasControlEvent(controls, app.Scroll{Delta: pageSize}) {
-				t.Errorf("page %d at %v missing next control", page, size)
+			for _, control := range controls {
+				if _, ok := control.Event.(app.Scroll); ok {
+					t.Errorf("page %d at %v still exposes a page button: %+v", page, size, control)
+				}
 			}
 		}
 		if len(seen) != len(tracks) {
 			t.Errorf("only %d of %d results appear across pages at %v", len(seen), len(tracks), size)
 		}
+	}
+}
+
+func TestSearchNativeKeyboardSkipsCustomKeyboardAndReservedSpace(t *testing.T) {
+	tracks := make([]music.Track, 20)
+	for i := range tracks {
+		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i)), Title: "Search result"}
+	}
+	state := app.AppState{
+		Screen:  app.ScreenSearch,
+		Search:  app.SearchState{Editing: true, NativeKeyboard: true, Results: tracks},
+		Library: app.LibraryState{Tracks: tracks},
+	}
+	layout := layoutFor(state)
+	controls := Controls(state)
+	if len(layout.searchKeys) != 0 || layout.searchKeyboardTop != 0 {
+		t.Fatalf("native keyboard kept custom layout: keys=%d top=%d", len(layout.searchKeys), layout.searchKeyboardTop)
+	}
+	if len(layout.searchRows) != layout.searchPageRows || layout.searchPageRows <= 1 {
+		t.Fatalf("native keyboard did not restore the full result viewport: rows=%d pageRows=%d",
+			len(layout.searchRows), layout.searchPageRows)
+	}
+	if !hasControlEvent(controls, app.SearchEditingFinished{}) {
+		t.Fatal("native keyboard editing lost the Done control")
+	}
+	for _, control := range controls {
+		if _, ok := control.Event.(app.TextEntered); ok {
+			t.Fatalf("native keyboard screen exposes a custom key: %+v", control)
+		}
+	}
+	if area, rows := PageSwipe(state, image.Pt(ScreenWidth, ScreenHeight)); area.Empty() || rows != layout.searchPageRows {
+		t.Fatalf("native keyboard search swipe = %v, %d rows; want a viewport with %d rows", area, rows, layout.searchPageRows)
+	}
+
+	const shortHeight = 210
+	shortLayout := layoutForSize(state, shortHeight)
+	if shortLayout.searchPageRows >= layout.searchPageRows {
+		t.Fatalf("short native keyboard viewport has %d rows, full viewport has %d",
+			shortLayout.searchPageRows, layout.searchPageRows)
+	}
+	if len(shortLayout.searchRows) != shortLayout.searchPageRows {
+		t.Fatalf("short viewport created %d rows, want %d", len(shortLayout.searchRows), shortLayout.searchPageRows)
+	}
+	for _, row := range shortLayout.searchRows {
+		if row.Bounds.Max.Y > shortHeight-4 {
+			t.Errorf("search result exceeds shortened viewport: row=%v viewport-bottom=%d", row.Bounds, shortHeight-4)
+		}
+	}
+	if area, rows := PageSwipe(state, image.Pt(ScreenWidth, shortHeight)); area.Max.Y != shortHeight-4 || rows != shortLayout.searchPageRows {
+		t.Fatalf("short viewport swipe = %v, %d rows; want bottom %d and %d rows",
+			area, rows, shortHeight-4, shortLayout.searchPageRows)
+	}
+	display := newTestDisplay(t)
+	if got := display.RenderSize(state, image.Pt(ScreenWidth, shortHeight)).Bounds().Size(); got != image.Pt(ScreenWidth, shortHeight) {
+		t.Fatalf("native keyboard render size = %v, want %v", got, image.Pt(ScreenWidth, shortHeight))
+	}
+	if got := display.RenderSize(app.AppState{Screen: app.ScreenTracks}, image.Pt(ScreenWidth, shortHeight)).Bounds().Size(); got != image.Pt(ScreenWidth, ScreenHeight) {
+		t.Fatalf("non-search render size = %v, want original minimum %v", got, image.Pt(ScreenWidth, ScreenHeight))
 	}
 }
 

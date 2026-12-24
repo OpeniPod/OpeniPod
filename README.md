@@ -139,8 +139,8 @@ If that directory is missing or unreadable, the UI shows a library error.
 
 Home includes **Artists** and **Albums**. Select an artist to see their albums,
 then select an album to browse its tracks; Albums opens the full album catalog.
-Scroll Home vertically for more sections. Use **UP/DOWN** to page through an
-artist or album list.
+Scroll Home vertically for more sections. Swipe up or down to page through
+artist and album lists.
 Tracks within an album follow their positive track numbers, with unnumbered
 tracks last and paths breaking ties. Missing tags appear as **Unknown artist**
 or **Unknown album**. Identically titled albums from different artists remain
@@ -156,8 +156,8 @@ after restart, Continue listening restores the track in full-library mode.
 ## Search the library
 
 Open **Tracks → Search**, or press `/` in Tracks. Type a title, artist, or
-album with a physical keyboard, or use the built-in **EN/RU** touch keyboard.
-The **123** page provides digits and punctuation. Matching ignores case and
+album. Use the system keyboard in Phosh, the built-in **EN/RU/123** keyboard
+in other sessions, or a physical keyboard. Matching ignores case and
 supports Cyrillic; all words in the query must appear somewhere in the track's
 title, artist, or album. The order follows the library, with no ranking or
 automatic filesystem scan.
@@ -171,6 +171,11 @@ order, Repeat, or Shuffle; Next/Previous still use the full library.
 
 While editing, letters such as `j`, `k`, `q`, and Space enter text instead of
 triggering playback shortcuts. Escape returns to Tracks; Ctrl+C still quits.
+
+Tap **ONLINE** to submit the current query directly to Internet Archive.
+Deezer provides a metadata fallback. Only eligible single MP3 recordings
+marked CC0 on Internet Archive have a **Download** button. See the
+[online search guide](docs/controls.md#online-search).
 
 ## Saved settings
 

@@ -11,6 +11,7 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/player"
 	"github.com/OpeniPod/OpeniPod/internal/storage"
 	"golang.org/x/mobile/event/lifecycle"
+	"golang.org/x/mobile/event/mouse"
 )
 
 func TestTouchSearchKeyboardFindsAndPlaysCyrillicTrack(t *testing.T) {
@@ -81,5 +82,26 @@ func TestTouchSearchKeyboardFindsAndPlaysCyrillicTrack(t *testing.T) {
 	finished = true
 	if fake.Track.ID != "cyrillic" || !fake.Playing {
 		t.Fatalf("touch result did not reach player: %+v", fake)
+	}
+}
+
+func TestOnlineTapWhileLastCharacterArrives(t *testing.T) {
+	w, _ := newTestWindow(t)
+	w.nativeKeyboard = true
+	s := app.AppState{Screen: app.ScreenSearch, Search: app.SearchState{Editing: true, CatalogEnabled: true, Query: "mayot кли"}}
+	if err := w.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	tap := clickControl(t, s, app.CatalogRequested{}, w.size)
+	w.pointerEvent(tap)
+	s, _ = app.Reduce(s, app.TextEntered{Text: "п"})
+	if err := w.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	tap.Direction = mouse.DirRelease
+	event := w.pointerEvent(tap)
+	s, cmds := app.Reduce(s, event)
+	if len(cmds) != 1 || !s.Search.Searching || !s.Search.Online || s.Search.Editing || s.Search.Query != "mayot клип" {
+		t.Fatalf("ONLINE release = %#v, search = %+v", event, s.Search)
 	}
 }

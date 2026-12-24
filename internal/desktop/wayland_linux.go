@@ -32,7 +32,7 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 	}
 
 	size := image.Pt(ui.ScreenWidth*scale, ui.ScreenHeight*scale)
-	window := &Window{display: display, size: size, pixelScale: 1}
+	window := &Window{display: display, size: size, pixelScale: 1, nativeKeyboard: nativePanel}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	input := make(waylandInput, 64)
@@ -54,6 +54,8 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 		Size: func(width, height, scale int) {
 			_ = window.resizeWithScale(image.Pt(width, height), scale)
 		},
+		Commit:    func(text string) { send(app.TextEntered{Text: text}) },
+		Backspace: func(count int) { send(app.SearchBackspace{Count: count}) },
 		Key: func(keyval, state uint32) bool {
 			event := window.keyAction(waylandKeyEventFromGDK(keyval, state, gtk.api.keyvalToUnicode))
 			return send(event)
@@ -119,6 +121,13 @@ func RunWayland(ctx context.Context, scale int, nativePanel bool, run func(conte
 		}
 		select {
 		case <-redraw:
+			if nativePanel {
+				window.mu.Lock()
+				s := window.lastState.Search
+				editing := window.lastState.Screen == app.ScreenSearch && s.Editing
+				window.mu.Unlock()
+				gtk.syncSearch(editing, s.Query)
+			}
 			gtk.queueDraw()
 		default:
 		}

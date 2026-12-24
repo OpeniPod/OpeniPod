@@ -9,7 +9,7 @@ import (
 
 const browseFirstY = 51
 
-func layoutBrowseRows(layout *screenLayout, state app.AppState, height int) {
+func layoutBrowseRows(layout *screenLayout, state app.AppState) {
 	count := browseItemCount(state)
 	selected := browseSelectedIndex(state)
 	theme := activeTheme(state)
@@ -27,10 +27,6 @@ func layoutBrowseRows(layout *screenLayout, state app.AppState, height int) {
 		})
 	}
 	layout.browsePageRows = pageRows
-	layout.browsePrevious = image.Rect(margin, layout.contentBottom-25, 82, layout.contentBottom)
-	layout.browseNext = image.Rect(158, layout.contentBottom-25, contentRight, layout.contentBottom)
-	layout.browseCanPageUp = start > 0
-	layout.browseCanPageDown = end < count
 }
 
 func browseItemCount(state app.AppState) int {
@@ -88,16 +84,6 @@ func (d *Display) renderBrowse(img *image.RGBA, state app.AppState, layout scree
 		index, row := region.Index, region.Bounds
 		d.drawClickableRow(img, row, index == selected)
 		d.renderBrowseRow(img, state, index, row)
-	}
-	if layout.browseCanPageUp {
-		d.drawButton(img, layout.browsePrevious, "UP", colorText)
-	} else {
-		d.drawButton(img, layout.browsePrevious, "UP", colorMuted)
-	}
-	if layout.browseCanPageDown {
-		d.drawButton(img, layout.browseNext, "DOWN", colorText)
-	} else {
-		d.drawButton(img, layout.browseNext, "DOWN", colorMuted)
 	}
 	start := clamp(selected, 0, items-1) / layout.browsePageRows * layout.browsePageRows
 	end := min(start+layout.browsePageRows, items)

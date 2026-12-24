@@ -7,6 +7,28 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/ui"
 )
 
+// pageSwipeEvent turns a vertical drag inside a paginated list into one page
+// step. The initial control remains available for a stationary tap, but a
+// recognized swipe consumes it so rows and download buttons cannot activate.
+func (w *Window) pageSwipeEvent(point image.Point, press *pointerPress) app.Event {
+	if press.pageSwipeRows <= 0 || !w.haveState || w.lastState.Screen != press.pageSwipeScreen {
+		return nil
+	}
+	area, rows := ui.PageSwipe(w.lastState, w.logicalSize)
+	if rows != press.pageSwipeRows || !press.point.In(area) {
+		return nil
+	}
+	delta := point.Sub(press.point)
+	if abs(delta.Y) <= dragTolerance || abs(delta.Y) <= abs(delta.X) {
+		return nil
+	}
+	step := press.pageSwipeRows
+	if delta.Y > 0 {
+		step = -step
+	}
+	return app.Scroll{Delta: step, VisibleRows: press.pageSwipeRows}
+}
+
 // These helpers run with the window mutex held, using the rendered viewport.
 func (w *Window) visibleTrackRows() int {
 	rows := 0
