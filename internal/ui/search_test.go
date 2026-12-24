@@ -311,3 +311,29 @@ func hasControlBounds(controls []Control, bounds image.Rectangle) bool {
 	}
 	return false
 }
+
+func TestOnlineSearchControlsInEmptyLibrary(t *testing.T) {
+	d := newTestDisplay(t)
+	s := app.AppState{Screen: app.ScreenSearch, Search: app.SearchState{CatalogEnabled: true, Query: "piano", Editing: true}}
+	if !hasControlEvent(Controls(s), app.CatalogRequested{Query: "piano"}) {
+		t.Fatal("missing online button")
+	}
+	s.Search.Online = true
+	s.Search.Editing = false
+	s.Search.Results = []music.Track{{ID: "a", Title: "A very long title with more than one line"}}
+	d.Render(s)
+	controls := Controls(s)
+	download := app.DownloadRequested{TrackID: "a"}
+	if !hasControlEvent(controls, app.LocalRequested{}) || !hasControlEvent(controls, download) {
+		t.Fatal("missing local or download button")
+	}
+	for _, c := range controls {
+		if _, ok := c.Event.(app.ItemActivated); ok {
+			t.Fatal("online result activates local playback")
+		}
+	}
+	s.Search.Downloading = true
+	if hasControlEvent(Controls(s), download) {
+		t.Fatal("download still enabled")
+	}
+}

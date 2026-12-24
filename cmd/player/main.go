@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
+	"github.com/OpeniPod/OpeniPod/internal/catalog"
 	"github.com/OpeniPod/OpeniPod/internal/desktop"
 	"github.com/OpeniPod/OpeniPod/internal/library"
 	"github.com/OpeniPod/OpeniPod/internal/logging"
@@ -137,7 +138,11 @@ func launchDesktop(ctx context.Context, opts options, logger *slog.Logger) error
 
 // App.Run owns player shutdown. Tests supply a fake player and frontend.
 func runApplication(ctx context.Context, opts options, audio app.Player, input app.Input, renderer app.Renderer, logger *slog.Logger) error {
-	controls := []app.Option{app.WithLogger(logger), app.WithArtworkLoader(library.ReadArtwork)}
+	controls := []app.Option{
+		app.WithLogger(logger),
+		app.WithArtworkLoader(library.ReadArtwork),
+		app.WithCatalog(catalog.Client{Dir: opts.musicDir}),
+	}
 	if opts.themesDir != "" {
 		controls = append(controls, app.WithThemeLoader(func() ([]theme.Entry, error) {
 			if err := os.MkdirAll(opts.themesDir, 0700); err != nil {

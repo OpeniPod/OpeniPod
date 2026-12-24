@@ -516,6 +516,15 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 			})
 		}
 	case app.ScreenSearch:
+		if state.Search.CatalogEnabled {
+			var action app.Event = app.CatalogRequested{Query: state.Search.Query}
+			if state.Search.Online {
+				action = app.LocalRequested{}
+			}
+			if !state.Search.Busy() || state.Search.Online {
+				controls = append(controls, Control{Bounds: layout.trackSearch.Add(image.Pt(contentOffset, 0)), Event: action})
+			}
+		}
 		controls = append(controls,
 			Control{Bounds: layout.searchQuery.Add(image.Pt(contentOffset, 0)), Event: app.SearchFocused{}},
 		)
@@ -530,7 +539,18 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		if state.Search.Query != "" {
 			controls = append(controls, Control{Bounds: layout.searchClear.Add(image.Pt(contentOffset, 0)), Event: app.SearchCleared{}})
 		}
-		appendItems(layout.searchRows, app.ScreenSearch)
+		if state.Search.Online {
+			if !state.Search.Busy() && !state.Library.Refreshing {
+				for _, row := range layout.searchRows {
+					controls = append(controls, Control{
+						Bounds: downloadButton(row.Bounds).Add(image.Pt(contentOffset, 0)),
+						Event:  app.DownloadRequested{TrackID: state.Search.Results[row.Index].ID},
+					})
+				}
+			}
+		} else {
+			appendItems(layout.searchRows, app.ScreenSearch)
+		}
 		for i := range controls {
 			if activated, ok := controls[i].Event.(app.ItemActivated); ok && activated.Screen == app.ScreenSearch {
 				if activated.Index >= 0 && activated.Index < len(state.Search.Results) {
@@ -1199,7 +1219,18 @@ func (d *Display) renderPixels(img *image.RGBA, state app.AppState, logicalSize,
 		d.renderTrackHeading(content, layout.back, layout.trackSearch)
 		d.renderTracks(content, state, layout)
 	case app.ScreenSearch:
-		d.renderScreenHeading(content, layout.back, "Search")
+		if state.Search.CatalogEnabled {
+			label, button := "Search", "ONLINE"
+			if state.Search.Online {
+				label, button = "Online", "LOCAL"
+			} else if state.Search.Busy() {
+				button = "WAIT"
+			}
+			d.drawText(content, d.bodyFace, label, layout.back.Max.X+8, 25, colorText)
+			d.drawButton(content, layout.trackSearch, button, colorText)
+		} else {
+			d.renderScreenHeading(content, layout.back, "Search")
+		}
 		d.renderSearch(content, state, layout)
 	case app.ScreenNowPlaying:
 		if !layout.positioned {
@@ -1334,17 +1365,24 @@ func (d *Display) renderSearch(img *image.RGBA, state app.AppState, layout scree
 	countY := 82
 	inlineError := state.Search.Editing && (state.Error != "" || state.Player.OutputError != "")
 	drawCount := func(label string) {
-		if !inlineError {
-			d.drawText(img, d.smallFace, label, margin, countY, colorMuted)
+		if state.Search.Message != "" {
+			label = state.Search.Message
 		}
+		right := contentRight
 		if state.Library.Refreshing {
 			updating := "Updating..."
 			x := contentRight - measure(d.smallFace, updating)
 			d.drawText(img, d.smallFace, updating, x, countY, colorAccent)
+			right = x - 4
+		}
+		if !inlineError {
+			d.drawText(img, d.smallFace, d.fitText(label, right-margin, d.smallFace), margin, countY, colorMuted)
 		}
 	}
 
-	if len(state.Library.Tracks) == 0 {
+	if state.Search.Online && len(state.Search.Results) == 0 {
+		drawCount("")
+	} else if len(state.Library.Tracks) == 0 && !state.Search.Online {
 		label := "0 results"
 		if state.Search.Editing {
 			label = "0 results · No tracks in library"
@@ -1374,6 +1412,18 @@ func (d *Display) renderSearch(img *image.RGBA, state app.AppState, layout scree
 			i, row := region.Index, region.Bounds
 			track := state.Search.Results[i]
 			d.drawTransparentRow(img, row, i == selected, i < len(state.Search.Results)-1)
+			if state.Search.Online {
+				button := downloadButton(row)
+				w := button.Min.X - row.Min.X - 10
+				d.drawText(img, d.bodyFace, d.fitText(track.Title, w, d.bodyFace), row.Min.X+4, row.Min.Y+14, colorText)
+				d.drawText(img, d.smallFace, d.fitText(track.Artist, w, d.smallFace), row.Min.X+4, row.Min.Y+28, colorMuted)
+				c := colorText
+				if state.Search.Busy() || state.Library.Refreshing {
+					c = colorMuted
+				}
+				d.drawButton(img, button, "Download", c)
+				continue
+			}
 			cover := state.Library.Artwork[track.ID]
 			if cover == nil && state.Player.HasTrack && state.Player.Track.ID == track.ID {
 				cover = state.Artwork

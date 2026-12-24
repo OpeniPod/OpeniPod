@@ -156,6 +156,24 @@ While the query field is active, printable shortcut keys, including `q`, `j`,
 editing, and Ctrl+C quits. On-screen playback controls return when the touch
 keyboard is hidden; physical volume keys retain their system-volume function.
 
+## Online search
+
+Open **Tracks → Search**, type a title or artist such as `piano`, then tap
+**ONLINE**. Typing searches local files. Only tapping **ONLINE** sends the
+query to Internet Archive. The player checks for individual MP3 recordings
+marked CC0. The catalog is limited and may have no matches for a given song.
+No account or API key is needed.
+
+Tap **Download** next to a result, or select it with the arrow keys and press
+Enter. OpeniPod saves the file to the configured music folder and refreshes
+the library. Tap **LOCAL** to see local matches, or go back to Tracks to find
+the file if its embedded tags differ from the catalog listing.
+
+On Nura, use an existing network connection. If the dedicated panel hides
+Wi-Fi, connect over USB and run `sudo nmcli radio wifi on` followed by
+`nmtui connect` in the phone's SSH session. Enter network credentials there.
+The player leaves the system radio and panel settings unchanged.
+
 ## System controls
 
 OpeniPod does not draw a status bar, battery indicator or quick-settings

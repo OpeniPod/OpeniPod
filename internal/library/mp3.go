@@ -76,3 +76,13 @@ func recognizeMP3(ctx context.Context, source io.Reader) error {
 		havePrevious = true
 	}
 }
+
+// CheckMP3 requires MPEG Layer III frames after any leading ID3 tags.
+// Use it before publishing a downloaded file to the music library.
+func CheckMP3(ctx context.Context, source io.Reader) error {
+	reader := bufio.NewReader(contextReader{ctx: ctx, source: source})
+	if _, err := skipID3(reader); err != nil {
+		return err
+	}
+	return recognizeMP3(ctx, reader)
+}

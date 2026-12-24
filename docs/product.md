@@ -21,7 +21,9 @@ when a decision changes the project's direction, principles, or constraints.
 
 ## Product principles
 
-- Keep the main experience focused on browsing and listening to local music.
+- Keep browsing and playback available offline. Offer explicit online search
+  and downloads inside the player. Keep typed searches local until the user
+  chooses online search. Downloaded tracks join the existing local library.
 - Make playback status and the current track easy to understand.
 - Keep battery level and charging status visible through the system panel in
   native Phosh. Do not duplicate its pull-down shade.

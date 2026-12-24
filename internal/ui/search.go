@@ -42,3 +42,7 @@ func searchKeyboardLayout(keyboard app.SearchKeyboard, top int) []searchKeyRegio
 	}
 	return keys
 }
+
+func downloadButton(row image.Rectangle) image.Rectangle {
+	return image.Rect(row.Max.X-68, row.Min.Y+1, row.Max.X, row.Max.Y-1)
+}
