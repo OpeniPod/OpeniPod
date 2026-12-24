@@ -24,7 +24,7 @@ func TestSearchReturnsDownloadableCC0AndMetadataOnlyItems(t *testing.T) {
 		switch r.URL.Path {
 		case "/advancedsearch.php":
 			query := r.URL.Query().Get("q")
-			for _, required := range []string{`mediatype:audio`, `title:"Blue \"Note\""`} {
+			for _, required := range []string{`mediatype:audio`, `title:"Blue"`, `title:"\"Note\""`} {
 				if !strings.Contains(query, required) {
 					t.Errorf("search query %q does not include %q", query, required)
 				}
@@ -333,5 +333,37 @@ func writeItem(w http.ResponseWriter, identifier, license string, filenames []st
 	}
 	if err := json.NewEncoder(w).Encode(data); err != nil {
 		panic(err)
+	}
+}
+
+func TestArchiveQueryAcrossTitleAndArtist(t *testing.T) {
+	const want = `mediatype:audio AND (title:"mayot" OR creator:"mayot") AND (title:"клип" OR creator:"клип")`
+	for _, q := range []string{"mayot-клип", "mayot клип", "mayot — клип"} {
+		if got := archiveQuery(q); got != want {
+			t.Fatalf("%q: got %s", q, got)
+		}
+	}
+}
+
+func TestDeezerFallback(t *testing.T) {
+	for _, status := range []int{200, 503} {
+		client := fixtureClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Host == "archive.org" {
+				w.WriteHeader(status)
+				fmt.Fprint(w, `{"response":{"docs":[]}}`)
+				return
+			}
+			if r.URL.Host != "api.deezer.com" || r.URL.Path != "/search" || r.URL.Query().Get("q") != "mayot клип" {
+				t.Errorf("unexpected request %s", r.URL)
+			}
+			fmt.Fprint(w, `{"data":[{"id":123,"title":"Клип","artist":{"name":"MAYOT"}},{"id":0}]}`)
+		}))
+		tracks, err := client.Search(context.Background(), "mayot-клип")
+		if err != nil || len(tracks) != 1 || tracks[0].Artist != "MAYOT" || tracks[0].Title != "Клип" || !tracks[0].MetadataOnly {
+			t.Fatalf("fallback: %v %v", tracks, err)
+		}
+		if client.Download(context.Background(), tracks[0]) == nil {
+			t.Fatal("metadata-only item accepted")
+		}
 	}
 }

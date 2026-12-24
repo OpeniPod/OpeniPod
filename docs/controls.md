@@ -159,8 +159,12 @@ keyboard is hidden; physical volume keys retain their system-volume function.
 ## Online search
 
 Open **Tracks → Search**, type a title or artist such as `piano`, then tap
-**ONLINE**. Typing searches local files. Only tapping **ONLINE** sends the
-query to Internet Archive. Results include titles and artists regardless of license.
+**ONLINE** to finish typing and search in one tap. **DONE** just closes the
+keyboard. Typing searches local files. Only tapping **ONLINE** sends the
+query to Internet Archive. If it returns no matches or fails to respond within
+eight seconds, OpeniPod also searches Deezer for metadata only. Type artist and title together in either order.
+Spaces and dashes separate words. Each word can match either the title
+or the artist. Results include recordings regardless of license.
 **Info only** identifies entries without a downloadable single CC0 MP3.
 The catalog is limited and may have no matches for a given song.
 No account or API key is needed.
