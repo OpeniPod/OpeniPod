@@ -19,14 +19,7 @@ func transformVinylWithGrooves(dst *image.RGBA, transform f64.Aff3, src *image.R
 		return
 	}
 	bounds := vinylTransformBounds(transform, sourceBounds).Intersect(dst.Bounds())
-	drawBands(bounds, func(band image.Rectangle) {
-		drawVinylBand(dst, transform, src, sourceBounds, discRadius, grooves, band)
-	})
-}
-
-func drawVinylBand(dst *image.RGBA, transform f64.Aff3, src *image.RGBA, sourceBounds image.Rectangle, discRadius float64, grooves *image.RGBA, bounds image.Rectangle) {
-	a, b, tx := transform[0], transform[3], transform[2]
-	ty := transform[5]
+	a, b, tx, ty := transform[0], transform[3], transform[2], transform[5]
 
 	// Invert the transform once. Fixed-point steps avoid recomputing floating
 	// point coordinates, filters and straight alpha for every destination pixel.
@@ -47,11 +40,8 @@ func drawVinylBand(dst *image.RGBA, transform f64.Aff3, src *image.RGBA, sourceB
 		centerX, centerY = a*x-b*y+tx, b*x+a*y+ty
 		// Include any neighbouring texels used by the bilinear filter.
 		discRadius = (discRadius + math.Sqrt2) * math.Sqrt(scaleSquared)
-	}
-	if discRadius > 0 {
-		circleBounds := image.Rect(int(math.Floor(centerX-discRadius)), int(math.Floor(centerY-discRadius)),
-			int(math.Ceil(centerX+discRadius)), int(math.Ceil(centerY+discRadius)))
-		bounds = bounds.Intersect(circleBounds)
+		bounds = bounds.Intersect(image.Rect(int(math.Floor(centerX-discRadius)), int(math.Floor(centerY-discRadius)),
+			int(math.Ceil(centerX+discRadius)), int(math.Ceil(centerY+discRadius))))
 	}
 	var grooveRatio, grooveRadius float64
 	var grooveStepX, grooveStepY int64
@@ -61,69 +51,61 @@ func drawVinylBand(dst *image.RGBA, transform f64.Aff3, src *image.RGBA, sourceB
 		grooveStepX = int64(math.Round(float64(stepX) * grooveRatio))
 		grooveStepY = int64(math.Round(float64(stepY) * grooveRatio))
 	}
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		leftEdge, rightEdge := bounds.Min.X, bounds.Max.X
-		if discRadius > 0 {
-			dy := float64(y) + .5 - centerY
-			squared := discRadius*discRadius - dy*dy
-			if squared <= 0 {
-				continue
-			}
-			halfWidth := math.Sqrt(squared)
-			leftEdge = max(leftEdge, int(math.Ceil(centerX-halfWidth-.5)))
-			rightEdge = min(rightEdge, int(math.Floor(centerX+halfWidth-.5))+1)
-			if leftEdge >= rightEdge {
-				continue
-			}
-		}
-		dx, dy := float64(leftEdge)+.5-tx, float64(y)+.5-ty
-		sx := int64(math.Round((a*dx + b*dy) / scaleSquared * unit))
-		sy := int64(math.Round((-b*dx + a*dy) / scaleSquared * unit))
-		offset := dst.PixOffset(leftEdge, y)
-		outerLeft, outerRight, innerLeft, innerRight := 0, 0, 0, 0
-		var grooveX, grooveY int64
-		if grooves != nil {
+	drawBands(bounds, func(bounds image.Rectangle) {
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			leftEdge, rightEdge := bounds.Min.X, bounds.Max.X
 			verticalDistance := float64(y) + .5 - centerY
-			outerLeft, outerRight = vinylCircleSpan(centerX, verticalDistance, grooveRadius*.89)
-			innerLeft, innerRight = vinylCircleSpan(centerX, verticalDistance, grooveRadius*.41)
-			grooveX = int64(math.Round(float64(sx-minSourceX) * grooveRatio))
-			grooveY = int64(math.Round(float64(sy-minSourceY) * grooveRatio))
-		}
-		for x := leftEdge; x < rightEdge; x, sx, sy, offset = x+1, sx+stepX, sy+stepY, offset+4 {
-			if grooves != nil && x >= outerLeft && x < outerRight && (x < innerLeft || x >= innerRight) {
-				gx := int((grooveX + int64(x-leftEdge)*grooveStepX) >> fractionalBits)
-				gy := int((grooveY + int64(x-leftEdge)*grooveStepY) >> fractionalBits)
-				i := grooves.PixOffset(gx, gy)
-				pixel := binary.LittleEndian.Uint32(grooves.Pix[i:])
-				blendVinylTexturePixel(dst.Pix[offset:], pixel)
-				continue
+			if discRadius > 0 {
+				left, right := vinylCircleSpan(centerX, verticalDistance, discRadius)
+				leftEdge, rightEdge = max(leftEdge, left), min(rightEdge, right)
+				if leftEdge >= rightEdge {
+					continue
+				}
 			}
-			if sx < minSourceX || sx >= maxSourceX || sy < minSourceY || sy >= maxSourceY {
-				continue
+			dx, dy := float64(leftEdge)+.5-tx, float64(y)+.5-ty
+			sx := int64(math.Round((a*dx + b*dy) / scaleSquared * unit))
+			sy := int64(math.Round((-b*dx + a*dy) / scaleSquared * unit))
+			offset := dst.PixOffset(leftEdge, y)
+			outerLeft, outerRight, innerLeft, innerRight := 0, 0, 0, 0
+			var grooveX, grooveY int64
+			if grooves != nil {
+				outerLeft, outerRight = vinylCircleSpan(centerX, verticalDistance, grooveRadius*.89)
+				innerLeft, innerRight = vinylCircleSpan(centerX, verticalDistance, grooveRadius*.41)
+				grooveX = int64(math.Round(float64(sx-minSourceX) * grooveRatio))
+				grooveY = int64(math.Round(float64(sy-minSourceY) * grooveRatio))
 			}
-			filterX, filterY := sx-unit/2, sy-unit/2
-			left, top := int(filterX>>fractionalBits), int(filterY>>fractionalBits)
-			right, bottom := min(left+1, sourceBounds.Max.X-1), min(top+1, sourceBounds.Max.Y-1)
-			left, top = max(left, sourceBounds.Min.X), max(top, sourceBounds.Min.Y)
-			topLeft, bottomLeft := src.PixOffset(left, top), src.PixOffset(left, bottom)
-			horizontal := (right - left) * 4
-			p00 := binary.LittleEndian.Uint32(src.Pix[topLeft:])
-			p10 := binary.LittleEndian.Uint32(src.Pix[topLeft+horizontal:])
-			p01 := binary.LittleEndian.Uint32(src.Pix[bottomLeft:])
-			p11 := binary.LittleEndian.Uint32(src.Pix[bottomLeft+horizontal:])
-			if (p00|p10|p01|p11)>>24 == 0 {
-				continue
-			}
+			for x := leftEdge; x < rightEdge; x, sx, sy, offset = x+1, sx+stepX, sy+stepY, offset+4 {
+				if grooves != nil && x >= outerLeft && x < outerRight && (x < innerLeft || x >= innerRight) {
+					gx := int((grooveX + int64(x-leftEdge)*grooveStepX) >> fractionalBits)
+					gy := int((grooveY + int64(x-leftEdge)*grooveStepY) >> fractionalBits)
+					i := grooves.PixOffset(gx, gy)
+					pixel := binary.LittleEndian.Uint32(grooves.Pix[i:])
+					blendVinylTexturePixel(dst.Pix[offset:], pixel)
+					continue
+				}
+				if sx < minSourceX || sx >= maxSourceX || sy < minSourceY || sy >= maxSourceY {
+					continue
+				}
+				filterX, filterY := sx-unit/2, sy-unit/2
+				left, top := int(filterX>>fractionalBits), int(filterY>>fractionalBits)
+				right, bottom := min(left+1, sourceBounds.Max.X-1), min(top+1, sourceBounds.Max.Y-1)
+				left, top = max(left, sourceBounds.Min.X), max(top, sourceBounds.Min.Y)
+				topLeft, bottomLeft := src.PixOffset(left, top), src.PixOffset(left, bottom)
+				horizontal := (right - left) * 4
+				p00 := binary.LittleEndian.Uint32(src.Pix[topLeft:])
+				p10 := binary.LittleEndian.Uint32(src.Pix[topLeft+horizontal:])
+				p01 := binary.LittleEndian.Uint32(src.Pix[bottomLeft:])
+				p11 := binary.LittleEndian.Uint32(src.Pix[bottomLeft+horizontal:])
+				if (p00|p10|p01|p11)>>24 == 0 {
+					continue
+				}
 
-			wx, wy := uint32(filterX>>weightShift)&255, uint32(filterY>>weightShift)&255
-			pixel := lerpVinylPixel(lerpVinylPixel(p00, p10, wx), lerpVinylPixel(p01, p11, wx), wy)
-			alpha := pixel >> 24
-			if alpha < 255 {
-				pixel = overVinylPixel(pixel, binary.LittleEndian.Uint32(dst.Pix[offset:]), 255-alpha)
+				wx, wy := uint32(filterX>>weightShift)&255, uint32(filterY>>weightShift)&255
+				pixel := lerpVinylPixel(lerpVinylPixel(p00, p10, wx), lerpVinylPixel(p01, p11, wx), wy)
+				blendVinylTexturePixel(dst.Pix[offset:], pixel)
 			}
-			binary.LittleEndian.PutUint32(dst.Pix[offset:], pixel)
 		}
-	}
+	})
 }
 
 func vinylCircleSpan(cx, dy, radius float64) (left, right int) {
@@ -150,24 +132,26 @@ func vinylTransformBounds(transform f64.Aff3, sourceBounds image.Rectangle) imag
 		int(math.Ceil(maxX)), int(math.Ceil(maxY)))
 }
 
-const vinylPixelLanes = 0x00ff00ff
+// Four 16-bit lanes hold the rounded channel products without carries.
+const vinylPixelLanes = 0x00ff00ff00ff00ff
+const vinylRounding = 0x0080008000800080
+
+func expandPixel(p uint32) uint64 {
+	return (uint64(p) | uint64(p)<<24) & vinylPixelLanes
+}
+
+func packPixel(x uint64) uint32 {
+	x = (x >> 8) & vinylPixelLanes
+	return uint32(x | x>>24)
+}
 
 func lerpVinylPixel(left, right, weight uint32) uint32 {
-	// Two channels fit in separate 16-bit lanes. With weights summing to
-	// 256 the sum (including rounding) cannot carry into the next lane.
-	lerp := func(a, b uint32) uint32 {
-		return (((a&vinylPixelLanes)*(256-weight) + (b&vinylPixelLanes)*weight + 0x00800080) >> 8) & vinylPixelLanes
-	}
-	return lerp(left, right) | lerp(left>>8, right>>8)<<8
+	return packPixel(expandPixel(left)*uint64(256-weight) + expandPixel(right)*uint64(weight) + vinylRounding)
 }
 
 func overVinylPixel(foreground, background, inverseAlpha uint32) uint32 {
-	scale := func(x uint32) uint32 {
-		// Dividing a rounded 16-bit product by 255 in each lane.
-		x = (x&vinylPixelLanes)*inverseAlpha + 0x00800080
-		return ((x + ((x >> 8) & vinylPixelLanes)) >> 8) & vinylPixelLanes
-	}
-	return foreground + (scale(background) | scale(background>>8)<<8)
+	x := expandPixel(background)*uint64(inverseAlpha) + vinylRounding
+	return foreground + packPixel(x+(x>>8&vinylPixelLanes))
 }
 
 func vinylAlphaBounds(img *image.RGBA) image.Rectangle {

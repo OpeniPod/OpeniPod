@@ -32,6 +32,9 @@ func (d *Display) RedrawAnimation(frame *image.RGBA, state app.AppState, canvas 
 			rect := artworkBounds(state.Screen, layout, t)
 			clip := scaleRect(rect, renderer.scaleX, renderer.scaleY).Intersect(full)
 			if !clip.Empty() {
+				if t.NowPlaying.Artwork == "cassette" && d.cassette.motion.reelsOnly {
+					return renderer.renderCassette(frame, state, layout.artwork, t, true)
+				}
 				draw.Draw(frame, clip, d.background.image, clip.Min, draw.Src)
 				renderer.renderThemeArtwork(frame.SubImage(clip).(*image.RGBA), state, layout.artwork, t)
 				return clip

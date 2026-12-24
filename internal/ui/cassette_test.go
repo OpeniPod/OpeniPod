@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/draw"
@@ -12,6 +13,22 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/app"
 	"github.com/OpeniPod/OpeniPod/internal/theme"
 )
+
+func TestCassetteReelOnlyRedrawMatchesFullFrame(t *testing.T) {
+	d := newTestDisplay(t)
+	s := themeUITestState(theme.Cassette(), app.ScreenNowPlaying)
+	canvas, pixels := image.Pt(240, 406), image.Pt(720, 1218)
+	frame := d.RenderPixels(s, canvas, pixels)
+	d.cassette.motion.sampleTime = time.Now().Add(-time.Second)
+	dirty := d.RedrawAnimation(frame, s, canvas)
+	if dirty.Empty() || dirty.Size() != d.cassette.loaded.Bounds().Size() {
+		t.Fatalf("expected only the cassette window to change, got %v", dirty)
+	}
+	want := d.RenderPixels(s, canvas, pixels)
+	if !bytes.Equal(frame.Pix, want.Pix) {
+		t.Fatal("reel-only cassette redraw differs from a full redraw")
+	}
+}
 
 func TestCassetteKeepsSharedControlsAndHasDistinctBackground(t *testing.T) {
 	d := newTestDisplay(t)

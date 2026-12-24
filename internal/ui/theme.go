@@ -79,7 +79,7 @@ func (d *Display) renderThemeArtwork(img *image.RGBA, s app.AppState, r image.Re
 		return
 	}
 	if t.NowPlaying.Artwork == "cassette" {
-		d.renderCassette(img, s, r, t)
+		d.renderCassette(img, s, r, t, false)
 		return
 	}
 	if t.NowPlaying.Artwork == "cover" {
