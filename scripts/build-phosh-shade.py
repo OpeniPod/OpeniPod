@@ -223,6 +223,7 @@ def transform_quick_settings(root: ET.Element) -> None:
         raise _fail(resource, "unsupported quick setting set")
 
     allowed = {
+        "wifiinfo": ({"visible", "sensitive", "status-icon", "long-press-action-name", "long-press-action-target"}, {"clicked"}),
         "batteryinfo": ({"visible", "sensitive", "status-icon", "long-press-action-name", "long-press-action-target"}, {"clicked"}),
         "rotateinfo": ({"visible", "sensitive", "status-icon"}, {"clicked", "long-pressed"}),
         "torchinfo": ({"visible", "status-icon", "long-press-action-name", "long-press-action-target"}, {"clicked"}),
@@ -233,8 +234,11 @@ def transform_quick_settings(root: ET.Element) -> None:
             box.remove(next(child for child in box.findall("child") if child.find("object") is setting))
             continue
         prop_names, signal_names = allowed[name]
+        if name == "wifiinfo":
+            # The stock details page links to unrestricted system settings.
+            _remove_properties(setting, {"status-page"})
         _require_exact_direct_content(setting, resource, prop_names, signal_names)
-        if name in {"batteryinfo", "torchinfo"}:
+        if name in {"wifiinfo", "batteryinfo", "torchinfo"}:
             _remove_properties(setting, {"long-press-action-name", "long-press-action-target"})
         if name == "batteryinfo":
             for signal in list(setting.findall("signal")):

@@ -23,6 +23,9 @@ type setEqualizer struct{ preset EqualizerPreset }
 type saveSettings struct{}
 type refreshLibrary struct{}
 type cycleTheme struct{}
+type openWiFi struct{}
+
+func (openWiFi) isCommand() {}
 
 func (playTrack) isCommand()      {}
 func (pausePlayback) isCommand()  {}
@@ -299,6 +302,9 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 				}
 			}
 		case ScreenSettings:
+			if state.WiFiAvailable && state.Navigation.SettingsIndex == state.SettingsItemCount()-1 {
+				return state, []command{openWiFi{}}
+			}
 			switch state.Navigation.SettingsIndex {
 			case SettingsUpdateLibrary:
 				if state.Library.Refreshing || state.Search.Downloading {

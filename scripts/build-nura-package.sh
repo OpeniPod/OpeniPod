@@ -154,7 +154,7 @@ install -m 755 scripts/nura-kiosk-launch.sh \
 	"$package_root/usr/libexec/openipod/kiosk-launch"
 # Ship the optional user-session helpers without enabling them.
 for helper in openipod-phosh-launch.sh install-phosh-autostart.sh remove-phosh-autostart.sh \
-	phosh-player.py build-phosh-shade.py; do
+	phosh-player.py build-phosh-shade.py openipod-wifi.py; do
 	install -m 755 "scripts/$helper" "$package_root/usr/libexec/openipod/$helper"
 done
 install -m 644 deploy/nura/phosh-panel.c deploy/nura/openipod-system-phosh.conf \

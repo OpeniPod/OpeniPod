@@ -5,11 +5,13 @@ Use this profile for a spare music player running **systemd Nura and Phosh
 Unlocking leads to OpeniPod. A bottom swipe does not open the launcher. If
 you close the player, systemd starts it again after two seconds.
 
-The shade keeps time, battery percentage, brightness, system volume,
-flashlight, orientation lock, screen lock and power off. Phosh hides controls
-whose hardware is missing. The network tiles, extra plugins, Settings button
-and app overview are hidden. This also removes the emergency-call shortcut
-from the power menu. **Use a spare player and keep a separate phone for calls.**
+The shade keeps time, battery percentage, brightness, system volume, the
+Wi-Fi toggle, flashlight, orientation lock, screen lock and power off. Phosh
+hides controls whose hardware is missing. Cellular, Bluetooth, VPN and extra
+plugin controls, the Settings button and app overview stay hidden. The Wi-Fi
+tile toggles Wi-Fi. Its long press does not open Settings. This profile removes
+the emergency-call shortcut from the power menu. **Use a spare player and
+keep a separate phone for calls.**
 
 This profile limits the visible interface. It does not isolate applications
 or disable radios, SSH, hardware shortcuts or access to the user's files.
@@ -33,13 +35,20 @@ an unsigned package.
 ```sh
 sha256sum -c openipod-0.1.0-r5-aarch64.apk.sha256 &&
   sudo apk add --allow-untrusted ./openipod-0.1.0-r5-aarch64.apk
-sudo apk add python3 dconf glib-dev build-base pkgconf
+sudo apk add python3 dconf glib-dev build-base pkgconf py3-gobject3 gtk4.0 networkmanager
 phosh-session --version
 ```
 
 The package supplies the player, launcher, system unit, profile sources and
 installer. The build tools compile a small native GTK module on the device.
 No other model's disk image or prebuilt shell module is needed.
+
+The packaged **Settings → Wi-Fi** picker uses GTK 4 and NetworkManager
+via PyGObject in a separate window. Phosh handles the password prompt.
+The player does not receive or log network passwords. To test, turn Wi-Fi
+on in the shade, connect in the picker, then toggle Wi-Fi off and on to
+check reconnection. Verify that long-pressing the tile cannot open system
+settings and that the lock screen still works.
 
 ## 2. Install the user profile
 
@@ -164,6 +173,20 @@ Removal verifies the installed files, restores saved dconf values or
 inherited defaults, and keeps settings changed since installation. If a
 managed file changed, inspect it and its backup before continuing. After
 a Phosh upgrade repeat the compatibility check on the new version.
+
+To deploy a profile change from a newer OpeniPod package, run these commands
+as the regular Phosh user from an SSH-connected session. Keep SSH recovery
+available if direct boot is enabled. The installer will not replace a profile
+that already has an install manifest.
+
+```sh
+python3 /usr/libexec/openipod/phosh-player.py remove
+# Install the newer OpeniPod package, then:
+python3 /usr/libexec/openipod/phosh-player.py check &&
+  python3 /usr/libexec/openipod/phosh-player.py install
+```
+
+Reboot after installation to load the updated shade resources.
 
 ## How to reproduce the panel
 
