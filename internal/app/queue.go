@@ -109,7 +109,14 @@ func (s AppState) automaticTrackID() music.TrackID {
 	return currentTrackID(s)
 }
 
+func (q QueueState) Contains(id music.TrackID) bool {
+	return slices.Contains(q.TrackIDs, id)
+}
+
 func enqueueTrack(state AppState, id music.TrackID) AppState {
+	if state.Queue.Contains(id) {
+		return state
+	}
 	if id != "" && trackIndex(state.Library.Tracks, id) >= 0 {
 		state.Queue.TrackIDs = append(slices.Clone(state.Queue.TrackIDs), id)
 		if state.Screen == ScreenNowPlaying && state.TrackOptions == TrackOptionsMenu {

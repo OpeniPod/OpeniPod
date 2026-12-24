@@ -25,8 +25,8 @@ track starts that album's order.
 Tap **+** beside any song in Library or **… → Add to Queue** in Now
 Playing. Adding a song leaves the current song playing. On **Home → Queue**,
 the manual requests appear first, followed by up to ten automatic choices.
-Use the page arrows for a long list. Next and the end of a track both play
-requests in the order you added them, including repeated requests. After
+Swipe to page through long lists. A song can only be queued once until it
+starts playing. Next and the end of a track play requests in order. After
 the last request the player continues the original album, Favorites or
 library order. You can queue songs outside that collection. Closing the
 player clears the manual queue.

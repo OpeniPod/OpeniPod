@@ -67,7 +67,7 @@ func TestQueuePreviewAndShuffleResumeOriginalPass(t *testing.T) {
 	}
 }
 
-func TestManualQueueAllowsDuplicatesAndTakesPriorityOverRepeatOne(t *testing.T) {
+func TestManualQueueIgnoresDuplicatesAndTakesPriorityOverRepeatOne(t *testing.T) {
 	state := playbackState(3, false, RepeatOne)
 	for _, id := range []music.TrackID{"2", "2", "1"} {
 		state, _ = Reduce(state, TrackQueued{TrackID: id})
@@ -77,7 +77,11 @@ func TestManualQueueAllowsDuplicatesAndTakesPriorityOverRepeatOne(t *testing.T) 
 	if state.Player.Track.ID != "2" {
 		t.Fatalf("Play from stopped opened %q instead of the queue", state.Player.Track.ID)
 	}
-	for _, id := range []music.TrackID{"2", "1", "1"} {
+	if !slices.Equal(state.Queue.TrackIDs, []music.TrackID{"1"}) {
+		t.Fatalf("duplicate request remained: %v", state.Queue.TrackIDs)
+	}
+	state, _ = Reduce(state, TrackQueued{TrackID: "2"})
+	for _, id := range []music.TrackID{"1", "2", "2"} {
 		next, commands := Reduce(state, TrackFinished{})
 		state = confirmPlayback(t, next, commands)
 		if state.Player.Track.ID != id {

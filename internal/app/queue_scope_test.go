@@ -42,11 +42,11 @@ func TestExplicitQueueReturnsToSavedCollectionCursor(t *testing.T) {
 					}
 					original := s.clone()
 					entries := s.QueueEntries()
-					if !reflect.DeepEqual(s.clone(), original) || len(entries) < 4 {
+					if !reflect.DeepEqual(s.clone(), original) || len(entries) < 3 {
 						t.Fatalf("preview consumed requests or lost next entry: %+v", entries)
 					}
-					for i, id := range []music.TrackID{"b-1", "a-other", "b-1", normal.Player.Track.ID} {
-						if entries[i].Track.ID != id || entries[i].Manual != (i < 3) {
+					for i, id := range []music.TrackID{"b-1", "a-other", normal.Player.Track.ID} {
+						if entries[i].Track.ID != id || entries[i].Manual != (i < 2) {
 							t.Fatalf("entry %d = %+v, want %s", i, entries[i], id)
 						}
 						s, commands = Reduce(s, advance)
@@ -54,7 +54,7 @@ func TestExplicitQueueReturnsToSavedCollectionCursor(t *testing.T) {
 						if s.Player.Track.ID != id || s.PlaybackSource != source || s.Screen != ScreenQueue {
 							t.Fatalf("step %d played %q from %q on screen %d", i, s.Player.Track.ID, s.PlaybackSource, s.Screen)
 						}
-						if i < 3 && s.Settings.LastPlaybackSource == PlaybackLikes {
+						if i < 2 && s.Settings.LastPlaybackSource == PlaybackLikes {
 							t.Fatal("an outside request must not be persisted as a favorite")
 						}
 					}
@@ -221,11 +221,10 @@ func checkQueueAfterRemoval(t *testing.T, shuffle, during bool, repeat RepeatMod
 	if !during {
 		s, _ = Reduce(s, TrackLikeChanged{TrackID: "1"})
 	}
-	for range 2 {
-		s, _ = Reduce(s, TrackQueued{TrackID: "4"})
-	}
+	s, _ = Reduce(s, TrackQueued{TrackID: "4"})
 	s, commands = Reduce(s, NextPressed{})
 	s = confirmPlayback(t, s, commands)
+	s, _ = Reduce(s, TrackQueued{TrackID: "4"})
 	if during {
 		s, _ = Reduce(s, TrackLikeChanged{TrackID: "1"})
 	}

@@ -1323,7 +1323,7 @@ func (d *Display) renderTracks(img *image.RGBA, state app.AppState, layout scree
 				textX, row.Min.Y+28, colorMuted)
 			d.drawText(img, d.smallFace, duration, durationX, row.Min.Y+21, colorMuted)
 			d.renderFavoriteHeart(img, favorite, state.IsLiked(track.ID))
-			d.renderQueueButton(img, trackQueueBounds(row), queuedTrackCount(state.Queue.TrackIDs, track.ID))
+			d.renderQueueButton(img, trackQueueBounds(row), state.Queue.Contains(track.ID))
 		}
 	}
 

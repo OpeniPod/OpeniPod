@@ -146,7 +146,7 @@ func TestLibraryQueueButtonIsSeparateFromFavoriteAndActivation(t *testing.T) {
 
 	display := newTestDisplay(t)
 	unqueued := display.Render(state)
-	state.Queue.TrackIDs = []music.TrackID{track.ID, track.ID}
+	state.Queue.TrackIDs = []music.TrackID{track.ID}
 	queued := display.Render(state)
 	if imagesEqualInRect(unqueued, queued, queue.Bounds) {
 		t.Fatal("queued library row does not show its pending count")

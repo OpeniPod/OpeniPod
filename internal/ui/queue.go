@@ -5,7 +5,6 @@ import (
 	"image"
 
 	"github.com/OpeniPod/OpeniPod/internal/app"
-	"github.com/OpeniPod/OpeniPod/internal/music"
 )
 
 const queueFirstY = 51
@@ -95,24 +94,11 @@ func trackQueueBounds(row image.Rectangle) image.Rectangle {
 		row.Max.X-5, centerY+(favoriteHeartSize+1)/2)
 }
 
-func queuedTrackCount(ids []music.TrackID, id music.TrackID) int {
-	count := 0
-	for _, queued := range ids {
-		if queued == id {
-			count++
-		}
-	}
-	return count
-}
-
-func (d *Display) renderQueueButton(img *image.RGBA, bounds image.Rectangle, count int) {
-	if count > 0 {
+func (d *Display) renderQueueButton(img *image.RGBA, bounds image.Rectangle, queued bool) {
+	if queued {
 		d.modernCircle(img, (bounds.Min.X+bounds.Max.X)/2, (bounds.Min.Y+bounds.Max.Y)/2,
 			10, colorAccent)
-		label := fmt.Sprint(count)
-		if count > 9 {
-			label = "9+"
-		}
+		label := "1"
 		d.drawText(img, d.smallFace, label,
 			(bounds.Min.X+bounds.Max.X-measure(d.smallFace, label))/2,
 			(bounds.Min.Y+bounds.Max.Y+d.smallFace.Metrics().Ascent.Ceil()-d.smallFace.Metrics().Descent.Ceil())/2,

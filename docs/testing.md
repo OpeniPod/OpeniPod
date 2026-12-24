@@ -4,12 +4,12 @@
 
 Play the first track in an album with at least three songs. In Library
 tap **+** beside a song from another album twice. Open **Home → Queue**
-and check that both requests precede the album's second song. Let one
-song finish, then use Next. The two requests should play in order. Next
-again should return to the second song in the original album. Repeat
+and check there is just one manual request. Let the current song finish.
+The queued song should start and its **+** should be available again.
+Next should return to the second song in the original album. Repeat
 with Favorites and Shuffle on, checking the automatic choice against
 the preview before you add a request. Queue the current song from the
-**…** menu. Check the page arrows on a long queue, and verify that
+**…** menu. Swipe through a long queue, and verify that
 restarting the player clears manual requests while preserving favorites.
 
 ## Favorites

@@ -66,7 +66,9 @@ func trackPopupControls(state app.AppState, layout screenLayout, size image.Poin
 				TrackID: state.Player.Track.ID,
 				Liked:   !state.IsLiked(state.Player.Track.ID),
 			})
-			add(rows[3], app.TrackQueued{TrackID: state.Player.Track.ID})
+			if !state.Queue.Contains(state.Player.Track.ID) {
+				add(rows[3], app.TrackQueued{TrackID: state.Player.Track.ID})
+			}
 		}
 	}
 	// Dismiss on the backdrop; the menu's own controls take precedence.
@@ -155,6 +157,8 @@ func (d *Display) renderTrackPopup(img *image.RGBA, state app.AppState, layout s
 		queueColor := colorText
 		if !state.Player.HasTrack {
 			queueLabel, queueColor = "No track selected", colorMuted
+		} else if state.Queue.Contains(state.Player.Track.ID) {
+			queueLabel, queueColor = "Already queued", colorMuted
 		}
 		d.drawText(img, d.bodyFace, d.truncate(queueLabel, rows[3].Dx()-12, d.bodyFace),
 			rows[3].Min.X+6, rows[3].Min.Y+21, queueColor)
