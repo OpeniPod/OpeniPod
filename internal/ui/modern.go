@@ -229,18 +229,18 @@ func applyModernLayout(l *screenLayout, s app.AppState, height int, t theme.Them
 			l.positionText, l.durationText = top+size, top+size
 		case "transport":
 			l.transportTop, l.transportBottom = top, top+size
-			center := (left + right) / 2
-			diameter := min(size, 54)
-			buttonY := top + (size-diameter)/2
-			l.playPause = image.Rect(center-diameter/2, buttonY, center-diameter/2+diameter, buttonY+diameter)
-			sideY := top + (size-40)/2
-			const sideButtonGap = 5
-			l.previous = image.Rect(center-diameter/2-sideButtonGap-40, sideY,
-				center-diameter/2-sideButtonGap, sideY+40)
-			l.next = image.Rect(l.playPause.Max.X+sideButtonGap, sideY,
-				l.playPause.Max.X+sideButtonGap+40, sideY+40)
-			l.repeatButton = image.Rect(left, sideY, l.previous.Min.X, sideY+40)
-			l.shuffleButton = image.Rect(l.next.Max.X, sideY, right, sideY+40)
+			// Keep the five controls on the same grid regardless of icon size.
+			const spacing = ScreenWidth / 5
+			button := func(column, diameter int) image.Rectangle {
+				x := column*spacing + spacing/2 - diameter/2
+				y := top + size/2 - diameter/2
+				return image.Rect(x, y, x+diameter, y+diameter)
+			}
+			l.repeatButton = button(0, 40)
+			l.previous = button(1, 40)
+			l.playPause = button(2, min(size, 54))
+			l.next = button(3, 40)
+			l.shuffleButton = button(4, 40)
 		}
 		top += size + gap
 	}

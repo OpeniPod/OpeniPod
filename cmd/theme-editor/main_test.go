@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -81,15 +83,56 @@ func TestEditorRootAndDefault(t *testing.T) {
 	}
 }
 
+func TestEditorDesignsLoadInPlayer(t *testing.T) {
+	for _, preset := range []string{"vinyl", "cassette"} {
+		endpoint := "/default"
+		if preset == "cassette" {
+			endpoint = "/cassette"
+		}
+		base, err := theme.Decode(serve(t, editorRequest(http.MethodGet, endpoint, nil)).Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, artwork := range []string{"vinyl", "cassette", "cover", "none"} {
+			t.Run(preset+"/"+artwork, func(t *testing.T) {
+				design := base
+				design.NowPlaying.Artwork = artwork
+				if design.UsesCassetteBackground() != base.UsesCassetteBackground() {
+					design.BackgroundStyle = preset
+				}
+				data, err := json.Marshal(design)
+				if err != nil {
+					t.Fatal(err)
+				}
+				export := serve(t, editorRequest(http.MethodPost, "/validate", data))
+				if export.Code != http.StatusOK {
+					t.Fatal(export.Body.String())
+				}
+				dir := t.TempDir()
+				if err := os.WriteFile(filepath.Join(dir, "studio.json"), export.Body.Bytes(), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				entries, err := theme.LoadPlayerThemes(dir)
+				if err != nil || len(entries) != 2 || entries[1].ID != "studio" || !reflect.DeepEqual(entries[1].Theme, design) {
+					t.Fatalf("player did not load exported design: %v, %v", entries, err)
+				}
+				if entries[1].Theme.UsesCassetteBackground() != (preset == "cassette") {
+					t.Fatal("player changed the preset background")
+				}
+			})
+		}
+	}
+}
+
 func TestEditorPreviewUsesRendererForBothScreens(t *testing.T) {
 	payload := encodedDefault(t)
 	for _, tc := range []struct {
 		name, query   string
 		width, height int
 	}{
-		{"playing 320", "screen=playing&status=playing&height=320&position_ms=45000&track=1", 240, 320},
-		{"paused 480", "screen=playing&status=paused&height=480&position_ms=30000&track=0", 240, 480},
-		{"tracks 640", "screen=tracks&status=playing&height=640&position_ms=0&track=2", 240, 640},
+		{"playing 320", "screen=playing&status=playing&height=320&position_ms=45000&track=1", 720, 960},
+		{"paused 480", "screen=playing&status=paused&height=480&position_ms=30000&track=0", 720, 1440},
+		{"tracks 640", "screen=tracks&status=playing&height=640&position_ms=0&track=2", 720, 1920},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			response := serve(t, editorRequest(http.MethodPost, "/preview?"+tc.query, payload))
@@ -129,6 +172,18 @@ func TestEditorLayoutReturnsActualRendererPlacements(t *testing.T) {
 	}), 480)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("layout placements = %+v, want renderer placements %+v", got, want)
+	}
+}
+
+func TestEditorShowsStillArtworkWithoutChangingPlayerMotion(t *testing.T) {
+	for _, preset := range []theme.Theme{theme.Default(), theme.Cassette()} {
+		state := previewState(preset, previewOptions{screen: app.ScreenNowPlaying, status: app.StatusPlaying})
+		if state.Themes[0].Theme.NowPlaying.Animate || !preset.NowPlaying.Animate {
+			t.Errorf("%s: expected a static preview and an animated player preset", preset.Name)
+		}
+		if state.Player.Status != app.StatusPlaying {
+			t.Errorf("%s: preview lost the playing controls", preset.Name)
+		}
 	}
 }
 
@@ -181,6 +236,7 @@ func TestEditorRejectsInvalidThemePayloads(t *testing.T) {
 		mediaType  string
 		status     int
 	}{
+		{"unknown background", "/validate", bytes.Replace(payload, []byte(`"name":`), []byte(`"background_style":"unknown","name":`), 1), "application/json", 400},
 		{"invalid JSON", "/validate", []byte(`{"broken":true}`), "application/json", 400},
 		{"unknown field", "/preview", bytes.Replace(payload, []byte(`"name":`), []byte(`"unknown":true,"name":`), 1), "application/json", 400},
 		{"trailing JSON", "/validate", append(bytes.Clone(payload), []byte(`{}`)...), "application/json", 400},

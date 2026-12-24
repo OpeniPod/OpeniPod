@@ -11,12 +11,14 @@ Open <http://127.0.0.1:8765/>. If the port is in use, run
 Without Make, use `go run ./cmd/theme-editor -port 8766`.
 Stop the editor with Ctrl+C in its terminal. The editor uses the player's
 Go renderer. Tracks and Now Playing show sample music. Use the
-height, track, playback status and position controls to preview different
+track, playback status and position controls to preview different
 states. The real title, cover, battery, system panel and output dimensions
 depend on the device. The preview shows the player content without the
-system Phosh panel, as on a native Wayland phone. The editor itself starts
-in Light mode. Use Dark mode / Light mode to switch its appearance. The
-browser remembers that preference independently of the phone theme.
+system Phosh panel, as on a native Wayland phone. Both previews render at 3×
+resolution. Dragging and numeric positions use the same logical pixels as
+the player. The editor starts in Dark mode. Use Light mode / Dark mode to
+switch its appearance. The browser remembers this preference independently
+of the phone theme.
 
 Vinyl is the default design with a warm dark palette, large artwork,
 track details, a touch-seek progress bar and icon playback controls. The
@@ -28,17 +30,30 @@ and slides back in from the left. The platter is hidden outside this transition.
 The tonearm rests on the record while playing, parks off-record while paused,
 and lifts during track changes. Its subtle radial background gradient is
 shared by the menu screens.
-Choose Built-in Vinyl or Built-in Cassette as a starting preset, or import
+Select Built-in Vinyl or Built-in Cassette to apply it immediately, or import
 a saved JSON file. These presets match the themes in the player, including the
-Cassette palette. Choose Cover, Vinyl, Cassette or None for Now Playing
-artwork. Edit colors, text sizes, track row geometry, block order and sizes.
+Cassette palette. Changing **Artwork style** keeps the preset’s colors and
+background texture on every screen. Choose Vinyl for a record, Cassette for
+a tape player, or None to hide the artwork. Cover shows the current track’s
+embedded JPEG or PNG. The editor uses a sample cover. To use your own image,
+save it in the track’s metadata with a tag editor.
+
+Mixed designs use an optional `background_style` field (`vinyl` or `cassette`)
+and need a player that supports it. Older files without this field keep the
+original background inferred from their artwork. The editor preserves
+`artwork_align` on import. Drag the artwork in the preview to reposition it.
+
+Edit colors, text sizes, track row geometry, block order and sizes.
 Artist and the vinyl needle can be hidden. Playback mode buttons remain
 available in every theme. Vinyl colors can be fixed or selected
 deterministically from a palette by track ID. The built-in Vinyl theme uses
-15 pastel colors and assigns each track a stable color. Changing the preview
-position does not reset record rotation.
-Selecting another sample track resets the preview position to zero. The
-needle moves onto the record before playback starts, follows the grooves
+15 pastel colors and assigns each track a stable color.
+
+The editor shows a still frame. Use Position to seek and Playback to preview
+the playing or paused controls. Selecting another sample track resets the
+position to zero. **Animate in player** applies when the exported theme is
+used in OpeniPod. With motion enabled in the player, the needle moves
+onto the record before playback starts, follows the grooves
 from the edge toward the center, and lifts off as playback pauses. Seeking
 smoothly moves it to the selected groove. Resuming returns it to the saved
 groove position. A new track starts at the outer edge. Long track titles and artist names
@@ -52,8 +67,8 @@ purple film-grain background and an unbranded teal portable tape player.
 The transparent cassette slides into its viewing compartment. The player
 frame stays in place and the white/red hubs rotate behind its bezel.
 Changing tracks ejects and replaces the cassette. The hubs follow playback
-position and stop when paused. The selected theme ID persists between runs. Disable Animate in
-the editor for a stationary, fully inserted cassette.
+position and stop when paused. The selected theme ID persists between runs.
+Disable **Animate in player** for a stationary, fully inserted cassette.
 
 Drag any element directly in **Now Playing**, including artwork, title, artist,
 track options, progress, transport, modes and Back. **Arrange controls** lets
@@ -61,7 +76,7 @@ you select an element, enter its x and y coordinates in preview pixels, or
 nudge it with arrow keys. Hold Shift to move by ten pixels. Turn off **Show
 editing guides** for a clean preview. Artwork can sit beneath other elements.
 The editor marks a position when the player moves a control to avoid an
-overlap. The player calculates the layout for the selected preview height.
+overlap. The player calculates the layout for the 240 × 480 preview.
 
 Themes without manual positions stay in version 1. Moving an element saves a
 version 2 theme with positions scaled from 0 to 10,000 across the available
@@ -129,7 +144,7 @@ Start from both built-in presets and confirm their preview colors and
 artwork. Try Cover and None, then import and export a v1 custom design. Drag
 Play/Pause, adjust an element with the keyboard and numeric fields, and export
 a v2 theme. Import it again and confirm that the positions and Cassette design
-remain intact. Compare the screen with the chosen preview height, tap the
+remain intact. Compare the screen with the preview, tap the
 moved playback controls and progress bar, then test pause/resume and track
 switching. Restart the player and verify the chosen theme persists. Remove
 the selected JSON and restart

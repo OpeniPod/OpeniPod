@@ -141,7 +141,7 @@ function capture() {
   return `(() => {
     const summary = id => {
       const img = document.getElementById(id);
-      return { src: img?.src || '', ready: !!img?.complete && img.naturalWidth===240,
+      return { src: img?.src || '', ready: !!img?.complete && img.naturalWidth===720,
         width: img?.naturalWidth, height: img?.naturalHeight };
     };
     return { tracks: summary('tracks-img'), playing: summary('playing-img') };
@@ -152,13 +152,13 @@ async function images() {
   return evaluate(capture());
 }
 
-async function waitImages(before, screens = ['tracks', 'playing'], height = 320) {
+async function waitImages(before, screens = ['tracks', 'playing']) {
   return waitFor('updated PNG previews', `(() => {
     const before = ${JSON.stringify(before)};
     const screens = ${JSON.stringify(screens)};
     return screens.every(screen => {
       const img = document.getElementById(screen + '-img');
-      return img.complete && img.naturalWidth===240 && img.naturalHeight===${height} && img.src!==before[screen].src;
+      return img.complete && img.naturalWidth===720 && img.naturalHeight===1440 && img.src!==before[screen].src;
     });
   })()`);
 }
@@ -174,24 +174,32 @@ async function setControl(selector, value, eventName = 'input') {
   assert.ok(applied, `could not set ${selector}=${value}`);
 }
 
+// Sample the center of each logical pixel so antialiasing at row edges
+// does not shorten a run of solid color in a high-resolution preview.
+function previewCanvas(id) {
+  const img = document.getElementById(id);
+  const canvas = document.createElement('canvas');
+  canvas.width = 240;
+  canvas.height = img.naturalHeight / 3;
+  const ctx = canvas.getContext('2d', {willReadFrequently:true});
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return { canvas, ctx };
+}
+
 // Sample real Go-rendered preview pixels through Chromium's canvas.
 async function pixel(screen, x, y) {
   return evaluate(`(() => {
-    const img = document.getElementById(${JSON.stringify(screen+'-img')});
-    const canvas = document.createElement('canvas');
-    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(img,0,0);
-    return Array.from(c.getImageData(${x},${y},1,1).data).slice(0,3);
+    const {ctx} = (${previewCanvas})(${JSON.stringify(screen+'-img')});
+    return Array.from(ctx.getImageData(${x},${y},1,1).data).slice(0,3);
   })()`);
 }
 
 // Locate a distinctive color in the rendered image, independent of layout.
 async function colorRegion(screen, rgb) {
   return evaluate(`(() => {
-    const img = document.getElementById(${JSON.stringify(screen+'-img')});
-    const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(img,0,0);
-    const d=context.getImageData(0,0,canvas.width,canvas.height).data;
+    const {canvas, ctx} = (${previewCanvas})(${JSON.stringify(screen+'-img')});
+    const d=ctx.getImageData(0,0,canvas.width,canvas.height).data;
     let count=0,xsum=0,ysum=0;
     for (let y=0;y<canvas.height;y++) for(let x=0;x<canvas.width;x++) {
       const i=(y*canvas.width+x)*4;
@@ -203,10 +211,8 @@ async function colorRegion(screen, rgb) {
 
 async function vinylCenter(rgb) {
   return evaluate(`(() => {
-    const img=document.getElementById('playing-img');
-    const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(img,0,0);
-    const data=context.getImageData(0,0,canvas.width,canvas.height).data;
+    const {canvas, ctx} = (${previewCanvas})('playing-img');
+    const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;
     const target=${JSON.stringify(rgb)};
     const norm=target.reduce((sum,value)=>sum+value*value,0);
     let count=0,xsum=0,ysum=0;
@@ -224,9 +230,7 @@ async function vinylCenter(rgb) {
 async function firstTrackHeight(color) {
   const rgb=color.slice(1).match(/../g).map(value=>parseInt(value,16));
   return evaluate(`(() => {
-    const img=document.getElementById('tracks-img');
-    const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
-    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
+    const {canvas, ctx} = (${previewCanvas})('tracks-img');
     const col=ctx.getImageData(17,0,1,160).data;
     const rgb=${JSON.stringify(rgb)};
     let run=0,longest=0;
@@ -265,36 +269,36 @@ async function checkContrast() {
 }
 
 async function checkResponsive() {
-  for (const [width,height] of [[1440,900],[1280,720],[1024,768],[768,1024],[375,812]]) {
+  for (const [width,height] of [[1440,900],[1280,720],[1024,768],[768,1024],[375,812],[320,640]]) {
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     const fits = await evaluate(`(() => {
       const doc=document.documentElement;
+      const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+      const frame = bounds('#playing-img');
+      const overlay = bounds('#layout-overlay');
+      const header = [...document.querySelectorAll('header button, header select')].map(node => node.getBoundingClientRect());
+      if (header.some(b => b.height !== header[0].height || (doc.clientWidth > 1050 && b.top !== header[0].top))) return false;
+      if (['x','y','width','height'].some(k => Math.abs(frame[k] - overlay[k]) > 0.5)) return false;
       return doc.scrollWidth<=doc.clientWidth+1 &&
         ['tracks-img','playing-img'].every(id=>{
           const r=document.getElementById(id).getBoundingClientRect();
           return r.width>0 && r.left>=0 && r.right<=doc.clientWidth+1;
         });
     })()`);
-    assert.ok(fits, `horizontal overflow at ${width}x${height}`);
+    assert.ok(fits, `control alignment or preview overflow at ${width}x${height}`);
   }
   await cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
 }
 
-// A small hash of artwork region pixels excludes changing progress/clock text
-// and demonstrates that the record itself visibly rotates during playback.
-async function vinylHash() {
-  const artwork = await evaluate("currentLayout.find(item=>item.id==='artwork')");
-  assert.ok(artwork, 'Now Playing artwork placement should be available');
-  return evaluate(`(() => {
-    const img=document.getElementById('playing-img');
-    const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(img,0,0);
-    const rect=${JSON.stringify(artwork)};
-    const data=c.getImageData(rect.x,rect.y,rect.width,rect.height).data;
-    let hash=2166136261;
-    for(let i=0;i<data.length;i++){hash=Math.imul(hash^data[i],16777619)>>>0;}
-    return hash;
-  })()`);
+// Even with motion enabled in the exported theme, a settled editor
+// should issue no new frames or move the timeline until the next edit.
+async function checkStillPreview() {
+  assert.equal(await evaluate('theme.now_playing.animate'), true);
+  const before = await images();
+  const position = await evaluate('positionMs');
+  await pause(750);
+  assert.deepEqual(await images(), before, 'idle preview replaced an image');
+  assert.equal(await evaluate('positionMs'), position, 'preview clock ran without input');
 }
 
 async function main() {
@@ -351,7 +355,7 @@ async function main() {
   await waitFor('both initial previews', `(() => {
     return ['tracks-img','playing-img'].every(id => {
       const img=document.getElementById(id);
-      return img && img.complete && img.naturalWidth===240 && img.naturalHeight===480;
+      return img && img.complete && img.naturalWidth===720 && img.naturalHeight===1440;
     });
   })()`);
   await waitFor('renderer placement controls', `currentLayout.some(item=>item.id==='play_pause') && currentLayout.some(item=>item.id==='title')`);
@@ -359,11 +363,9 @@ async function main() {
 
   async function loadPreset(name) {
     const before = await images();
-    const height = Number(await evaluate("document.getElementById('height').value"));
     await setControl('#preset', name, 'change');
-    await evaluate("document.getElementById('reset').click()");
     await waitFor(`${name} preset`, `theme?.name===${JSON.stringify(name === 'vinyl' ? 'Vinyl' : 'Cassette')} && document.getElementById('preset').value===${JSON.stringify(name)}`);
-    await waitImages(before, ['tracks','playing'], height);
+    await waitImages(before);
   }
 
   if (process.argv.includes('--cassette')) {
@@ -373,27 +375,36 @@ async function main() {
     assert.equal(await evaluate('theme.now_playing.show_needle'), false);
     const colors = JSON.parse(await evaluate('JSON.stringify(theme.colors)'));
     assert.equal(colors.background, '#181322', 'built-in Cassette preset palette');
-    await pause(400);
-    const pausedHash = await vinylHash();
-    await pause(500);
-    assert.equal(await vinylHash(), pausedHash, 'paused cassette moved');
+    const paused = await images();
     await setControl('#status', 'playing', 'change');
-    await ready('cassette reel animation', async () => {
-      const current = await vinylHash();
-      return current !== pausedHash ? current : false;
-    }, 5000);
+    await waitImages(paused, ['playing']);
+    await checkStillPreview();
     await loadPreset('vinyl');
     assert.equal(await evaluate('theme.name'), 'Vinyl');
     assert.notDeepEqual(await evaluate('theme.colors'), colors);
     assert.deepEqual(errors, [], `browser errors: ${errors.join('; ')}`);
     assert.deepEqual(badResponses, []);
-    console.log('PASS: detailed cassette renders, rotates, freezes on pause and preserves the classic palette');
+    console.log('PASS: cassette loads directly, stays still and preserves the classic palette');
     console.log('PASS: original vinyl restored; isolated browser and editor will be stopped');
     return;
   }
 
   // Both starting presets load their exact player theme definitions.
   const vinylTheme = JSON.parse(await evaluate('JSON.stringify(theme)'));
+  assert.equal(await evaluate(`!!document.querySelector('[data-path="now_playing.artwork_align"]')`), false);
+  async function checkArtworkSwap(style, background) {
+    const before = await images();
+    const tracks = await pixel('tracks', 0, 100);
+    const playing = await pixel('playing', 0, 100);
+    await setControl('[data-path="now_playing.artwork"]', style);
+    await waitImages(before);
+    assert.deepEqual(await pixel('tracks', 0, 100), tracks);
+    assert.deepEqual(await pixel('playing', 0, 100), playing);
+    const saved = await evaluate('validateTheme(theme)');
+    assert.equal(saved.background_style, background);
+    assert.equal(saved.now_playing.artwork, style);
+  }
+  await checkArtworkSwap('cassette', 'vinyl');
   await loadPreset('cassette');
   const cassetteTheme = JSON.parse(await evaluate('JSON.stringify(theme)'));
   assert.equal(cassetteTheme.name, 'Cassette');
@@ -401,6 +412,9 @@ async function main() {
   assert.equal(cassetteTheme.now_playing.show_needle, false);
   assert.equal(cassetteTheme.colors.background, '#181322');
   assert.notDeepEqual(cassetteTheme.colors, vinylTheme.colors);
+  await checkArtworkSwap('vinyl', 'cassette');
+  await checkArtworkSwap('cassette', undefined);
+  console.log('PASS: changing artwork preserves both preset backgrounds and exports the selected design');
   await loadPreset('vinyl');
   assert.deepEqual(JSON.parse(await evaluate('JSON.stringify(theme)')), vinylTheme);
   console.log('PASS: Built-in Vinyl and Cassette load their exact distinct player presets');
@@ -408,7 +422,7 @@ async function main() {
   // Editor appearance is independent from the exported player theme.
   const originalTheme = await evaluate('JSON.stringify(theme)');
   const appearance = async () => evaluate('({mode:document.documentElement.dataset.editorTheme, background:getComputedStyle(document.documentElement).backgroundColor})');
-  assert.deepEqual(await appearance(), {mode:'light',background:'rgb(245, 246, 248)'});
+  assert.deepEqual(await appearance(), {mode:'dark',background:'rgb(18, 18, 18)'});
   const previewBackground = await pixel('playing', 0, 0);
   const themeBackground = (await evaluate('theme.colors.background')).slice(1).match(/../g).map(value=>parseInt(value,16));
   assert.ok(previewBackground.every((value,index)=>Math.abs(value-themeBackground[index])<=10),
@@ -422,29 +436,26 @@ async function main() {
   }
   await checkContrast();
   await checkResponsive();
-  await screenshot('editor-light.png');
+  await screenshot('editor-dark.png');
   await evaluate("document.getElementById('editor-theme').click()");
-  assert.deepEqual(await appearance(), {mode:'dark',background:'rgb(10, 18, 32)'});
+  assert.deepEqual(await appearance(), {mode:'light',background:'rgb(245, 246, 248)'});
   assert.equal(await evaluate('JSON.stringify(theme)'), originalTheme);
   assert.deepEqual(await pixel('playing', 0, 0), previewBackground);
   await checkContrast();
   await checkResponsive();
-  await screenshot('editor-dark.png');
+  await screenshot('editor-light.png');
   await cdp('Page.reload', {});
-  await waitFor('dark appearance restored after reload', `document.documentElement.dataset.editorTheme==='dark' && document.getElementById('playing-img')?.naturalHeight===480`);
+  await waitFor('light appearance restored after reload', `document.documentElement.dataset.editorTheme==='light' && document.getElementById('playing-img')?.naturalHeight===1440`);
   await evaluate("document.getElementById('editor-theme').click()");
-  assert.equal((await appearance()).mode, 'light');
+  assert.equal((await appearance()).mode, 'dark');
   assert.equal(await evaluate('JSON.stringify(theme)'), originalTheme);
   assert.equal(await evaluate("document.querySelectorAll('#order .order-row').length"), 4);
   assert.equal(await evaluate("[...document.querySelectorAll('#order .order-row span')].some(node=>node.textContent==='Status')"), false);
   assert.equal(await evaluate("document.querySelector('#artwork').textContent.includes('Seek buttons')"), false);
-  console.log('PASS: light/dark switch persists, text contrast >=4.5:1, responsive at 375–1440px, player palette independent, no extra panel');
-  const beforeHeight = await images();
-  await setControl('#height', 320, 'change');
-  await waitImages(beforeHeight);
+  console.log('PASS: light/dark switch persists, text contrast >=4.5:1, responsive at 320–1440px, player palette independent, no extra panel');
+  assert.equal(await evaluate("document.getElementById('height')"), null);
 
-
-  // Geometry changes in the real renderer, including on the shorter screen.
+  // Check row geometry in the rendered preview.
   const before = await images();
   const selectedColor = await evaluate('theme.colors.accent');
   assert.equal(await firstTrackHeight(selectedColor), 33, 'default row height');
@@ -454,30 +465,32 @@ async function main() {
   console.log('PASS: track row height moves a pixel-verified row boundary');
 
   // Cover/none and block order must change actual rendered pixels.
+  const beforePaused = await images();
   await setControl('#status','paused','change');
-  await setControl('#height',480,'change');
-  await waitFor('tall paused preview',`document.getElementById('playing-img').naturalHeight===480`);
+  await waitImages(beforePaused, ['playing']);
   const coverStart = await images();
   await setControl('[data-path="now_playing.artwork"]','cover');
-  await waitImages(coverStart,['playing'],480);
+  assert.equal(await evaluate('document.getElementById("cover-info").hidden'), false);
+  await waitImages(coverStart,['playing']);
   const cover = await ready('sample album cover pixels',()=>colorRegion('playing',[195,94,75]));
   assert.ok(cover.count>1000,'expected a large sample cover');
   const coverImages=await images();
   await setControl('[data-path="now_playing.artwork"]','none');
-  await waitImages(coverImages,['playing'],480);
+  assert.equal(await evaluate('document.getElementById("cover-info").hidden'), true);
+  await waitImages(coverImages,['playing']);
   assert.equal(await colorRegion('playing',[195,94,75]),null,'none must hide cover');
   const noneImages=await images();
   await setControl('[data-path="now_playing.artwork"]','cover');
-  await waitImages(noneImages,['playing'],480);
+  await waitImages(noneImages,['playing']);
   const oldCover=await colorRegion('playing',[195,94,75]);
   const orderedImages=await images();
   await evaluate("document.querySelector('[aria-label=\"Move down: artwork\"]').click()");
-  await waitImages(orderedImages,['playing'],480);
+  await waitImages(orderedImages,['playing']);
   const movedCover=await colorRegion('playing',[195,94,75]);
   assert.ok(movedCover.y>oldCover.y+20,'reordering artwork must move actual cover down');
   const oldColors=await images();
   await setControl('[data-path="colors.background"]','#112233');
-  await waitImages(oldColors,['tracks','playing'],480);
+  await waitImages(oldColors,['tracks','playing']);
   const expectedBackground=[17,34,51];
   for (const screen of ['tracks','playing']) {
     const sampled=await pixel(screen,0,0);
@@ -522,7 +535,7 @@ async function main() {
   await cdp('DOM.setFileInputFiles',{nodeId:noneNode,files:[noArtworkPath]});
   await waitFor('imported v1 no-artwork theme',`theme.name==='Browser No Artwork' && theme.version===1 && theme.now_playing.artwork==='none'`);
   assert.deepEqual(JSON.parse(await evaluate('JSON.stringify(theme)')),noArtworkTheme);
-  await waitImages(beforeNoArtworkImport,['playing'],480);
+  await waitImages(beforeNoArtworkImport,['playing']);
   assert.equal(await colorRegion('playing',[195,94,75]),null,'imported none theme must hide the sample cover');
   console.log('PASS: imported v1 custom designs retain both Cover and None artwork choices');
 
@@ -592,7 +605,7 @@ async function main() {
   await cdp('DOM.setFileInputFiles',{nodeId:importNode,files:[userCassettePath]});
   await waitFor('reopened positioned Cassette',`theme.name==='User Cassette' && theme.version===2 && theme.now_playing.artwork==='cassette' && theme.now_playing.positions.some(item=>item.id==='play_pause')`);
   assert.deepEqual(JSON.parse(await evaluate('JSON.stringify(theme)')),cassetteExport);
-  await waitImages(beforeCassetteReopen,['playing'],480);
+  await waitImages(beforeCassetteReopen,['playing']);
   await screenshot('editor-positioned-cassette.png');
   console.log('PASS: real play/pause drag, numeric and keyboard adjustment, Cassette v2 export and file-input reopen preserve positions');
   if (screenshotDir) await writeFile(path.join(screenshotDir,'user-cassette-v2.json'),JSON.stringify(cassetteExport,null,2)+'\n');
@@ -618,55 +631,27 @@ async function main() {
 
   await loadPreset('vinyl');
   await waitFor('reset before vinyl',`theme.name==='Vinyl'`);
-  const beforeShort=await images();
-  await setControl('#height',320,'change');
-  await waitImages(beforeShort);
   await setControl('#status','playing','change');
   await setControl('#artwork select', 'vinyl');
-  await setControl('#artwork .field:nth-child(3) input', 64);
+  const beforeSize = await images();
+  await setControl('[data-path="now_playing.artwork_size"]', 64);
   await evaluate(`(() => { while(document.querySelector('#palette button')) document.querySelector('#palette button').click(); })()`);
   await setControl('#vinyl input[type=color]', '#fa04b0');
-  await setControl('#artwork .field:nth-child(2) select', 'left');
-  await waitFor('vinyl at left', `(() => {
-    const img=document.getElementById('playing-img');
-    return img?.complete && img.naturalWidth===240 && document.querySelector('#artwork select')?.value==='vinyl';
-  })()`);
-  // Wait for the debounced Go preview to finish, not only the DOM change.
-  await pause(450);
-  const left = await vinylCenter([250,4,176]);
-  assert.ok(left?.count > 25, 'left-aligned vinyl color not found in rendered image');
-  await setControl('#artwork .field:nth-child(2) select', 'right');
-  // The animation timer also publishes PNGs while playing: a changed URL
-  // alone is insufficient proof that the debounced alignment reached Go.
-  const right = await ready('right-aligned vinyl disc pixels', async () => {
-    const item = await vinylCenter([250,4,176]);
-    return item?.count > 25 && item.center - left.center > 80 ? item : false;
-  }, 6000);
-  assert.ok(right?.count > 25 && right.center - left.center > 80,
-    `vinyl artwork alignment did not move disc right: left=${JSON.stringify(left)} right=${JSON.stringify(right)}`);
-  console.log(`PASS: artwork alignment moved real vinyl disc center x=${left.center.toFixed(1)} -> ${right.center.toFixed(1)}`);
+  await waitImages(beforeSize, ['playing']);
+  const disc = await vinylCenter([250,4,176]);
+  assert.ok(disc?.count > 25 && Math.abs(disc.center - 120) < 10, 'expected a centered custom vinyl label');
 
-  // The animation timer must change vinyl pixels, not merely a seek label.
+  const beforeSeek = await images();
   await setControl('#position', 32);
-  await pause(450);
-  const firstHash = await vinylHash();
-  const firstPosition = await evaluate('positionMs');
-  const moved = await ready('playing vinyl rotation', async () => {
-    const hash = await vinylHash();
-    return hash !== firstHash ? hash : false;
-  }, 5000);
-  const secondPosition = await evaluate('positionMs');
-  assert.ok(moved !== firstHash && secondPosition > firstPosition,
-    'vinyl PNG did not rotate while its timer advanced');
-  console.log('PASS: playing vinyl artwork actually animates as position advances');
+  await waitImages(beforeSeek, ['playing']);
+  await checkStillPreview();
+  console.log('PASS: playback preview stays still between edits and accepts manual seeks');
 
+  const beforePause = await images();
   await setControl('#status', 'paused', 'change');
   await setControl('#position', 73);
-  await waitFor('paused at 01:13', `(() => document.getElementById('time-label').textContent === '01:13')()`);
-  await pause(400);
-  const stationaryHash = await vinylHash();
-  await pause(600);
-  assert.equal(await vinylHash(), stationaryHash, 'paused vinyl rendered different pixels without input');
+  await waitImages(beforePause, ['playing']);
+  await waitFor('paused at 01:13', "document.getElementById('time-label').textContent === '01:13'");
   await setControl('#track', '2', 'change');
   await waitFor('paused track switch resetting position', `(() => {
     return document.getElementById('track').value==='2' &&
@@ -677,11 +662,9 @@ async function main() {
   assert.equal(await evaluate('document.getElementById("time-label").textContent'), '00:00');
   console.log('PASS: paused track switch resets position to 00:00; playback stays paused');
 
-  const clicked = await evaluate(`(() => {
-    const preset=document.getElementById('preset');preset.value='vinyl';preset.dispatchEvent(new Event('change',{bubbles:true}));
-    document.getElementById('reset').click();return true;
-  })()`);
-  assert.ok(clicked);
+  const beforeReset = await images();
+  await evaluate("document.getElementById('reset').click()");
+  await waitImages(beforeReset, ['tracks','playing']);
   await waitFor('default reset in editor', `(() => {
     return document.querySelector('#identity input')?.value==='Vinyl' &&
       document.querySelector('#artwork select')?.value==='vinyl' &&
@@ -690,7 +673,7 @@ async function main() {
   })()`);
   await ready('Go-rendered default background after reset', async () => {
     const background=(await evaluate('theme.colors.background')).slice(1).match(/../g).map(value=>parseInt(value,16));
-    const sampled=await pixel('tracks',0,200);
+    const sampled=await pixel('tracks',0,0);
     return sampled.every((value,index)=>Math.abs(value-background[index])<=10) ? sampled : false;
   });
   // The selected demo track may have changed; check the theme background
