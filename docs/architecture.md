@@ -153,7 +153,7 @@ screen. `TrackLikeChanged` updates saved track IDs without changing playback.
 stay in the saved ID set so they can return after a library refresh. The
 reducer and storage adapters clone slices to keep earlier snapshots immutable.
 
-`TrackQueued` appends a valid library ID to the session's manual queue.
+`TrackQueued` appends a valid library ID unless it is already pending.
 The first request saves the current automatic track as an anchor. Playing
 requests preserves the source and shuffled order. The reducer skips IDs
 already played by request for the rest of that pass. Refresh removes
