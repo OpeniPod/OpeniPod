@@ -9,15 +9,20 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// SearchState is a session-only view over Library.Tracks. Playback continues
+// SearchState holds local matches or explicitly requested catalog results. Playback continues
 // to use the complete library, independently of the visible search results.
 type SearchState struct {
-	Query    string
-	Editing  bool
-	Results  []music.Track
-	Index    int
-	Keyboard SearchKeyboard
+	CatalogEnabled, Online bool
+	Searching, Downloading bool
+	Message                string
+	Query                  string
+	Editing                bool
+	Results                []music.Track
+	Index                  int
+	Keyboard               SearchKeyboard
 }
+
+func (s SearchState) Busy() bool { return s.Searching || s.Downloading }
 
 type SearchKeyboard uint8
 
@@ -52,6 +57,8 @@ func (SearchKeyboardChanged) isEvent() {}
 func (TextEntered) isEvent()           {}
 
 func refreshSearch(state AppState, keepSelection bool) AppState {
+	state.Search.Online = false
+	state.Search.Message = ""
 	selected := music.TrackID("")
 	if keepSelection && state.Search.Index >= 0 && state.Search.Index < len(state.Search.Results) {
 		selected = state.Search.Results[state.Search.Index].ID

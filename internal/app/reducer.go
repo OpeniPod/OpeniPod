@@ -46,6 +46,16 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		return playLikes(state, e.TrackID)
 	case BrowseItemActivated:
 		return activateBrowseItem(state, e)
+	case CatalogRequested:
+		return beginCatalog(state, e.Query)
+	case DownloadRequested:
+		return beginDownload(state, e.TrackID)
+	case LocalRequested:
+		if state.Screen == ScreenSearch && state.Search.Online {
+			return refreshSearch(state, false), nil
+		}
+	case catalogResult:
+		return finishCatalog(state, e)
 	case SearchOpened:
 		if state.Screen != ScreenTracks && state.Screen != ScreenSearch {
 			break
@@ -55,6 +65,9 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		return refreshSearch(state, true), nil
 	case SearchFocused:
 		if state.Screen == ScreenSearch {
+			if state.Search.Online {
+				state = refreshSearch(state, false)
+			}
 			state.Search.Editing = true
 		}
 	case SearchEditingFinished:
@@ -230,7 +243,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			state.Navigation.SettingsIndex = e.Index
 			valid = true
 		case ScreenSearch:
-			if e.Index < 0 || e.Index >= len(state.Search.Results) || state.Search.Results[e.Index].ID != e.TrackID {
+			if state.Search.Online || e.Index < 0 || e.Index >= len(state.Search.Results) || state.Search.Results[e.Index].ID != e.TrackID {
 				break
 			}
 			state.Search.Index = e.Index
@@ -288,7 +301,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		case ScreenSettings:
 			switch state.Navigation.SettingsIndex {
 			case SettingsUpdateLibrary:
-				if state.Library.Refreshing {
+				if state.Library.Refreshing || state.Search.Downloading {
 					break
 				}
 				state.Library.Refreshing = true
@@ -335,6 +348,9 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 			}
 			if state.Search.Index >= 0 && state.Search.Index < len(state.Search.Results) {
 				track := state.Search.Results[state.Search.Index]
+				if state.Search.Online {
+					return beginDownload(state, track.ID)
+				}
 				if index := trackIndex(state.Library.Tracks, track.ID); index >= 0 {
 					state.Navigation.TrackIndex = index
 					state.Queue.resetPass()
@@ -379,6 +395,9 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		}
 		if state.Screen == ScreenSearch {
 			state.Screen = ScreenTracks
+			if state.Search.Online {
+				state = refreshSearch(state, false)
+			}
 			state.Search.Editing = false
 			return state, nil
 		}
@@ -536,7 +555,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		state.Queue.prune(state.Library.Tracks)
 		state = refreshBrowse(state)
 		state = rebuildOrder(state, state.automaticTrackID(), "")
-		if state.Search.Results != nil || state.Screen == ScreenSearch {
+		if !state.Search.Online && (state.Search.Results != nil || state.Screen == ScreenSearch) {
 			state = refreshSearch(state, true)
 		}
 	case TrackArtworkLoaded:

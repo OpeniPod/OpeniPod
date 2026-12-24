@@ -70,6 +70,8 @@ type App struct {
 	state               AppState
 	player              Player
 	library             Library
+	catalog             Catalog
+	cancelSearch        context.CancelFunc
 	storage             Storage
 	input               Input
 	ui                  Renderer
@@ -279,7 +281,7 @@ func (a *App) Run(ctx context.Context) (runErr error) {
 	for {
 		// EOF drains buffered events and an in-flight explicit refresh.
 		// Quit or cancellation can still stop the worker.
-		if inputEventStream == nil && inputResultStream == nil && !a.state.Library.Refreshing {
+		if inputEventStream == nil && inputResultStream == nil && !a.state.Library.Refreshing && !a.state.Search.Busy() {
 			select {
 			case event, ok := <-playerEvents:
 				if !ok {
@@ -432,6 +434,10 @@ func (a *App) process(ctx context.Context, event Event) error {
 	previous := a.state.Settings
 	previousPlaybackStatus := a.state.Player.Status
 	next, commands := Reduce(a.state, event)
+	if a.cancelSearch != nil && (!next.Search.Searching || !next.Search.Online || next.Screen != ScreenSearch) {
+		a.cancelSearch()
+		a.cancelSearch = nil
+	}
 	a.state = next
 	a.updateTonearmTarget(event)
 	if previous.LastTrackID != next.Settings.LastTrackID || previous.LastPosition != next.Settings.LastPosition ||
@@ -576,6 +582,8 @@ func (a *App) execute(ctx context.Context, command command) error {
 		}
 	case cycleTheme:
 		return a.reloadThemes(ctx, true)
+	case catalogJob:
+		a.runCatalog(ctx, c)
 	case refreshLibrary:
 		a.logger.Debug("refreshing library", "component", "library", "operation", "refresh")
 		a.backgroundWorkers.Add(1)

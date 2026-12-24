@@ -9,6 +9,7 @@ cmd/player (desktop composition root)
    ├──> internal/app
    ├──> internal/desktop
    ├──> internal/player
+   ├──> internal/catalog
    ├──> internal/library
    ├──> internal/logging
    └──> internal/storage
@@ -17,6 +18,7 @@ internal/desktop ──> internal/app, internal/ui
 internal/ui      ──> internal/app
 internal/player  ──> internal/app, internal/music
 internal/storage ──> internal/app
+internal/catalog ──> internal/library, internal/music
 internal/library ──> internal/music
 internal/app     ──> internal/music
 ```
@@ -80,6 +82,14 @@ in-memory list and saved index. App logs
 recoverable error events and reports fatal failures once at the Run boundary,
 with component and operation context. Main preserves the failing exit status
 without logging the same error again.
+
+The optional catalog adapter receives a query only on an explicit online
+search. The app runs one catalog operation at a time on a cancellable worker.
+It discards late results after a return to local search. Download requests
+identify a displayed recording. The adapter verifies its metadata again
+and checks the temporary file for MP3 frames before publishing it without
+replacing existing files. Success triggers the regular library refresh.
+Only the local library supplies playable tracks.
 
 The Tracks screen keeps a bounded window of decoded thumbnails in
 `LibraryState`. App loads missing artwork on a cancellable worker and publishes
