@@ -332,6 +332,11 @@ func TestOnlineSearchControlsInEmptyLibrary(t *testing.T) {
 			t.Fatal("online result activates local playback")
 		}
 	}
+	s.Search.Results[0].MetadataOnly = true
+	if hasControlEvent(Controls(s), download) {
+		t.Fatal("metadata-only result has a download button")
+	}
+	s.Search.Results[0].MetadataOnly = false
 	s.Search.Downloading = true
 	if hasControlEvent(Controls(s), download) {
 		t.Fatal("download still enabled")

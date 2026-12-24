@@ -1,5 +1,5 @@
-// Package catalog searches Internet Archive for individual MP3 recordings
-// released under CC0 and downloads them into a local music directory.
+// Package catalog searches Internet Archive for audio metadata and downloads
+// eligible individual MP3 recordings into a local music directory.
 package catalog
 
 import (
@@ -53,9 +53,8 @@ type Client struct {
 	httpClient *http.Client
 }
 
-// Search returns eligible, single-MP3 archive items matching query. It checks
-// each candidate's item metadata before exposing it, including its exact CC0
-// license URL.
+// Search returns archive audio items matching query. Eligible single-MP3 CC0
+// items can be downloaded; other results expose metadata only.
 func (c Client) Search(ctx context.Context, query string) ([]music.Track, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -143,22 +142,21 @@ func (c Client) Search(ctx context.Context, query string) ([]music.Track, error)
 		}
 		successes++
 		item := resolved[i].item
-		if !item.eligible() {
-			continue
-		}
-		filename, ok := item.singleMP3()
-		if !ok {
-			continue
-		}
 		title := firstText(doc.Title, item.Metadata.Title)
 		if title == "" {
 			title = doc.Identifier
 		}
-		tracks = append(tracks, music.Track{
-			ID:     makeTrackID(doc.Identifier, filename),
+		track := music.Track{
 			Title:  title,
 			Artist: firstText(doc.Creator, item.Metadata.Creator, item.Metadata.Artist),
-		})
+		}
+		if filename, ok := item.singleMP3(); item.eligible() && ok {
+			track.ID = makeTrackID(doc.Identifier, filename)
+		} else {
+			track.MetadataOnly = true
+			track.ID = music.TrackID("info:" + doc.Identifier)
+		}
+		tracks = append(tracks, track)
 	}
 	if err := ctx.Err(); err != nil {
 		return tracks, err
@@ -346,7 +344,7 @@ func (c Client) client() *http.Client {
 func archiveQuery(query string) string {
 	query = strings.ReplaceAll(query, `\`, `\\`)
 	query = strings.ReplaceAll(query, `"`, `\"`)
-	return `mediatype:audio AND (licenseurl:"` + cc0HTTP + `" OR licenseurl:"` + cc0HTTPS + `") AND (title:"` + query + `" OR creator:"` + query + `")`
+	return `mediatype:audio AND (title:"` + query + `" OR creator:"` + query + `")`
 }
 
 func safeArchiveRedirect(target *url.URL) bool {

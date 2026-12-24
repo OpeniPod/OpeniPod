@@ -136,3 +136,13 @@ func TestLeavingCatalogCancelsSearchWithoutBlockingRefresh(t *testing.T) {
 		t.Fatal("leaving online search did not cancel the request")
 	}
 }
+
+func TestMetadataOnlyCannotDownload(t *testing.T) {
+	s := AppState{Screen: ScreenSearch, Search: SearchState{Online: true,
+		Results: []music.Track{{ID: "item", MetadataOnly: true}}}}
+	for _, event := range []Event{SelectPressed{}, DownloadRequested{TrackID: "item"}} {
+		if next, cmds := Reduce(s, event); next.Search.Busy() || len(cmds) != 0 {
+			t.Fatal("metadata-only result triggered a download")
+		}
+	}
+}
