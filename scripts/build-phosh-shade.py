@@ -12,7 +12,7 @@ from typing import Iterable
 
 
 RESOURCE_ROOT = "/mobi/phosh/ui/"
-RESOURCE_NAMES = ("top-panel.ui", "settings.ui", "quick-settings.ui", "power-menu.ui")
+RESOURCE_NAMES = ("top-panel.ui", "settings.ui", "audio-settings.ui", "quick-settings.ui", "power-menu.ui")
 QUICK_SETTING_NAMES = {
     "wwaninfo",
     "wifiinfo",
@@ -185,6 +185,30 @@ def transform_settings(root: ET.Element) -> None:
     visible.text = "0"
 
 
+def transform_audio_settings(root: ET.Element) -> None:
+    resource = "audio-settings.ui"
+    template = _template(root, resource, "PhoshAudioSettings")
+    details = template.find(".//object[@class='GtkRevealer']/child/object[@class='GtkBox']")
+    if details is None:
+        raise _fail(resource, "missing audio details")
+    children = details.findall("child")
+    widgets = _direct_objects(details)
+    if len(children) != 4 or len(widgets) != 4:
+        raise _fail(resource, "unsupported audio details layout")
+    outputs, inputs, separator, button = widgets
+    if (
+        outputs.get("id") != "box_audio_output_devices"
+        or inputs.get("id") != "box_audio_input_devices"
+        or separator.get("class") != "GtkSeparator"
+        or button.get("class") != "GtkButton"
+        or _prop_text(button, "action-name") != "panel.launch-mobile-panel"
+        or _prop_text(button, "action-target") != '("sound", [<"">])'
+    ):
+        raise _fail(resource, "unsupported sound settings shortcut")
+    for child in children[2:]:
+        details.remove(child)
+
+
 def _require_exact_direct_content(
     obj: ET.Element,
     resource: str,
@@ -260,6 +284,7 @@ def transform_power_menu(root: ET.Element) -> None:
 TRANSFORMERS = {
     "top-panel.ui": transform_top_panel,
     "settings.ui": transform_settings,
+    "audio-settings.ui": transform_audio_settings,
     "quick-settings.ui": transform_quick_settings,
     "power-menu.ui": transform_power_menu,
 }
@@ -324,7 +349,7 @@ def write_overrides(output: Path, documents: dict[str, bytes]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--library", type=Path, required=True, help="installed libphosh shared library")
-    parser.add_argument("--output", type=Path, required=True, help="new or empty directory for the four .ui files")
+    parser.add_argument("--output", type=Path, required=True, help="new or empty directory for the generated .ui files")
     args = parser.parse_args(argv)
     try:
         check_output_directory(args.output)
