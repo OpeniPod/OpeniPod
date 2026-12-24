@@ -75,16 +75,25 @@ type NowPlaying struct {
 // Theme is a complete validated theme file. Only version 2 uses positions.
 // Font sizes and geometry are logical units at the reference display scale.
 type Theme struct {
-	Version        int        `json:"version"`
-	Name           string     `json:"name"`
-	Colors         Colors     `json:"colors"`
-	BodySize       int        `json:"body_size"`
-	SmallSize      int        `json:"small_size"`
-	TitleSize      int        `json:"title_size"`
-	Margin         int        `json:"margin"`
-	TrackRowHeight int        `json:"track_row_height"`
-	TrackGap       int        `json:"track_gap"`
-	NowPlaying     NowPlaying `json:"now_playing"`
+	Version         int        `json:"version"`
+	Name            string     `json:"name"`
+	BackgroundStyle string     `json:"background_style,omitempty"`
+	Colors          Colors     `json:"colors"`
+	BodySize        int        `json:"body_size"`
+	SmallSize       int        `json:"small_size"`
+	TitleSize       int        `json:"title_size"`
+	Margin          int        `json:"margin"`
+	TrackRowHeight  int        `json:"track_row_height"`
+	TrackGap        int        `json:"track_gap"`
+	NowPlaying      NowPlaying `json:"now_playing"`
+}
+
+// UsesCassetteBackground preserves the artwork-based default of older themes.
+func (t Theme) UsesCassetteBackground() bool {
+	if t.BackgroundStyle == "" {
+		return t.NowPlaying.Artwork == "cassette"
+	}
+	return t.BackgroundStyle == "cassette"
 }
 
 // Default provides the built-in vinyl-first player design.
@@ -211,6 +220,11 @@ func Validate(t Theme) error {
 		if entry.value < entry.min || entry.value > entry.max {
 			return fmt.Errorf("%s must be between %d and %d", entry.field, entry.min, entry.max)
 		}
+	}
+	switch t.BackgroundStyle {
+	case "", "vinyl", "cassette":
+	default:
+		return fmt.Errorf("background_style %q must be vinyl or cassette", t.BackgroundStyle)
 	}
 	switch t.NowPlaying.Artwork {
 	case "none", "cover", "vinyl", "cassette":
@@ -341,10 +355,14 @@ func validateJSONShape(dec *json.Decoder, typ reflect.Type) error {
 			return fmt.Errorf("expected object for %s", typ.Name())
 		}
 		fields := make(map[string]reflect.Type, typ.NumField())
+		optional := make(map[string]bool)
 		for i := 0; i < typ.NumField(); i++ {
 			field := typ.Field(i)
-			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			name, option, _ := strings.Cut(field.Tag.Get("json"), ",")
 			fields[name] = field.Type
+			if option == "omitempty" {
+				optional[name] = true
+			}
 		}
 		seen := make(map[string]bool, len(fields))
 		for dec.More() {
@@ -372,8 +390,7 @@ func validateJSONShape(dec *json.Decoder, typ reflect.Type) error {
 			return err
 		}
 		for name := range fields {
-			// Validate checks the version-specific presence of positions.
-			if !seen[name] && !(typ == reflect.TypeOf(NowPlaying{}) && name == "positions") {
+			if !seen[name] && !optional[name] {
 				return fmt.Errorf("missing required field %q", name)
 			}
 		}

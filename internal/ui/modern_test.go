@@ -364,10 +364,13 @@ func TestModernNowPlayingOrderedBlocksAndControlsDisjoint(t *testing.T) {
 					if !layout.modern {
 						t.Fatal("theme did not activate modern layout")
 					}
-					leftGap := layout.playPause.Min.X - layout.previous.Max.X
-					rightGap := layout.next.Min.X - layout.playPause.Max.X
-					if leftGap != 5 || rightGap != leftGap {
-						t.Errorf("transport buttons are not evenly spaced: previous gap=%d, next gap=%d", leftGap, rightGap)
+					row := []image.Rectangle{layout.repeatButton, layout.previous, layout.playPause, layout.next, layout.shuffleButton}
+					for i, button := range row {
+						center := button.Min.Add(button.Max).Div(2)
+						want := image.Pt((2*i+1)*ScreenWidth/10, (layout.transportTop+layout.transportBottom)/2)
+						if center != want {
+							t.Errorf("transport button %d centered at %v, want %v", i, center, want)
+						}
 					}
 					// Seek is an old JSON block, not a row; transport was ordered first.
 					if layout.playPause.Min.Y >= layout.metadata.Min.Y {

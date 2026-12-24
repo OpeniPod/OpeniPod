@@ -33,6 +33,7 @@ import (
 
 const (
 	defaultPort    = 8765
+	previewScale   = 3
 	minPreviewH    = 320
 	maxPreviewH    = 720
 	previewSeconds = 180
@@ -339,6 +340,9 @@ func demoArtwork(track int) image.Image {
 }
 
 func previewState(t theme.Theme, opt previewOptions) app.AppState {
+	// Render a settled snapshot even at position zero. Only the player
+	// animates the exported theme, which keeps its original motion setting.
+	t.NowPlaying.Animate = false
 	return app.AppState{
 		ThemesEnabled: true,
 		Artwork:       demoArtwork(opt.track),
@@ -378,9 +382,12 @@ func (p *previewRenderer) render(t theme.Theme, opt previewOptions) ([]byte, err
 		}
 		surface.display = display
 	}
-	frame := surface.display.RenderSize(previewState(t, opt), image.Pt(ui.ScreenWidth, opt.height))
+	// Keep placements in player coordinates, including on high-DPI displays.
+	logical := image.Pt(ui.ScreenWidth, opt.height)
+	frame := surface.display.RenderPixels(previewState(t, opt), logical, logical.Mul(previewScale))
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, frame); err != nil {
+	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := encoder.Encode(&encoded, frame); err != nil {
 		return nil, err
 	}
 	return encoded.Bytes(), nil

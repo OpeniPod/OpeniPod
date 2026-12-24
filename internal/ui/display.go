@@ -1164,7 +1164,7 @@ func (d *Display) renderPixels(img *image.RGBA, state app.AppState, logicalSize,
 		contentBounds := scaleRect(image.Rect(0, 0, ScreenWidth, logicalSize.Y), scaleX, scaleY)
 		content = image.NewRGBA(contentBounds)
 	}
-	d.drawBackground(content, layout, activeTheme(state).NowPlaying.Artwork == "cassette")
+	d.drawBackground(content, layout, activeTheme(state).UsesCassetteBackground())
 
 	popupOpen := state.Screen == app.ScreenNowPlaying && state.TrackOptions != app.TrackOptionsClosed
 	if state.Screen == app.ScreenHome || popupOpen {
