@@ -31,10 +31,6 @@ func layoutQueueRows(layout *screenLayout, state app.AppState) {
 		})
 	}
 	layout.queuePageRows = pageRows
-	layout.queuePrevious = image.Rect(margin, layout.contentBottom-25, 82, layout.contentBottom)
-	layout.queueNext = image.Rect(158, layout.contentBottom-25, contentRight, layout.contentBottom)
-	layout.queueCanPageUp = start > 0
-	layout.queueCanPageDown = end < len(entries)
 }
 
 func (d *Display) renderQueue(img *image.RGBA, state app.AppState, layout screenLayout) {
@@ -72,16 +68,6 @@ func (d *Display) renderQueue(img *image.RGBA, state app.AppState, layout screen
 			textX, row.Min.Y+28, colorMuted)
 	}
 
-	if layout.queueCanPageUp {
-		d.drawButton(img, layout.queuePrevious, "UP", colorText)
-	} else {
-		d.drawButton(img, layout.queuePrevious, "UP", colorMuted)
-	}
-	if layout.queueCanPageDown {
-		d.drawButton(img, layout.queueNext, "DOWN", colorText)
-	} else {
-		d.drawButton(img, layout.queueNext, "DOWN", colorMuted)
-	}
 	start := selected / layout.queuePageRows * layout.queuePageRows
 	end := min(start+layout.queuePageRows, len(entries))
 	d.drawText(img, d.smallFace, fmt.Sprintf("%d–%d / %d", start+1, end, len(entries)),

@@ -36,10 +36,6 @@ func layoutFavoriteRows(layout *screenLayout, state app.AppState) {
 		})
 	}
 	layout.favoritePageRows = pageRows
-	layout.favoritePrevious = image.Rect(margin, layout.contentBottom-25, 82, layout.contentBottom)
-	layout.favoriteNext = image.Rect(158, layout.contentBottom-25, contentRight, layout.contentBottom)
-	layout.favoriteCanPageUp = start > 0
-	layout.favoriteCanPageDown = end < len(tracks)
 }
 
 func trackFavoriteBounds(row image.Rectangle) image.Rectangle {
@@ -103,16 +99,6 @@ func (d *Display) renderFavorites(img *image.RGBA, state app.AppState, layout sc
 		d.renderFavoriteHeart(img, favoriteHeartBounds(row), true)
 	}
 
-	if layout.favoriteCanPageUp {
-		d.drawButton(img, layout.favoritePrevious, "UP", colorText)
-	} else {
-		d.drawButton(img, layout.favoritePrevious, "UP", colorMuted)
-	}
-	if layout.favoriteCanPageDown {
-		d.drawButton(img, layout.favoriteNext, "DOWN", colorText)
-	} else {
-		d.drawButton(img, layout.favoriteNext, "DOWN", colorMuted)
-	}
 	start := selected / layout.favoritePageRows * layout.favoritePageRows
 	end := min(start+layout.favoritePageRows, len(tracks))
 	d.drawText(img, d.smallFace, fmt.Sprintf("%d–%d / %d", start+1, end, len(tracks)),

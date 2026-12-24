@@ -42,7 +42,7 @@ func TestHomeSectionsScrollWithoutOverlappingRows(t *testing.T) {
 	}
 }
 
-func TestBrowseControlsCarryStableIdentityAndPageByAbsoluteIndex(t *testing.T) {
+func TestBrowseControlsCarryStableIdentityAndPageSwipeUsesAbsoluteIndex(t *testing.T) {
 	state := app.AppState{
 		Screen: app.ScreenArtists,
 		Browse: app.BrowseState{Artists: make([]app.ArtistGroup, 10)},
@@ -64,8 +64,8 @@ func TestBrowseControlsCarryStableIdentityAndPageByAbsoluteIndex(t *testing.T) {
 	if !reflect.DeepEqual(got, []int{0, 1, 2, 3}) {
 		t.Fatalf("visible artist indexes = %v, want first page 0-3", got)
 	}
-	if !hasControlEvent(controls, app.Scroll{Delta: 4}) || hasControlEvent(controls, app.Scroll{Delta: -4}) {
-		t.Fatal("artist pager does not expose the expected next page")
+	if area, rows := PageSwipe(state, image.Pt(ScreenWidth, ScreenHeight)); area.Empty() || rows != layout.browsePageRows {
+		t.Fatalf("artist page swipe = %v, %d rows; want a viewport with %d rows", area, rows, layout.browsePageRows)
 	}
 
 	state.Browse.ArtistIndex = 5
@@ -144,7 +144,7 @@ func TestBrowseRendersEmptyAndResponsiveLayouts(t *testing.T) {
 		layout := layoutForSize(state, size.Y)
 		controls := ControlsForSize(state, size)
 		for i, row := range layout.browseRows {
-			if row.Bounds.Dy() != custom.TrackRowHeight || row.Bounds.Max.Y > layout.browsePrevious.Min.Y {
+			if row.Bounds.Dy() != custom.TrackRowHeight || row.Bounds.Max.Y > layout.contentBottom-25 {
 				t.Errorf("browse row geometry at %v is invalid: %v", size, row.Bounds)
 			}
 			if i > 0 && !row.Bounds.Intersect(layout.browseRows[i-1].Bounds).Empty() {

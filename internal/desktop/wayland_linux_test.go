@@ -142,3 +142,27 @@ func BenchmarkCairoAnimation(b *testing.B) {
 		dst = updateCairoPixels(dst, frame, dirty)
 	}
 }
+
+func TestSearchInputFocusAndUTF8Cursor(t *testing.T) {
+	var focus, updates int
+	w := gtkWindow{im: 1, api: &gtkAPI{
+		imFocusIn:  func(uintptr) { focus++ },
+		imFocusOut: func(uintptr) { focus-- },
+		imSurrounding: func(_ uintptr, query string, size, cursor int32) {
+			updates++
+			if int(size) != len(query) || cursor != size {
+				t.Fatalf("cursor must follow UTF-8 bytes: %q, %d/%d", query, cursor, size)
+			}
+		},
+	}}
+	w.syncSearch(true, "")
+	w.syncSearch(true, "mayot-клип")
+	w.syncSearch(true, "mayot-клип")
+	if focus != 1 || updates != 2 {
+		t.Fatalf("focus %d, updates %d", focus, updates)
+	}
+	w.syncSearch(false, "")
+	if focus != 0 {
+		t.Fatal("leaving search did not dismiss the keyboard")
+	}
+}

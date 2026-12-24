@@ -91,7 +91,7 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		if state.Screen == ScreenSearch && state.Search.Editing {
 			runes := []rune(state.Search.Query)
 			if len(runes) > 0 {
-				state.Search.Query = string(runes[:len(runes)-1])
+				state.Search.Query = string(runes[:max(0, len(runes)-max(1, e.Count))])
 				return refreshSearch(state, false), nil
 			}
 		}
@@ -201,7 +201,10 @@ func Reduce(state AppState, event Event) (AppState, []command) {
 		case ScreenFavorites:
 			state.Navigation.FavoriteIndex = clamp(state.Navigation.FavoriteIndex+e.Delta, 0, max(0, len(state.LikedTracks())-1))
 		case ScreenSearch:
-			state.Search.Editing = false
+			// A page swipe keeps the same viewport and keyboard focus.
+			if e.VisibleRows == 0 {
+				state.Search.Editing = false
+			}
 			state.Search.Index = clamp(state.Search.Index+e.Delta, 0, max(0, len(state.Search.Results)-1))
 		case ScreenSettings:
 			state.Navigation.SettingsIndex = clamp(state.Navigation.SettingsIndex+e.Delta, 0, state.SettingsItemCount()-1)

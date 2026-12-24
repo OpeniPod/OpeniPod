@@ -130,6 +130,85 @@ func TestWindowPresentsAndRepaintsLatestState(t *testing.T) {
 	}
 }
 
+func TestNativeSearchKeyboardKeepsScaleAndShrinksResultViewport(t *testing.T) {
+	window, _ := newTestWindow(t)
+	window.nativeKeyboard = true
+	window.size = image.Pt(720, 1280)
+	tracks := make([]music.Track, 8)
+	for i := range tracks {
+		tracks[i] = music.Track{ID: music.TrackID(fmt.Sprintf("track-%d", i)), Title: "Song"}
+	}
+	state := app.AppState{
+		Screen:  app.ScreenSearch,
+		Search:  app.SearchState{Results: tracks},
+		Library: app.LibraryState{Tracks: tracks},
+	}
+	if err := window.Render(state); err != nil {
+		t.Fatal(err)
+	}
+	fullCanvas := window.logicalSize
+	fullControls := window.controls
+	state.Search.Editing = true
+	if err := window.Render(state); err != nil {
+		t.Fatal(err)
+	}
+	if err := window.resizeWithScale(image.Pt(720, 640), 1); err != nil {
+		t.Fatal(err)
+	}
+	shortCanvas := window.logicalSize
+	if shortCanvas.X != fullCanvas.X {
+		t.Fatalf("logical width changed while opening keyboard: %d -> %d", fullCanvas.X, shortCanvas.X)
+	}
+	if shortCanvas.Y >= fullCanvas.Y {
+		t.Fatalf("keyboard did not shorten logical canvas: %v -> %v", fullCanvas, shortCanvas)
+	}
+	if shortCanvas != image.Pt(240, 213) {
+		t.Fatalf("short keyboard canvas = %v, want (240,213)", shortCanvas)
+	}
+	findSearchField := func(controls []ui.Control) image.Rectangle {
+		for _, control := range controls {
+			if _, ok := control.Event.(app.SearchFocused); ok {
+				return control.Bounds
+			}
+		}
+		t.Fatal("search field has no hit target")
+		return image.Rectangle{}
+	}
+	if got, want := findSearchField(window.controls), findSearchField(fullControls); got != want {
+		t.Fatalf("search field hit target changed after resize: %v -> %v", want, got)
+	}
+	firstResultBounds := func(controls []ui.Control) image.Rectangle {
+		for _, control := range controls {
+			if activated, ok := control.Event.(app.ItemActivated); ok && activated.Screen == app.ScreenSearch && activated.Index == 0 {
+				return control.Bounds
+			}
+		}
+		t.Fatal("first result has no hit target")
+		return image.Rectangle{}
+	}
+	if got, want := firstResultBounds(window.controls), firstResultBounds(fullControls); got != want {
+		t.Fatalf("first result hit target changed after resize: %v -> %v", want, got)
+	}
+	visibleRows := 0
+	for _, control := range window.controls {
+		if activated, ok := control.Event.(app.ItemActivated); ok && activated.Screen == app.ScreenSearch {
+			visibleRows++
+			if control.Bounds.Max.Y > shortCanvas.Y {
+				t.Errorf("search result hit target extends below viewport: %v, canvas %v", control.Bounds, shortCanvas)
+			}
+		}
+	}
+	fullRows := 0
+	for _, control := range fullControls {
+		if activated, ok := control.Event.(app.ItemActivated); ok && activated.Screen == app.ScreenSearch {
+			fullRows++
+		}
+	}
+	if visibleRows >= fullRows {
+		t.Fatalf("short viewport kept %d result targets, full viewport had %d", visibleRows, fullRows)
+	}
+}
+
 func TestWindowResizeFillsSurfaceAndCentersWideContent(t *testing.T) {
 	window, native := newTestWindow(t)
 	if err := window.Render(app.AppState{}); err != nil {

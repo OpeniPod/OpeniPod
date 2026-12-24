@@ -31,19 +31,24 @@ const (
 type gtkCallbacks struct {
 	Size func(width, height, scale int)
 	// Key receives the GDK/XKB key symbol and unmodified GDK modifier masks.
-	Key     func(keyval, state uint32) bool
-	Pointer func(x, y float64, kind int) bool
-	Leave   func()
-	Scroll  func(delta int) bool
-	Blur    func()
-	Close   func()
-	Draw    func(cr uintptr)
+	Key       func(keyval, state uint32) bool
+	Commit    func(string)
+	Backspace func(int)
+	Pointer   func(x, y float64, kind int) bool
+	Leave     func()
+	Scroll    func(delta int) bool
+	Blur      func()
+	Close     func()
+	Draw      func(cr uintptr)
 }
 
 type gtkWindow struct {
 	api             *gtkAPI
 	window          uintptr
 	drawingArea     uintptr
+	im              uintptr
+	editing         bool
+	query           string
 	callbacks       gtkCallbacks
 	idleCallback    uintptr
 	idleQueued      atomic.Bool
@@ -52,6 +57,15 @@ type gtkWindow struct {
 }
 
 type gtkAPI struct {
+	widgetGetWindow          func(uintptr) uintptr
+	imNew                    func() uintptr
+	imSetWindow              func(uintptr, uintptr)
+	imUsePreedit             func(uintptr, int32)
+	imSurrounding            func(uintptr, string, int32, int32)
+	imFocusIn                func(uintptr)
+	imFocusOut               func(uintptr)
+	unref                    func(uintptr)
+	strlen                   func(*byte) uintptr
 	setAllowedBackends       func(string)
 	initCheck                func(uintptr, uintptr) int32
 	windowNew                func(int32) uintptr
@@ -148,6 +162,24 @@ func openGTK(width, height int, maximized bool, callbacks gtkCallbacks) (*gtkWin
 	})
 	w.api.widgetShowAll(w.window)
 	w.api.widgetGrabFocus(w.drawingArea)
+	if maximized {
+		w.im = w.api.imNew()
+		w.api.imSetWindow(w.im, w.api.widgetGetWindow(w.drawingArea))
+		w.api.imUsePreedit(w.im, 0)
+		w.api.signalConnectData(w.im, "commit", purego.NewCallback(func(_ uintptr, text *byte, _ uintptr) {
+			if w.editing {
+				w.callbacks.Commit(string(unsafe.Slice(text, w.api.strlen(text))))
+			}
+		}), 0, 0, 0)
+		w.api.signalConnectData(w.im, "delete-surrounding", purego.NewCallback(func(_ uintptr, offset, count int32, _ uintptr) int32 {
+			// The player keeps its cursor at the end of the search query.
+			if !w.editing || count <= 0 || offset != -count {
+				return 0
+			}
+			w.callbacks.Backspace(int(count))
+			return 1
+		}), 0, 0, 0)
+	}
 	w.emitSize()
 	return w, nil
 }
@@ -164,6 +196,15 @@ func loadGTK() {
 		fn   any
 	}{
 		{"gdk_set_allowed_backends", &a.setAllowedBackends},
+		{"gtk_widget_get_window", &a.widgetGetWindow},
+		{"gtk_im_multicontext_new", &a.imNew},
+		{"gtk_im_context_set_client_window", &a.imSetWindow},
+		{"gtk_im_context_set_use_preedit", &a.imUsePreedit},
+		{"gtk_im_context_set_surrounding", &a.imSurrounding},
+		{"gtk_im_context_focus_in", &a.imFocusIn},
+		{"gtk_im_context_focus_out", &a.imFocusOut},
+		{"g_object_unref", &a.unref},
+		{"strlen", &a.strlen},
 		{"gtk_init_check", &a.initCheck},
 		{"gtk_window_new", &a.windowNew},
 		{"gtk_window_set_title", &a.windowSetTitle},
@@ -263,7 +304,16 @@ func (w *gtkWindow) connectSignals() error {
 		{w.drawingArea, "notify::scale-factor", func(_ uintptr, _ uintptr, _ uintptr) {
 			w.emitSize()
 		}},
+		{w.drawingArea, "focus-in-event", func(_ uintptr, _ uintptr, _ uintptr) int32 {
+			if w.editing {
+				w.api.imFocusIn(w.im)
+			}
+			return 0
+		}},
 		{w.drawingArea, "focus-out-event", func(_ uintptr, _ uintptr, _ uintptr) int32 {
+			if w.editing {
+				w.api.imFocusOut(w.im)
+			}
 			if w.callbacks.Blur != nil {
 				w.callbacks.Blur()
 			}
@@ -383,7 +433,32 @@ func (w *gtkWindow) queueDraw() {
 	}
 }
 
+// syncSearch runs on the GTK thread, outside the renderer lock.
+func (w *gtkWindow) syncSearch(editing bool, query string) {
+	if w.im == 0 || w.destroyed.Load() {
+		return
+	}
+	if editing != w.editing {
+		w.editing = editing
+		if !editing {
+			w.api.imFocusOut(w.im)
+			return
+		}
+		w.api.imFocusIn(w.im)
+	} else if !editing || query == w.query {
+		return
+	}
+	w.query = query
+	w.api.imSurrounding(w.im, query, int32(len(query)), int32(len(query)))
+}
+
 func (w *gtkWindow) close() {
+	if w.im != 0 {
+		w.editing = false
+		w.api.imSetWindow(w.im, 0)
+		w.api.unref(w.im)
+		w.im = 0
+	}
 	if w.destroyed.Swap(true) {
 		return
 	}
