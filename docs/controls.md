@@ -160,8 +160,9 @@ keyboard is hidden; physical volume keys retain their system-volume function.
 
 Open **Tracks → Search**, type a title or artist such as `piano`, then tap
 **ONLINE**. Typing searches local files. Only tapping **ONLINE** sends the
-query to Internet Archive. The player checks for individual MP3 recordings
-marked CC0. The catalog is limited and may have no matches for a given song.
+query to Internet Archive. Results include titles and artists regardless of license.
+**Info only** identifies entries without a downloadable single CC0 MP3.
+The catalog is limited and may have no matches for a given song.
 No account or API key is needed.
 
 Tap **Download** next to a result, or select it with the arrow keys and press

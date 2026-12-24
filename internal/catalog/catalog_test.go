@@ -18,16 +18,19 @@ import (
 	"github.com/OpeniPod/OpeniPod/internal/music"
 )
 
-func TestSearchKeepsOnlySingleTrackExactCC0Items(t *testing.T) {
+func TestSearchReturnsDownloadableCC0AndMetadataOnlyItems(t *testing.T) {
 	var metadataCalls atomic.Int32
 	client := fixtureClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/advancedsearch.php":
 			query := r.URL.Query().Get("q")
-			for _, required := range []string{cc0HTTP, cc0HTTPS, `title:"Blue \"Note\""`} {
+			for _, required := range []string{`mediatype:audio`, `title:"Blue \"Note\""`} {
 				if !strings.Contains(query, required) {
 					t.Errorf("search query %q does not include %q", query, required)
 				}
+			}
+			if strings.Contains(query, "licenseurl:") {
+				t.Errorf("search query %q unexpectedly filters licenses", query)
 			}
 			_, _ = fmt.Fprint(w, `{"response":{"docs":[
 				{"identifier":"cc0-http","title":"Morning","creator":"Band A"},
@@ -57,14 +60,20 @@ func TestSearchKeepsOnlySingleTrackExactCC0Items(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tracks) != 2 {
-		t.Fatalf("Search returned %d tracks, want 2: %+v", len(tracks), tracks)
+	if len(tracks) != 4 {
+		t.Fatalf("Search returned %d tracks, want 4: %+v", len(tracks), tracks)
 	}
 	if tracks[0].ID != makeTrackID("cc0-http", "one.mp3") || tracks[0].Title != "Morning" || tracks[0].Artist != "Band A" {
 		t.Fatalf("first track = %+v", tracks[0])
 	}
 	if tracks[1].ID != makeTrackID("cc0-https", "evening.mp3") || tracks[1].Artist != "Band B" {
 		t.Fatalf("second track = %+v", tracks[1])
+	}
+	if tracks[0].MetadataOnly || !tracks[2].MetadataOnly || tracks[2].ID != "info:by-license" || tracks[2].Title != "Unlicensed" || tracks[2].Path != "" {
+		t.Fatalf("third track = %+v, want metadata-only result", tracks[2])
+	}
+	if tracks[3].ID != "info:album" || tracks[3].Title != "Album" || tracks[3].Artist != "Band C" || tracks[3].Path != "" {
+		t.Fatalf("fourth track = %+v, want metadata-only result", tracks[3])
 	}
 	if got := metadataCalls.Load(); got != 4 {
 		t.Fatalf("metadata requests = %d, want 4", got)

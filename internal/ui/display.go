@@ -542,6 +542,9 @@ func controlsForSize(state app.AppState, size image.Point) []Control {
 		if state.Search.Online {
 			if !state.Search.Busy() && !state.Library.Refreshing {
 				for _, row := range layout.searchRows {
+					if state.Search.Results[row.Index].MetadataOnly {
+						continue
+					}
 					controls = append(controls, Control{
 						Bounds: downloadButton(row.Bounds).Add(image.Pt(contentOffset, 0)),
 						Event:  app.DownloadRequested{TrackID: state.Search.Results[row.Index].ID},
@@ -1417,6 +1420,10 @@ func (d *Display) renderSearch(img *image.RGBA, state app.AppState, layout scree
 				w := button.Min.X - row.Min.X - 10
 				d.drawText(img, d.bodyFace, d.fitText(track.Title, w, d.bodyFace), row.Min.X+4, row.Min.Y+14, colorText)
 				d.drawText(img, d.smallFace, d.fitText(track.Artist, w, d.smallFace), row.Min.X+4, row.Min.Y+28, colorMuted)
+				if track.MetadataOnly {
+					d.drawText(img, d.smallFace, "Info only", button.Min.X+5, row.Min.Y+20, colorMuted)
+					continue
+				}
 				c := colorText
 				if state.Search.Busy() || state.Library.Refreshing {
 					c = colorMuted

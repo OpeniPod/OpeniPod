@@ -62,7 +62,7 @@ func beginDownload(s AppState, id music.TrackID) (AppState, []command) {
 		return s, nil
 	}
 	i := trackIndex(v.Results, id)
-	if i < 0 {
+	if i < 0 || v.Results[i].MetadataOnly {
 		return s, nil
 	}
 	v.Index = i
@@ -92,14 +92,14 @@ func finishCatalog(s AppState, r catalogResult) (AppState, []command) {
 	switch {
 	case len(r.tracks) > 0:
 		v.Results = r.tracks
-		v.Message = "Internet Archive · CC0"
+		v.Message = "Internet Archive"
 		if r.err != nil {
-			v.Message = "Partial results · CC0"
+			v.Message = "Partial results"
 		}
 	case r.err != nil:
 		v.Message = "Search failed. Check connection"
 	default:
-		v.Message = "No CC0 matches"
+		v.Message = "No matches"
 	}
 	return s, nil
 }
