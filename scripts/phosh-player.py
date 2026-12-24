@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 SHELL = "mobi.phosh.Shell.service"
 PLAYER = "openipod-panel.service"
 MODULE = "openipod-phosh-panel.so"
-SHADE = ["shade/" + f + ".ui" for f in ("quick-settings", "power-menu", "settings", "top-panel")]
+SHADE = ["shade/" + f + ".ui" for f in ("quick-settings", "power-menu", "settings", "top-panel", "audio-settings")]
 # Values use the normal form printed by gsettings get.
 SETTINGS = {
     "org.gnome.desktop.interface show-battery-percentage": "true",
@@ -127,6 +127,9 @@ def configure(home, action):
         saved = json.loads(manifest.read_text())
         require(set(saved["previous"]) == set(SETTINGS) and saved["version"] == 1,
                 "unrecognized backup, inspect before continuing")
+        # Older profiles left the audio menu entirely to Phosh.
+        if set(saved["hashes"]) == set(files) - {"shade/audio-settings.ui"}:
+            files.remove("shade/audio-settings.ui")
         for path, body in units.items():
             require((not path.exists() and action == "remove") or path.read_text() == body,
                     f"unit changed: {path}")

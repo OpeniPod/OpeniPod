@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the dedicated session in a temporary home without a live user bus."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
@@ -88,6 +89,19 @@ class DedicatedSession(unittest.TestCase):
         self.configure("remove")
         self.assertEqual(self.values, self.original)
         self.assertFalse(self.service.exists() or self.dropin.exists() or self.root.exists())
+
+    def test_remove_profile_from_before_audio_override(self):
+        self.configure("install")
+        manifest = self.root / "install.json"
+        saved = json.loads(manifest.read_text())
+        audio = "shade/audio-settings.ui"
+        del saved["hashes"][audio]
+        manifest.write_text(json.dumps(saved))
+        with self.assertRaisesRegex(RuntimeError, "unexpected files"):
+            self.configure("remove")
+        (self.root / audio).unlink()
+        self.configure("remove")
+        self.assertFalse(self.root.exists())
 
     def test_preserve_manual_edits(self):
         self.configure("install")

@@ -10,8 +10,9 @@ Wi-Fi toggle, flashlight, orientation lock, screen lock and power off. Phosh
 hides controls whose hardware is missing. Cellular, Bluetooth, VPN and extra
 plugin controls, the Settings button and app overview stay hidden. The Wi-Fi
 tile toggles Wi-Fi. Its long press does not open Settings. This profile removes
-the emergency-call shortcut from the power menu. **Use a spare player and
-keep a separate phone for calls.**
+the Sound Settings shortcut from the volume menu and the emergency-call
+shortcut from the power menu. **Use a spare player and keep a separate phone
+for calls.**
 
 This profile limits the visible interface. It does not isolate applications
 or disable radios, SSH, hardware shortcuts or access to the user's files.
@@ -73,7 +74,7 @@ python3 "$profile" check &&
   python3 "$profile" install
 ```
 
-The check compiles the module and validates all four GTK templates in a
+The check compiles the module and validates all five GTK templates in a
 temporary folder. A conflicting autostart, an older panel override, a changed
 shell layout or a disabled lock prevents a fresh installation. If you enabled
 [ordinary Phosh autostart](phosh.md), disable it with its own removal helper
@@ -141,6 +142,9 @@ the following.
   confirming a shutdown.
 - Test the physical volume buttons, volume overlay and playback with the
   screen off. Press power and unlock again.
+- Tap the arrow beside the volume slider. Switch between available outputs
+  under **Output Devices**. The check mark should follow your choice and
+  the menu should have no **Sound Settings** button.
 - Exit the player using an attached keyboard. It should reopen within a few
   seconds. Five rapid failures stop the restart loop. Inspect the journal.
 
@@ -204,9 +208,9 @@ python3 scripts/build-phosh-shade.py \
   --library /usr/lib/libphosh-0.45.so.0 --output ./phosh-preview
 ```
 
-The generator reads the installed top panel, settings, quick settings and
-power menu from libphosh. It preserves Phosh's own battery and audio
-bindings. The [GTK module](https://docs.gtk.org/gtk3/running.html) sets
+The generator reads the installed top panel, settings, audio settings,
+quick settings and power menu from libphosh. It preserves Phosh's own
+battery and audio bindings. The [GTK module](https://docs.gtk.org/gtk3/running.html) sets
 [Phosh's overview visibility](https://world.pages.gitlab.gnome.org/Phosh/phosh/class.Shell.html)
 and disables shortcuts to Settings and logout. The
 [GLib resource overlay](https://docs.gtk.org/gio/struct.Resource.html)

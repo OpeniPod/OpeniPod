@@ -53,6 +53,28 @@ SOURCES = {
         <property name="visible" bind-source="PhoshSettings" bind-property="on-lockscreen" bind-flags="sync-create|invert-boolean"/>
       </object></child>
     </template></interface>""",
+    "audio-settings.ui": b"""<interface><template class="PhoshAudioSettings" parent="GtkBin">
+      <child><object class="GtkBox">
+        <child><object class="PhoshChannelBar" id="output_vol_bar"/></child>
+        <child><object class="GtkToggleButton" id="toggle_audio_details"/></child>
+        <child><object class="GtkRevealer">
+          <property name="reveal-child" bind-source="toggle_audio_details" bind-property="active"/>
+          <child><object class="GtkBox">
+            <child><object class="GtkBox" id="box_audio_output_devices">
+              <child><object class="GtkListBox" id="listbox_audio_output_devices">
+                <signal name="row-activated" handler="on_audio_output_device_row_activated"/>
+              </object></child>
+            </object></child>
+            <child><object class="GtkBox" id="box_audio_input_devices"/></child>
+            <child><object class="GtkSeparator"/></child>
+            <child><object class="GtkButton">
+              <property name="action-name">panel.launch-mobile-panel</property>
+              <property name="action-target">("sound", [&lt;""&gt;])</property>
+            </object></child>
+          </object></child>
+        </object></child>
+      </object></child>
+    </template></interface>""",
     "quick-settings.ui": (
         '<interface><template class="PhoshQuickSettings" parent="GtkBin">'
         '<child><object class="PhoshQuickSettingsBox" id="box">'
@@ -110,7 +132,7 @@ SOURCES = {
 
 
 class PhoshShadeTests(unittest.TestCase):
-    def test_cli_generates_four_resources_without_phosh_install(self) -> None:
+    def test_cli_generates_resources_without_phosh_install(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             base = Path(temp_dir)
             library = base / "placeholder.so"
@@ -120,12 +142,18 @@ class PhoshShadeTests(unittest.TestCase):
             with mock.patch.object(builder, "extract_resources", return_value=SOURCES), contextlib.redirect_stdout(stdout):
                 result = builder.main(["--library", str(library), "--output", str(output)])
             self.assertEqual(result, 0)
-            self.assertIn("Wrote 4", stdout.getvalue())
+            self.assertIn("Wrote 5", stdout.getvalue())
             self.assertEqual(
                 {path.name for path in output.iterdir()},
                 set(builder.RESOURCE_NAMES),
             )
             self._assert_restricted_semantics(output)
+
+    def test_unexpected_audio_action_is_rejected(self) -> None:
+        audio = SOURCES["audio-settings.ui"]
+        for token in (b"sound", b"panel.launch-mobile-panel", b"GtkSeparator"):
+            with self.subTest(token=token), self.assertRaises(builder.ResourceError):
+                builder.build_overrides({**SOURCES, "audio-settings.ui": audio.replace(token, b"other")})
 
     def test_missing_library_fails_without_creating_output(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -194,6 +222,17 @@ class PhoshShadeTests(unittest.TestCase):
         self.assertFalse(bottom.find("property").attrib.get("bind-source"))
         setting_ids = {obj.get("id") for obj in settings.iter("object")}
         self.assertTrue({"brightness_settings", "audio_settings"}.issubset(setting_ids))
+
+        audio = read("audio-settings.ui")
+        self.assertIsNone(audio.find(".//object[@class='GtkSeparator']"))
+        self.assertIsNone(audio.find(".//property[@name='action-name']"))
+        self.assertIsNotNone(audio.find(".//object[@id='output_vol_bar']"))
+        self.assertIsNotNone(audio.find(".//object[@id='toggle_audio_details']"))
+        self.assertIsNotNone(audio.find(".//property[@bind-source='toggle_audio_details']"))
+        self.assertIsNotNone(audio.find(".//object[@id='box_audio_input_devices']"))
+        output_list = audio.find(".//object[@id='listbox_audio_output_devices']")
+        self.assertEqual(output_list.find("signal[@name='row-activated']").get("handler"),
+                         "on_audio_output_device_row_activated")
 
         quick = read("quick-settings.ui")
         box = next(obj for obj in quick.iter("object") if obj.get("id") == "box")
