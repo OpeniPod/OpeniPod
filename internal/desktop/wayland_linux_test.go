@@ -111,3 +111,34 @@ func TestWaylandInputEnqueueStopsOnCancellationWhenFull(t *testing.T) {
 		t.Fatal("enqueue succeeded after cancellation with a full input buffer")
 	}
 }
+
+func TestCairoDirtyRegionOddWidth(t *testing.T) {
+	frame := image.NewRGBA(image.Rect(0, 0, 8, 5))
+	for i := range frame.Pix {
+		frame.Pix[i] = byte(i)
+	}
+	dirty := image.Rect(1, 1, 6, 4)
+	dst := bytes.Repeat([]byte{199}, len(frame.Pix))
+	want := bytes.Clone(dst)
+	for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
+		for x := dirty.Min.X; x < dirty.Max.X; x++ {
+			i := frame.PixOffset(x, y)
+			c := frame.RGBAAt(x, y)
+			copy(want[i:], []byte{c.B, c.G, c.R, c.A})
+		}
+	}
+	if got := updateCairoPixels(dst, frame, dirty); !bytes.Equal(got, want) {
+		t.Fatal("incorrect conversion or pixels changed outside the dirty area")
+	}
+}
+
+func BenchmarkCairoAnimation(b *testing.B) {
+	frame := image.NewRGBA(image.Rect(0, 0, 720, 1218))
+	dst := make([]byte, len(frame.Pix))
+	dirty := image.Rect(0, 48, 720, 672)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		dst = updateCairoPixels(dst, frame, dirty)
+	}
+}

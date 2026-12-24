@@ -170,7 +170,15 @@ func updateCairoPixels(dst []byte, frame *image.RGBA, dirty image.Rectangle) []b
 	for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
 		start := frame.PixOffset(dirty.Min.X, y)
 		end := start + 4*dirty.Dx()
-		for i := start; i < end; i += 4 {
+		// Swap red and blue in two adjacent pixels per load. Keep the
+		// exchange within each pixel, even for an unaligned dirty region.
+		i := start
+		for ; i+8 <= end; i += 8 {
+			pair := binary.LittleEndian.Uint64(frame.Pix[i:])
+			swap := (pair ^ (pair >> 16)) & 0x000000ff000000ff
+			binary.LittleEndian.PutUint64(dst[i:], pair^swap^(swap<<16))
+		}
+		if i < end {
 			rgba := binary.LittleEndian.Uint32(frame.Pix[i:])
 			bgra := rgba&0xff00ff00 | bits.RotateLeft32(rgba&0x00ff00ff, 16)
 			binary.LittleEndian.PutUint32(dst[i:], bgra)
