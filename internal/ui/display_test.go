@@ -227,8 +227,8 @@ func TestHomeRowsHighlightSelection(t *testing.T) {
 	if got, want := img.RGBAAt(point.X, point.Y), otherSelection.RGBAAt(point.X, point.Y); got == want {
 		t.Fatal("selected home row has no panel highlight")
 	}
-	if got, want := img.RGBAAt(row.Min.X+1, row.Min.Y+8), parseThemeColor(theme.Default().Colors.Accent); got != want {
-		t.Fatalf("selected home row marker = %v, want %v", got, want)
+	if got, want := img.RGBAAt(row.Min.X+1, row.Min.Y+8), parseThemeColor(theme.Default().Colors.Panel); got != want {
+		t.Fatalf("selected home row left edge = %v, want %v", got, want)
 	}
 	if got, want := otherSelection.RGBAAt(row.Min.X+5, row.Max.Y), parseThemeColor(theme.Default().Colors.Panel); got != want {
 		t.Fatalf("home row separator = %v, want %v", got, want)

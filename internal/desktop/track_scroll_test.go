@@ -306,12 +306,8 @@ func TestSettingsIgnoreWheelScrolling(t *testing.T) {
 	}
 }
 
-func TestHomeThumbAndWheelScrollWithoutLeavingHome(t *testing.T) {
-	w, _ := newTestWindow(t)
-	s := app.AppState{Screen: app.ScreenHome, Settings: app.DefaultSettings()}
-	if err := w.Render(s); err != nil {
-		t.Fatal(err)
-	}
+func homeRail(t *testing.T, w *Window) ui.Control {
+	t.Helper()
 	var rail ui.Control
 	for _, control := range w.controls {
 		if _, ok := control.Event.(app.HomeListScrolledTo); ok {
@@ -322,6 +318,55 @@ func TestHomeThumbAndWheelScrollWithoutLeavingHome(t *testing.T) {
 	if rail.Bounds.Empty() || rail.Bounds.Dx() < 12 {
 		t.Fatalf("Home thumb hit area is too small: %v", rail.Bounds)
 	}
+	return rail
+}
+
+func TestHomeThumbMovesBetweenRows(t *testing.T) {
+	w, native := newTestWindow(t)
+	s := app.AppState{Screen: app.ScreenHome, Settings: app.DefaultSettings()}
+	if err := w.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	rail := homeRail(t, w)
+	marker := rail.Event.(app.HomeListScrolledTo)
+	thumb := ui.TrackScrollbarThumb(rail.Bounds, marker.Offset, marker.VisibleRows, marker.ItemCount)
+	start := image.Pt(rail.Bounds.Min.X+rail.Bounds.Dx()/2, thumb.Min.Y+thumb.Dy()/2)
+	if got := w.pointerEvent(logicalMouseEvent(start, mouse.DirPress)); got != nil {
+		t.Fatalf("grabbing Home thumb jumped: %v", got)
+	}
+	before := receive(t, native.frames)
+	if got := w.pointerEvent(logicalMouseEvent(start.Add(image.Pt(0, 2)), mouse.DirNone)); got != (app.FrameRequested{}) {
+		t.Fatalf("partial row drag = %#v", got)
+	}
+	if got := w.pointerEvent(logicalMouseEvent(start.Add(image.Pt(0, 5)), mouse.DirNone)); got != nil {
+		t.Fatalf("queued an extra frame for the same row: %#v", got)
+	}
+	if err := w.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	after := receive(t, native.frames)
+	x, y := ui.ScreenWidth-5, rail.Bounds.Min.Y+2
+	if before.RGBAAt(x, y) == after.RGBAAt(x, y) || before.RGBAAt(x, y) != after.RGBAAt(x, y+5) {
+		t.Fatal("thumb did not follow the latest pointer position")
+	}
+	if got := w.pointerEvent(logicalMouseEvent(start.Add(image.Pt(0, 5)), mouse.DirRelease)); got != (app.FrameRequested{}) {
+		t.Fatalf("expected a redraw to snap back, got %#v", got)
+	}
+	if err := w.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	if afterRelease := receive(t, native.frames); afterRelease.RGBAAt(x, y) != before.RGBAAt(x, y) {
+		t.Fatal("thumb stayed between rows after release")
+	}
+}
+
+func TestHomeThumbAndWheelScrollWithoutLeavingHome(t *testing.T) {
+	w, _ := newTestWindow(t)
+	s := app.AppState{Screen: app.ScreenHome, Settings: app.DefaultSettings()}
+	if err := w.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	rail := homeRail(t, w)
 	marker := rail.Event.(app.HomeListScrolledTo)
 	thumb := ui.TrackScrollbarThumb(rail.Bounds, marker.Offset, marker.VisibleRows, marker.ItemCount)
 	start := image.Pt(rail.Bounds.Min.X+rail.Bounds.Dx()/2, thumb.Min.Y+thumb.Dy()/2)

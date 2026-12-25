@@ -34,11 +34,11 @@ func TestTapUsesRenderedPixelAtSmallSize(t *testing.T) {
 	if top == 0 {
 		t.Fatal("missing Home library control")
 	}
-	if frame.RGBAAt(8, top) == frame.RGBAAt(8, top-1) || frame.RGBAAt(8, top) != frame.RGBAAt(8, top+1) {
+	if frame.RGBAAt(16, top) == frame.RGBAAt(16, top-1) || frame.RGBAAt(16, top) != frame.RGBAAt(16, top+1) {
 		t.Fatalf("expected the first visible row to start at y=%d", top)
 	}
 
-	press := mouse.Event{X: 8, Y: float32(top), Button: mouse.ButtonLeft, Direction: mouse.DirPress}
+	press := mouse.Event{X: 16, Y: float32(top), Button: mouse.ButtonLeft, Direction: mouse.DirPress}
 	if got := window.pointerEvent(press); got != nil {
 		t.Fatalf("press emitted %#v before release", got)
 	}

@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"sync"
 	"time"
@@ -393,7 +394,7 @@ func (d *Display) drawTintedVectorIcon(img *image.RGBA, bounds image.Rectangle, 
 	if bounds.Empty() {
 		return
 	}
-	target := scaleRect(bounds, d.scaleX, d.scaleY).Intersect(img.Bounds())
+	target := scaleRect(bounds, d.scaleX, d.scaleY)
 	size := min(target.Dx(), target.Dy()) * 3 / 5
 	if size <= 0 {
 		return
@@ -402,7 +403,15 @@ func (d *Display) drawTintedVectorIcon(img *image.RGBA, bounds image.Rectangle, 
 	iconBounds := image.Rectangle{Min: origin, Max: origin.Add(image.Pt(size, size))}
 	rasterizer := vector.NewRasterizer(size, size)
 	drawShape(rasterizer, float32(size))
-	rasterizer.Draw(img, iconBounds, image.NewUniform(d.themeColor(tint)), image.Point{})
+	source := image.NewUniform(d.themeColor(tint))
+	if !iconBounds.In(img.Bounds()) {
+		// A partially visible menu row needs clipping without rescaling its icon.
+		mask := image.NewAlpha(rasterizer.Bounds())
+		rasterizer.Draw(mask, mask.Bounds(), image.White, image.Point{})
+		draw.DrawMask(img, iconBounds, source, image.Point{}, mask, image.Point{}, draw.Over)
+		return
+	}
+	rasterizer.Draw(img, iconBounds, source, image.Point{})
 }
 
 func (d *Display) drawPlayIcon(img *image.RGBA, bounds image.Rectangle) {

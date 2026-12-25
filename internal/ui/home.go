@@ -38,7 +38,8 @@ func applyHomeLayout(l *screenLayout, s app.AppState, height int) {
 		rowHeight = min(28, rowHeight)
 	}
 	l.homeTitleY = 46
-	visibleRows := max(1, 1+(bottom-menuTop-rowHeight)/(rowHeight+gap))
+	l.homeRowStride = rowHeight + gap
+	visibleRows := max(1, 1+(bottom-menuTop-rowHeight)/l.homeRowStride)
 	visibleRows = min(visibleRows, app.HomeSectionCount)
 	start := clamp(s.Navigation.HomeScrollOffset, 0, max(0, app.HomeSectionCount-visibleRows))
 	if s.Navigation.HomeIndex < app.HomeSectionCount {
@@ -50,7 +51,7 @@ func applyHomeLayout(l *screenLayout, s app.AppState, height int) {
 	}
 	end := min(start+visibleRows, app.HomeSectionCount)
 	for i := start; i < end; i++ {
-		y := menuTop + (i-start)*(rowHeight+gap)
+		y := menuTop + (i-start)*l.homeRowStride
 		l.homeRows = append(l.homeRows, itemRegion{Bounds: image.Rect(margin, y, contentRight, y+rowHeight), Index: i})
 	}
 	if visibleRows < app.HomeSectionCount {
@@ -59,6 +60,33 @@ func applyHomeLayout(l *screenLayout, s app.AppState, height int) {
 		l.homeThumb = TrackScrollbarThumb(l.homeScrollbarVisual, start, visibleRows, app.HomeSectionCount)
 	}
 	l.artwork = l.homeArtwork
+}
+
+// SetHomeThumbTop tracks the drag between row boundaries. Zero snaps to the selected viewport.
+func (d *Display) SetHomeThumbTop(y int) { d.homeThumbTop = y }
+
+func (d *Display) homeMenuViewport(img *image.RGBA, l screenLayout) (*image.RGBA, []itemRegion, image.Rectangle) {
+	if d.homeThumbTop == 0 || l.homeThumb.Empty() {
+		return img, l.homeRows, l.homeThumb
+	}
+	rail := l.homeScrollbar
+	travel := rail.Dy() - l.homeThumb.Dy()
+	if travel <= 0 {
+		return img, l.homeRows, l.homeThumb
+	}
+	y := clamp(d.homeThumbTop-rail.Min.Y, 0, travel)
+	thumb := l.homeThumb.Add(image.Pt(0, rail.Min.Y+y-l.homeThumb.Min.Y))
+	first := l.homeRows[0].Bounds
+	offset := (y*(app.HomeSectionCount-len(l.homeRows))*l.homeRowStride + travel/2) / travel
+	viewport := image.Rect(0, rail.Min.Y, ScreenWidth, l.homeRows[len(l.homeRows)-1].Bounds.Max.Y+1)
+	rows := make([]itemRegion, 0, len(l.homeRows)+1)
+	for i := 0; i < app.HomeSectionCount; i++ {
+		r := first.Add(image.Pt(0, i*l.homeRowStride-offset))
+		if r.Overlaps(viewport) {
+			rows = append(rows, itemRegion{Bounds: r, Index: i})
+		}
+	}
+	return img.SubImage(scaleRect(viewport, d.scaleX, d.scaleY)).(*image.RGBA), rows, thumb
 }
 
 func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
@@ -131,25 +159,25 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 	if s.Library.Refreshing {
 		subtitles[app.HomeLibrary] = "Updating..."
 	}
-	for _, region := range l.homeRows {
+	menu, rows, thumb := d.homeMenuViewport(img, l)
+	for _, region := range rows {
 		r := region.Bounds
 		if s.Navigation.HomeIndex == region.Index {
-			d.roundedRect(img, r, 7, colorPanel)
-			d.fillRect(img, image.Rect(r.Min.X, r.Min.Y, r.Min.X+3, r.Max.Y), colorAccent)
+			d.roundedRect(menu, r, 7, colorPanel)
 		} else {
-			d.fillRect(img, image.Rect(r.Min.X+5, r.Max.Y, r.Max.X-5, r.Max.Y+1), colorPanel)
+			d.fillRect(menu, image.Rect(r.Min.X+5, r.Max.Y, r.Max.X-5, r.Max.Y+1), colorPanel)
 		}
 		icon := image.Rect(r.Min.X+7, r.Min.Y+(r.Dy()-28)/2, r.Min.X+35, r.Min.Y+(r.Dy()+28)/2)
-		d.drawHomeMenuIcon(img, icon, region.Index)
-		d.drawText(img, d.bodyFace, labels[region.Index], r.Min.X+41, r.Min.Y+15, colorText)
+		d.drawHomeMenuIcon(menu, icon, region.Index)
+		d.drawText(menu, d.bodyFace, labels[region.Index], r.Min.X+41, r.Min.Y+15, colorText)
 		subtitleColor := colorMuted
 		if region.Index == app.HomeLibrary && s.Library.Refreshing {
 			subtitleColor = colorAccent
 		}
-		d.drawText(img, d.smallFace, d.truncate(subtitles[region.Index], r.Dx()-57, d.smallFace), r.Min.X+41, r.Min.Y+min(29, r.Dy()-4), subtitleColor)
+		d.drawText(menu, d.smallFace, d.truncate(subtitles[region.Index], r.Dx()-57, d.smallFace), r.Min.X+41, r.Min.Y+min(29, r.Dy()-4), subtitleColor)
 		cy := (r.Min.Y + r.Max.Y) / 2
 		chevron := image.Rect(r.Max.X-18, cy-8, r.Max.X-2, cy+8)
-		d.drawTintedVectorIcon(img, chevron, colorMuted, func(path *vector.Rasterizer, size float32) {
+		d.drawTintedVectorIcon(menu, chevron, colorMuted, func(path *vector.Rasterizer, size float32) {
 			path.MoveTo(size*.30, 0)
 			path.LineTo(size*.80, size*.50)
 			path.LineTo(size*.30, size)
@@ -161,7 +189,7 @@ func (d *Display) renderHome(img *image.RGBA, s app.AppState, l screenLayout) {
 	}
 	if !l.homeScrollbar.Empty() {
 		d.roundedRect(img, l.homeScrollbarVisual, 2, colorPanel)
-		d.roundedRect(img, l.homeThumb, 2, colorMuted)
+		d.roundedRect(img, thumb, 2, colorMuted)
 	}
 }
 
