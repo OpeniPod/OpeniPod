@@ -328,11 +328,21 @@ func (w *Window) homeScrollbarEvent(point image.Point, press *pointerPress) app.
 		offset = marker.Offset + shift
 	}
 	marker.Offset = max(0, min(maxOffset, offset))
+	// Only the fractional part is local to the drag. Whole rows go to App.
+	top := rail.Min.Y + y
+	if top == rail.Min.Y+travel*marker.Offset/maxOffset {
+		top = 0
+	}
+	moved := top != press.homeThumbTop
+	press.homeThumbTop = top
 	previous := press.control.Event.(app.HomeListScrolledTo).Offset
 	if press.hasScrolled {
 		previous = press.homeLastOffset
 	}
 	if marker.Offset == previous {
+		if moved && press == w.press {
+			return press.requestPreview()
+		}
 		return nil
 	}
 	press.hasScrolled, press.homeLastOffset = true, marker.Offset

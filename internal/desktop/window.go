@@ -66,6 +66,22 @@ type pointerPress struct {
 	homeRail         image.Rectangle
 	homeStride       int
 	homeLastOffset   int
+	homeThumbTop     int
+	homeSeekPreview  bool
+	previewPending   bool
+}
+
+func (p *pointerPress) previewingHome() bool {
+	return p.homeThumbTop != 0 || p.homeSeekPreview
+}
+
+// One queued frame picks up the latest pointer position, even during a burst of motion events.
+func (p *pointerPress) requestPreview() app.Event {
+	if p.previewPending {
+		return nil
+	}
+	p.previewPending = true
+	return app.FrameRequested{}
 }
 
 const (
@@ -144,7 +160,7 @@ func (w *Window) RenderAnimation() error {
 	if w.frame == nil || !w.haveState || w.frameReady != nil && !w.dirty.Empty() {
 		return nil
 	}
-	dirty := w.display.RedrawAnimation(w.frame, w.lastState, w.logicalSize)
+	dirty := w.display.RedrawAnimation(w.frame, w.frameState(), w.logicalSize)
 	w.dirty = dirty
 	w.frameSerial++
 	return w.present()
@@ -177,6 +193,17 @@ func (w *Window) UseNativePanel() {
 	}
 }
 
+// Preview Home scrubbing on a copy. The decoder seeks once on release.
+func (w *Window) frameState() app.AppState {
+	state := w.lastState
+	if p := w.press; p != nil && p.homeSeekPreview && state.Screen == app.ScreenHome {
+		if marker, ok := p.control.Event.(app.SeekTo); ok && marker.TrackID == state.Player.Track.ID {
+			state.Player.Position = time.Duration(float64(state.Player.Track.Duration) * float64(p.lastSeekFraction) / app.SeekFractionMax)
+		}
+	}
+	return state
+}
+
 func (w *Window) renderLastState() {
 	if w.size.X <= 0 || w.size.Y <= 0 {
 		w.frame = nil
@@ -192,7 +219,13 @@ func (w *Window) renderLastState() {
 		scrollbarHeld = scrollbarHeld || w.press.trackDrag
 	}
 	w.display.SetTrackScrollbarHeld(scrollbarHeld)
-	w.frame = w.display.RenderPixelsInto(w.frame, w.lastState, w.logicalSize, w.size.Mul(max(1, w.pixelScale)))
+	thumbTop := 0
+	if w.press != nil {
+		w.press.previewPending = false
+		thumbTop = w.press.homeThumbTop
+	}
+	w.display.SetHomeThumbTop(thumbTop)
+	w.frame = w.display.RenderPixelsInto(w.frame, w.frameState(), w.logicalSize, w.size.Mul(max(1, w.pixelScale)))
 	w.dirty = w.frame.Bounds()
 	w.frameSerial++
 	w.controls = w.display.ControlsForSize(w.lastState, w.logicalSize)
@@ -290,7 +323,11 @@ func (w *Window) pointerEvent(event mouse.Event) app.Event {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	pressed := w.press != nil || event.Button == mouse.ButtonLeft
+	previous := w.press
 	input := w.pointerAction(event)
+	if previous != nil && previous != w.press && previous.previewingHome() && input == nil {
+		return app.FrameRequested{}
+	}
 	if w.display != nil {
 		w.display.PulseTransport(input)
 	}
@@ -419,6 +456,10 @@ func (w *Window) pointerAction(event mouse.Event) app.Event {
 				if !w.press.hasSeeked || marker.Fraction != w.press.lastSeekFraction {
 					w.press.lastSeekFraction = marker.Fraction
 					w.press.hasSeeked = true
+					if w.lastState.Screen == app.ScreenHome && w.haveState {
+						w.press.homeSeekPreview = true
+						return w.press.requestPreview()
+					}
 					return marker
 				}
 			default:
@@ -474,7 +515,7 @@ func (w *Window) pointerAction(event mouse.Event) app.Event {
 				return nil
 			}
 			marker.Fraction = seekFraction(control.Bounds, point.X)
-			if press.hasSeeked && marker.Fraction == press.lastSeekFraction {
+			if press.hasSeeked && !press.homeSeekPreview && marker.Fraction == press.lastSeekFraction {
 				return nil
 			}
 			return marker
@@ -537,8 +578,15 @@ func dragged(start, current image.Point) bool {
 func (w *Window) cancelPointer() app.Event {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	press := w.press
 	w.press = nil
-	return w.clearBackHover()
+	if event := w.clearBackHover(); event != nil {
+		return event
+	}
+	if press != nil && press.previewingHome() {
+		return app.FrameRequested{}
+	}
+	return nil
 }
 
 func (w *Window) pointerLeft() app.Event {

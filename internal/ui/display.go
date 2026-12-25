@@ -81,6 +81,7 @@ type Display struct {
 	backHover     *backHoverAnimation
 	transport     *transportFeedback
 	scrollbarHeld bool
+	homeThumbTop  int
 }
 
 type vinylRotation struct {
@@ -187,6 +188,7 @@ type searchKeyRegion struct {
 type screenLayout struct {
 	homeTitleY          int
 	homeRows            []itemRegion
+	homeRowStride       int
 	homeArtwork         image.Rectangle
 	homeDetails         image.Rectangle
 	homePrevious        image.Rectangle
